@@ -208,6 +208,18 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
 
 ### 5.5 Client loopback IPP (minimal)
 
+> **S02 result (2026-12-16).** Two things the codec must do, both proven on Windows:
+>
+> - **Speak IPP 2.0.** Windows sends version `2.0` first and falls back to `1.1`. The wire
+>   format of 2.0 (PWG 5100.11) is the same as 1.1 for the header, the groups, the attributes
+>   and the values, so it is a version check and not a second parser.
+> - **Answer in the version of the request.** An answer in 1.1 to a request in 2.0 is
+>   refused by the client.
+>
+> The value syntax matters too: `printer-state-reasons` and `job-state-reasons` are **enums**
+> (RFC 8011 §5.4, §5.3), not keywords. One wrong value syntax makes Windows refuse the whole
+> answer and retry.
+
 - Listens on `127.0.0.1:<port>` (HTTP, no TLS, no auth), path `/p/<local_id>` where `local_id` maps to one installed profile.
 - Operations: `Get-Printer-Attributes`, `Validate-Job`, `Print-Job`, `Get-Job-Attributes`, `Get-Jobs` (return empty or the client's own recent jobs), `Cancel-Job`. Enable `Create-Job`/`Send-Document` **only if S02 shows Windows needs them**.
 - The advertised attribute set (formats, duplex, media, color) comes from the profile info plus the result of S02. Keep it minimal.
@@ -216,30 +228,32 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
 
 ### 5.6 Printer installation (client)
 
-> **S02 result (2026-12-16).** The winner is the **Internet Port** (the port monitor
-> `ippmon.dll`), created through CIM with the full url as the port name:
+> **S02 result, corrected (2026-12-16, run 3).** The winner is **method 2**: a Standard
+> TCP/IP port with the *Microsoft IPP Class Driver*.
 >
 > ```powershell
-> New-CimInstance -CimClass (Get-CimClass -Namespace ROOT/StandardCimv2 -ClassName MSFT_PrinterPort) `
->     -Property @{ Name = "http://127.0.0.1:47633/ipp/print"; PortMonitor = "Internet Port" }
-> Add-Printer -Name "rusty-printer spike" -PortName "http://127.0.0.1:47633/ipp/print" `
->     -DriverName "Microsoft IPP Class Driver"
+> Add-PrinterPort -Name "rusty-spike-47633" -PrinterHostAddress "127.0.0.1" -PortNumber 47633
+> Add-Printer -Name "rusty-printer spike" -DriverName "Microsoft IPP Class Driver" `
+>     -PortName "rusty-spike-47633"
 > ```
+>
+> The port reads as `RAW` in `Get-PrinterPort`, but the **driver** speaks HTTP over the
+> socket, so Windows sends real IPP requests to it. The run 3 log shows Windows asking
+> `Get-Printer-Attributes` (operation 0x000b) over exactly that port, with the user agent
+> `Internet Print Provider`. **No optional Windows feature is needed**: the machine of run 3
+> had no *Internet Printing Client* (`ippmon.dll` missing) and it still worked.
 >
 > The other methods fail for reasons that are now known:
 > - `Add-Printer -ConnectionName` only accepts a UNC share name (`\\server\share`), never a
 >   url, so it always fails with "Parameter set cannot be resolved".
-> - `Add-PrinterPort` has no IPP parameter. With `-PrinterHostAddress` it creates a **Standard
->   TCP/IP port in RAW mode**. The spooler then writes raw bytes onto the socket while the
->   listener speaks HTTP, so nothing ever arrives. A printer on such a port looks perfect in
->   `Get-Printer` and is still useless.
-> - `rundll32 printui.dll,PrintUIEntry` needs the *Internet Printing Client* feature and only
->   works on Windows 10 without Windows Protected Print Mode.
+> - `rundll32 printui.dll,PrintUIEntry` needs the *Internet Printing Client* feature; without
+>   it, the port cannot be created at all.
 > - `Add-Printer -IppURL` is the modern way, but it is not in the parameter set of the
 >   PowerShell 5.1 that ships with Windows 10 build 19045.
 >
-> So the check that matters is not "does the printer exist" but "is the port monitor of its port
-> `Internet Port`".
+> So the check that matters is not "is the port monitor `Internet Port`" but "does the port
+> carry IPP", which means: the port is an Internet Port, **or** it is a TCP port on the
+> right number with the *Microsoft IPP Class Driver* on it.
 
 Done by the service (elevated), never by the tray. Strict validation: the printer name must be non-empty and free of control characters; the URI must be `http://127.0.0.1:<port>/p/<local_id>` for an id the service itself issued; no other command is accepted. Methods to try in S02 (**[VERIFY]**, record the winner):
 

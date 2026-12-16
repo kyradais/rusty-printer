@@ -19,6 +19,9 @@ Selesai. Tunggu sampai muncul tulisan hijau di bagian bawah:
 
 **4. Kirim `result.zip` ke saya.**
 
+Kalau `report.txt` bilang `print job: NOT completed`, berarti Windows gagal mengirim
+job itu — itu yang perlu saya perbaiki. Kirim saja, apa adanya.
+
 Kalau jendela hitam muncul lalu hilang, itu normal. Kalau tidak ada prompt UAC, klik kanan
 `run-spike.cmd` → **Run as administrator**.
 
@@ -33,6 +36,7 @@ Semuanya otomatis, berurutan:
 | 1 | cek mesin: versi Windows, fitur opsional, driver IPP, spooler, port | `result\report.txt` |
 | 2 | nyalakan `spike.exe` (listener IPP di `127.0.0.1:47633`) | `result\spike.log` |
 | 3 | coba 5 cara install printer, cek port monitor-nya, sampai ada yang benar | `result\report.txt` |
+| 3b | cek status job di spooler (Completed = jadi terkirim) | `result\report.txt` |
 | 4 | print 1 halaman uji lewat spooler Windows + kirim 1 job IPP langsung | `result\spike.log` |
 | 5 | matikan `spike.exe` | — |
 | 6 | kumpulkan semuanya | `result\report.txt`, `result\spike.log`, `result\printers.txt`, `result\ports.txt`, `result\spool\` |

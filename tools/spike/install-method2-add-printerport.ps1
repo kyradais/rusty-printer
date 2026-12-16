@@ -41,15 +41,29 @@ Write-Output "port name:     $PortName"
 Write-Output "driver:        $DriverName"
 
 Write-Section "removing an older printer and port with the same name"
-$old = Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue
-if ($old) {
-    Write-Output "removing the older printer"
-    Remove-Printer -Name $PrinterName -ErrorAction SilentlyContinue
-}
+# Every printer of this project goes first: a port cannot be removed while a
+# printer still uses it, and the run on Windows failed with "The specified port
+# already exists" because of exactly that.
+Get-Printer -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like "rusty-printer spike*" -or $_.Name -like "rusty-spike*" } |
+    ForEach-Object {
+        Write-Output "removing the printer '$($_.Name)'"
+        Remove-Printer -Name $_.Name -ErrorAction SilentlyContinue
+    }
+Start-Sleep -Milliseconds 800
+
 $oldPort = Get-PrinterPort -Name $PortName -ErrorAction SilentlyContinue
 if ($oldPort) {
-    Write-Output "removing the older port"
+    Write-Output "removing the older port '$PortName'"
     Remove-PrinterPort -Name $PortName -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+    if (Get-PrinterPort -Name $PortName -ErrorAction SilentlyContinue) {
+        Write-Output "the port is still there"
+    } else {
+        Write-Output "the port is gone"
+    }
+} else {
+    Write-Output "no port with that name"
 }
 
 Write-Section "the IPP class driver"
@@ -74,12 +88,21 @@ try {
 } catch {
     Write-Output "RESULT: FAILED to create the port"
     Write-Output "  message: $($_.Exception.Message)"
+    # The port may be there from an earlier run under another name.
+    Write-Output "  the ports that are already there:"
+    Get-PrinterPort -ErrorAction SilentlyContinue |
+        Where-Object { $_.PortNumber -eq $Port } |
+        ForEach-Object { Write-Output "    '$($_.Name)' (monitor: $($_.PortMonitor))" }
 }
 
 Write-Section "creating the printer"
 try {
     Add-Printer -Name $PrinterName -DriverName $DriverName -PortName $PortName -ErrorAction Stop
     Write-Output "RESULT: OK - the printer was created"
+    $made = Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue
+    if ($made) {
+        Write-Output "  the printer is on the port '$($made.PortName)' with the driver '$($made.DriverName)'"
+    }
 } catch {
     Write-Output "RESULT: FAILED"
     Write-Output "  message: $($_.Exception.Message)"

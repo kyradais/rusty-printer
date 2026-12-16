@@ -124,6 +124,45 @@ Newest first. One entry per meaningful change.
     does not start before that.
 
 ## 2026-12-16 Hermes Agent
+- [BL-003] fix(spike): the codec speaks IPP 2.0, the answer is well formed, and the TCP port with
+  the IPP class driver is the winner.
+  - **Run 3 overturned the conclusion of run 1.** The log of the run holds a request from
+    Windows itself: `user-agent: Internet Print Provider`, `operation: 0x000b`
+    (`Get-Printer-Attributes`), 117 bytes, over the Standard TCP/IP port. So a plain TCP port
+    with the *Microsoft IPP Class Driver* carries IPP; the Internet Port and the *Internet
+    Printing Client* feature are **not** needed. The RAW port was never the problem.
+  - `crates/rusty-ipp/src/parse.rs`: `is_supported_version` accepts 1.0, 1.1 and 2.0. Windows
+    sends 2.0 first; the wire format is the same as 1.1, so it is a version check only.
+  - `crates/rusty-ipp/src/response.rs`: `ok_response_with_version` and
+    `error_response_with_version`. The answer has to carry the version of the request.
+  - `crates/rusty-client/src/bin/spike.rs`: `printer-state-reasons` is an enum now, not a
+    keyword (RFC 8011 §5.4). `Print-Job` and `Validate-Job` answer with a Job group
+    (`job-uri`, `job-id`, `job-state`, `job-state-reasons`, `job-printer-uri`). Added
+    `printer-type`, `color-supported`, `copies-*`, `number-up-*`, `printer-resolution-*` and
+    `job-attributes-supported`. The raw bytes of every request and of every answer go into
+    the log, so the next run can be read instead of guessed.
+  - `tools/spike/run-spike.ps1`: method 2 is tried first; a port reaches the listener when it
+    is an Internet Port **or** a TCP port on the right number with an IPP driver; the printer
+    on the right port wins; the state of the print job is read from the spooler
+    (`Get-PrintJob`).
+  - `tools/spike/install-method2-add-printerport.ps1`: the printers of the earlier runs go
+    first, because a port cannot be removed while a printer still uses it. That was the
+    "The specified port already exists" of run 3.
+  - `tools/spike/check-prerequisites.ps1`: the feature name of the Internet Printing Client is
+    `Printing-Foundation-InternetPrinting-Client`, not `Printing-InternetPrintingClient-Features`.
+  - `docs/SPIKE-RESULTS.md`: run 3 written, the wrong conclusion of run 1 marked as wrong,
+    the tables of the questions 1, 2 and 4 filled in.
+  - `BLUEPRINT.md`: §5.6 corrected (the winner is method 2, no feature needed), §5.5 gained
+    the two rules of the codec (speak 2.0, answer in the version of the request) and the note
+    about the value syntax of the state reasons.
+  - Verification: `cargo build --workspace`, `cargo fmt --all -- --check`,
+    `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (12
+    suites green). The request of Windows was rebuilt byte for byte (117 bytes, version 2.0)
+    and answered by the new spike: version 2.0, status `0x0000`, request-id 11.
+  - The step stays open: whether Windows accepts the answer on the machine is not proven yet.
+    The new package is `~/azalea-projects/s02-spike.zip`.
+
+## 2026-12-16 Hermes Agent
 - [BL-001] docs: recorded the human's answers to the BLUEPRINT open decisions.
   - D1 Rust (ACTIVE), D2 Apache-2.0 (ACTIVE) + full `LICENSE` text, D3 ports 47631/47632/47633
     (ACTIVE), D4 the server is a tray app with autostart in v1 (ACTIVE).

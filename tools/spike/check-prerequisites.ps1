@@ -38,7 +38,7 @@ Write-Output "is admin:     $(([Security.Principal.WindowsPrincipal][Security.Pr
 Write-Output "date:         $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 
 Write-Section "the optional features that matter"
-foreach ($feature in @("Printing-Foundation-Features", "Printing-PrintToPDFServices-Features", "Printing-InternetPrintingClient-Features")) {
+foreach ($feature in @("Printing-Foundation-Features", "Printing-PrintToPDFServices-Features", "Printing-Foundation-InternetPrinting-Client")) {
     $state = Get-WindowsOptionalFeature -Online -FeatureName $feature -ErrorAction SilentlyContinue
     if ($state) {
         Write-Output ("  {0,-45} {1}" -f $feature, $state.State)

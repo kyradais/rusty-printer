@@ -143,8 +143,27 @@ fn an_out_of_band_value_with_a_length_is_an_error() {
 
 #[test]
 fn an_unsupported_version_is_an_error() {
-    let bytes = vec![0x02, 0x00, 0x00, 0x0b, 0x00, 0x00, 0x00, 0x01, 0x03];
+    // Version 3.0 does not exist, so it has to be refused.
+    let bytes = vec![0x03, 0x00, 0x00, 0x0b, 0x00, 0x00, 0x00, 0x01, 0x03];
     assert!(parse(&bytes).is_err());
+}
+
+#[test]
+fn ipp_2_0_is_accepted() {
+    // Windows sends IPP 2.0 first and falls back to 1.1, so both have to work.
+    let mut bytes = vec![0x02, 0x00, 0x00, 0x0b, 0x00, 0x00, 0x00, 0x01, 0x01];
+    bytes.push(0x45); // uri
+    bytes.extend_from_slice(&[0x00, 0x0b]);
+    bytes.extend_from_slice(b"printer-uri");
+    bytes.extend_from_slice(&[0x00, 0x1a]);
+    bytes.extend_from_slice(b"http://127.0.0.1:47633/p/1");
+    bytes.push(0x03);
+    let (message, rest) = parse(&bytes).expect("IPP 2.0 must parse");
+    assert!(rest.is_empty());
+    assert_eq!(
+        message.attribute("printer-uri").unwrap().as_str().unwrap(),
+        "http://127.0.0.1:47633/p/1"
+    );
 }
 
 #[test]

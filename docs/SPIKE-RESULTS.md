@@ -3,17 +3,23 @@
 The results of the S02 loopback spike (BLUEPRINT §6, S02). This file answers the six questions
 of the step.
 
-**Status: RUN 2 DONE, RUN 3 WAITING.** Two runs on a real Windows 10 (build 19045,
-PowerShell 5.1) on 2026-12-16. Run 2 found the cause of the RAW port. Run 3 was needed,
-because run 2 had a defect of its own: the arguments of the install scripts were passed
-in a way that never bound them, so no install script actually ran. See *Run 1* and *Run 2*
-below.
+**Status: RUN 3 DONE, RUN 4 WAITING.** Three runs on a real Windows 10 (build 19045,
+PowerShell 5.1) on 2026-12-16.
+
+**Run 3 overturned the conclusion of run 1.** The RAW port was never the problem:
+Windows *did* talk IPP to the listener over the Standard TCP/IP port with the *Microsoft IPP
+Class Driver*. The two real blockers were in the spike itself: the codec refused **IPP 2.0**
+(the version Windows sends first), and the answer was malformed, so Windows retried four times
+and gave up. See *Run 3* below.
 
 Last updated: 2026-12-16 by Hermes Agent
 
 ---
 
 ## Run 1 — 2026-12-16, Windows 10 build 19045, PowerShell 5.1
+
+> **This section is kept as it was written. Its conclusion is wrong**, see *Run 3*: the RAW
+> port was not the problem, and the Internet Port is not needed. Read it as history.
 
 **What worked**
 
@@ -40,6 +46,10 @@ HTTP. The two never meet, so the job that was handed to the spooler never reache
 listener: the log held exactly one request, the one from `send-test-job.ps1`, and nothing
 from Windows.
 
+> **Wrong.** Run 3 showed Windows sending `Get-Printer-Attributes` over exactly this port.
+> The *Microsoft IPP Class Driver* speaks HTTP over the socket, so the RAW port does carry
+> IPP. The real cause was the refused IPP 2.0 and the malformed answer.
+
 The reason is not a bug in the scripts:
 
 - `Add-Printer -ConnectionName` takes a UNC share name (`\\server\share`), never a url.
@@ -50,7 +60,7 @@ The reason is not a bug in the scripts:
 - `Add-Printer -IppURL` is the right cmdlet, but it is not in the parameter set of the
   PowerShell 5.1 that ships with this Windows 10 build.
 
-**The fix**
+**The fix (superseded by run 3)**
 
 The port has to be an **Internet Port**, the port monitor `ippmon.dll`, which is the
 component that speaks IPP over HTTP. It is created the way the printer wizard creates it:
@@ -66,6 +76,73 @@ Add-Printer -Name "rusty-printer spike" -PortName "http://127.0.0.1:47633/ipp/pr
 So the check that matters is not "does the printer exist" but "is the port monitor of its
 port `Internet Port`". `run-spike.ps1` now checks that, and `install-method5-ipp-port.ps1`
 does the install this way.
+
+---
+
+## Run 3 — 2026-12-16, the same machine
+
+**The finding that changes everything**
+
+`spike-stdout.txt` holds a request from Windows itself:
+
+```
+request from 127.0.0.1:50657
+method: POST
+uri: /p/1
+headers:
+  content-type: application/ipp
+  user-agent: Internet Print Provider
+  content-length: 117
+operation: 0x000b          ← Get-Printer-Attributes
+request-id: 11
+attributes:
+  group Operation:
+    attributes-charset       Charset("utf-8")
+    attributes-natural-language NaturalLanguage("en-us")
+    printer-uri              Uri("http://127.0.0.1:47633/p/1")
+```
+
+So **a Standard TCP/IP port with the *Microsoft IPP Class Driver* is enough**. The driver
+speaks HTTP over the socket itself; the port monitor of the port is `TCPMON.DLL` and the
+protocol reads `RAW`, but that is the byte layer below the driver's HTTP. The Internet Port
+(`ippmon.dll`) is **not** needed, and the run 1 conclusion that a RAW port can never carry
+IPP is **wrong**.
+
+**Why no job arrived anyway — two bugs in the spike**
+
+1. **The codec refused IPP 2.0.** Windows sends `2.0` first and falls back to `1.1`. The
+   spike answered `unsupported IPP version 2.0` and the request died. The wire format of
+   IPP 2.0 (PWG 5100.11) is the same as 1.1 for the header, the groups, the attributes and
+   the values; only the version number differs, so accepting it is a version check and no
+   new parser.
+
+2. **The answer was malformed.** `printer-state-reasons` was written as a *keyword*; RFC 8011
+   §5.4 says it is an *enum*. A wrong value syntax makes Windows refuse the whole answer.
+   It retried the same request four times (`50657`, `50658`, `50659`, ...) and then stopped,
+   which is exactly the "no Print-Job" symptom.
+
+The `spool\job-1.bin` of this run (226 bytes, a valid PDF) came from `send-test-job.ps1`,
+not from the Windows spooler.
+
+**The fixes**
+
+| Where | What |
+|---|---|
+| `crates/rusty-ipp/src/parse.rs` | `is_supported_version` accepts 1.0, 1.1 and 2.0 |
+| `crates/rusty-ipp/src/response.rs` | `ok_response_with_version` / `error_response_with_version`: the answer carries the version of the request |
+| `crates/rusty-client/src/bin/spike.rs` | `printer-state-reasons` as enum; the Job group of `Print-Job` and `Validate-Job` with `job-uri`, `job-id`, `job-state`, `job-state-reasons`, `job-printer-uri`; `printer-type`, `color-supported`, `copies-*`, `number-up-*`, `printer-resolution-*`, `job-attributes-supported`; the raw bytes of every request and of every answer go into the log |
+| `tools/spike/run-spike.ps1` | method 2 (TCP port + IPP driver) is tried **first**; a port counts as reaching the listener when it is an Internet Port *or* a TCP port on the right number with an IPP driver; the printer on the right port wins; the status of the print job is read from the spooler |
+| `tools/spike/install-method2-add-printerport.ps1` | the printers of the earlier runs go first, because a port cannot be removed while a printer still uses it (that was the "The specified port already exists" of run 3) |
+| `tools/spike/check-prerequisites.ps1` | the feature name of the Internet Printing Client is `Printing-Foundation-InternetPrinting-Client`, not `Printing-InternetPrintingClient-Features` |
+
+**Proven locally, not yet on Windows**
+
+The request of Windows was rebuilt byte for byte (117 bytes, version 2.0,
+`Get-Printer-Attributes`) and answered by the new spike: version 2.0, status `0x0000`,
+request-id 11, all the attributes present. A `Print-Job` with a document was answered with
+a Job group and the document landed in the spool.
+
+What is still open: whether Windows accepts the answer on the machine. Run 4 answers that.
 
 ---
 
@@ -208,16 +285,23 @@ The listener advertises `application/pdf` by default. To try other formats, rest
 
 | | Windows 10 | Windows 11 |
 |---|---|---|
-| Method 1 `Add-Printer -ConnectionName` | **not run** | **not run** |
-| Method 2 `Add-PrinterPort` + `Add-Printer` | **not run** | **not run** |
-| Method 3 `printui.dll` | **not run** | **not run** |
-| Method 4 the host names | **not run** | **not run** |
+| Method 1 `Add-Printer -ConnectionName` | fails, the parameter set has no such combination | not run |
+| Method 2 `Add-PrinterPort` + `Add-Printer` | **the printer was created**, and Windows talked IPP over it | not run |
+| Method 3 `printui.dll` | reports success, but no printer appears | not run |
+| Method 4 the host names | creates printers on four ports, none of them answers | not run |
+| Method 5 the Internet Port | the port cannot be created, the feature is missing | not run |
 
-The exact commands that worked: **not yet known.**
+The exact commands that worked (run 3):
 
-Administrator rights needed: **not yet known.**
-Optional Windows feature needed (the "Internet Printing Client" feature on Windows 10):
-**not yet known.**
+```powershell
+Add-PrinterPort -Name "rusty-spike-47633" -PrinterHostAddress "127.0.0.1" -PortNumber 47633
+Add-Printer -Name "rusty-printer spike2" -DriverName "Microsoft IPP Class Driver" -PortName "rusty-spike-47633"
+```
+
+Administrator rights needed: **yes** (the install fails without them).
+Optional Windows feature needed: **none**. The run 3 machine had no *Internet Printing Client*
+(`ippmon.dll` missing, `Printing-Foundation-InternetPrinting-Client` unknown) and Windows still
+spoke IPP to the listener over the plain TCP port.
 
 ### Notes
 
@@ -229,11 +313,13 @@ Optional Windows feature needed (the "Internet Printing Client" feature on Windo
 
 | Operation | Seen on Windows 10 | Seen on Windows 11 |
 |---|---|---|
-| `Print-Job` (0x0002) | **not run** | **not run** |
+| `Print-Job` (0x0002) | not seen (the answer was refused before that) | not run |
 | `Create-Job` (0x0005) + `Send-Document` (0x0006) | **not run** | **not run** |
-| `Validate-Job` (0x0004) | **not run** | **not run** |
-| `Get-Printer-Attributes` (0x000b) | **not run** | **not run** |
-| other | **not run** | **not run** |
+| `Validate-Job` (0x0004) | not seen | not run |
+| `Get-Printer-Attributes` (0x000b) | **yes**, 4 times, the same request-id 11 | not run |
+| other | not run | not run |
+
+The `Get-Printer-Attributes` request of Windows is 117 bytes and asks for IPP **2.0** first.
 
 The spike answers `Print-Job`, `Validate-Job` and `Get-Printer-Attributes`. Every other operation
 gets `client-error-operation-not-supported` (0x0401) and is logged, so the log shows what Windows
@@ -272,7 +358,7 @@ The spike currently answers with this set:
 |---|---|
 | `printer-name` | nameWithoutLanguage `rusty-printer spike` |
 | `printer-state` | enum 3 (idle) |
-| `printer-state-reasons` | keyword `none` |
+| `printer-state-reasons` | **enum 0** (not a keyword: RFC 8011 §5.4) |
 | `printer-is-accepting-jobs` | boolean true |
 | `printer-info` | textWithoutLanguage `rusty-printer S02 spike` |
 | `operations-supported` | enum 0x0002, 0x0004, 0x000b |

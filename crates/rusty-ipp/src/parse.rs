@@ -90,12 +90,22 @@ pub fn parse(bytes: &[u8]) -> Result<(IppMessage, &[u8])> {
     }
 }
 
+/// True for the IPP versions this codec speaks.
+///
+/// IPP 1.0 and 1.1 are RFC 8010. IPP 2.0 is PWG 5100.11 and uses the same
+/// encoding of the header, the groups, the attributes and the values, so the
+/// codec reads it. Windows sends 2.0 first and falls back to 1.1, so both have
+/// to work.
+fn is_supported_version(major: u8, minor: u8) -> bool {
+    matches!((major, minor), (1, 0) | (1, 1) | (2, 0))
+}
+
 /// Parses an operation request.
 pub fn parse_request(bytes: &[u8]) -> Result<(IppMessage, &[u8])> {
     let mut cursor = Cursor::new(bytes);
     let major = cursor.u8("version-number")?;
     let minor = cursor.u8("version-number")?;
-    if major != 1 || minor > 1 {
+    if !is_supported_version(major, minor) {
         return Err(Error::UnsupportedVersion { major, minor });
     }
     let operation_id = cursor.u16("operation-id")?;
@@ -119,7 +129,7 @@ pub fn parse_response(bytes: &[u8]) -> Result<(IppMessage, &[u8])> {
     let mut cursor = Cursor::new(bytes);
     let major = cursor.u8("version-number")?;
     let minor = cursor.u8("version-number")?;
-    if major != 1 || minor > 1 {
+    if !is_supported_version(major, minor) {
         return Err(Error::UnsupportedVersion { major, minor });
     }
     let status_code = cursor.u16("status-code")?;

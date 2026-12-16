@@ -56,5 +56,12 @@ pub use parse::parse_response;
 /// Builds a `successful-ok` response.
 pub use response::ok_response;
 
+/// Builds a `successful-ok` response in the given IPP version.
+pub use response::ok_response_with_version;
+
 /// Builds a response with a status code other than `successful-ok`.
 pub use response::error_response;
+
+/// Builds a response with a status code other than `successful-ok`, in the given
+/// IPP version.
+pub use response::error_response_with_version;

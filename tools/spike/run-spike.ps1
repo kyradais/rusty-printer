@@ -77,7 +77,7 @@ if (-not $isAdmin) {
     Add-Report "WARNING: not elevated. The printer install will probably fail. Close this window, right click PowerShell, 'Run as administrator'."
 }
 
-foreach ($feature in @("Printing-Foundation-Features", "Printing-PrintToPDFServices-Features", "Printing-InternetPrintingClient-Features")) {
+foreach ($feature in @("Printing-Foundation-Features", "Printing-PrintToPDFServices-Features", "Printing-Foundation-InternetPrinting-Client")) {
     $state = Get-WindowsOptionalFeature -Online -FeatureName $feature -ErrorAction SilentlyContinue
     if ($state) {
         Add-Report ("optional feature {0,-45} {1}" -f $feature, $state.State)
@@ -156,15 +156,25 @@ Get-PrinterPort -ErrorAction SilentlyContinue |
         Remove-PrinterPort -Name $_.Name -ErrorAction SilentlyContinue
     }
 
-# The order matters. Method 5 is the only one that creates a real IPP port:
-# method 1 makes a UNC connection, method 2 makes a RAW port, method 4 is the
-# same as method 2 with other host names, and method 3 is the last resort.
+# The order follows what the runs on Windows proved.
+#
+# Method 2 is the winner: a Standard TCP/IP port with the Microsoft IPP Class
+# Driver. The requests of the "Internet Print Provider" arrived at the listener
+# over exactly that port, so the driver speaks HTTP over the socket.
+#
+# Method 5 makes an Internet Port, which needs the Internet Printing Client
+# feature. On the machine of the run that feature was not installed, so the
+# port could not be created.
+#
+# Method 1 takes a UNC share name and never a url, so it always fails.
+# Method 4 is method 2 with other host names. Method 3 needs the same feature
+# as method 5 and asks a dialog, so it comes last.
 $methods = @(
+    @{ Name = "method2 Add-PrinterPort + Add-Printer"; Script = "install-method2-add-printerport.ps1" },
     @{ Name = "method5 the Internet Port"; Script = "install-method5-ipp-port.ps1" },
-    @{ Name = "method3 printui.dll"; Script = "install-method3-printui.ps1" },
     @{ Name = "method4 the host names"; Script = "install-method4-hostnames.ps1" },
     @{ Name = "method1 Add-Printer -ConnectionName"; Script = "install-method1-add-printer.ps1" },
-    @{ Name = "method2 Add-PrinterPort + Add-Printer"; Script = "install-method2-add-printerport.ps1" }
+    @{ Name = "method3 printui.dll"; Script = "install-method3-printui.ps1" }
 )
 
 foreach ($method in $methods) {
@@ -186,26 +196,37 @@ foreach ($method in $methods) {
 
     # Only the printer of this method counts. An older printer with a similar
     # name from an earlier method must not stop the loop.
-    $candidate = Get-Printer -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -like "rusty-printer spike*" -or $_.Name -like "rusty-spike*" } |
-        Sort-Object -Property Name |
-        Select-Object -First 1
+    #
+    # The printer on the port of the listener comes first: a printer on
+    # another port cannot reach it.
+    $candidates = Get-Printer -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "rusty-printer spike*" -or $_.Name -like "rusty-spike*" }
+    $candidate = $null
+    foreach ($one in $candidates) {
+        $onePort = Get-PrinterPort -Name $one.PortName -ErrorAction SilentlyContinue
+        if ($onePort -and $onePort.PortNumber -eq $Port) { $candidate = $one; break }
+    }
+    if (-not $candidate) {
+        $candidate = $candidates |
+            Sort-Object -Property Name |
+            Select-Object -First 1
+    }
     if (-not $candidate) { continue }
 
-    # A printer on a RAW port is useless: the spooler sends raw bytes while the
-    # listener speaks HTTP, so nothing ever arrives. Only an IPP port counts.
-    #
-    # PowerShell 5.1 does not fill PortMonitor for every port, so the check
-    # looks at the protocol and at the name of the port as well. An Internet
-    # Port is named after its url.
-    $port = Get-PrinterPort -Name $candidate.PortName -ErrorAction SilentlyContinue
+    # The port has to reach the listener. Two kinds of port do that:
+    # an Internet Port, whose name is the url, and a Standard TCP/IP port with
+    # the Microsoft IPP Class Driver, because that driver speaks HTTP over the
+    # socket. The run on Windows proved the second one: the requests of the
+    # "Internet Print Provider" arrived over the TCP port.
+    $portName = $candidate.PortName
+    $port = Get-PrinterPort -Name $portName -ErrorAction SilentlyContinue
     $monitor = if ($port -and $port.PortMonitor) { $port.PortMonitor } else { "" }
     if (-not $monitor) {
         # PowerShell 5.1 leaves the property empty, so the port is read through
         # CIM, which always has it.
         try {
             $cimPort = Get-CimInstance -Namespace ROOT/StandardCimv2 -ClassName MSFT_PrinterPort `
-                -Filter "Name = '$($candidate.PortName)'" -ErrorAction Stop
+                -Filter "Name = '$portName'" -ErrorAction Stop
             if ($cimPort) { $monitor = $cimPort.PortMonitor }
         } catch {
             $monitor = ""
@@ -213,12 +234,25 @@ foreach ($method in $methods) {
     }
     if (-not $monitor) { $monitor = "<not filled in>" }
     $protocol = if ($port -and $port.Protocol) { $port.Protocol } else { "<not filled in>" }
-    $portName = $candidate.PortName
-    $isIpp = ($monitor -eq "Internet Port") -or
-             ($portName -like "http://*" -or $portName -like "https://*")
-    Add-Report "  the printer is on the port '$portName' (monitor: $monitor, protocol: $protocol)"
-    if (-not $isIpp) {
-        Add-Report "  that is not an IPP port, so the spooler cannot reach the listener"
+    $portNumber = if ($port) { $port.PortNumber } else { "<none>" }
+
+    $isInternetPort = ($monitor -eq "Internet Port") -or
+                      ($portName -like "http://*" -or $portName -like "https://*")
+    $isTcpPortWithIppDriver = ($portNumber -eq $Port) -and
+                              ($candidate.DriverName -like "*IPP*")
+    $reachesTheListener = $isInternetPort -or $isTcpPortWithIppDriver
+
+    # The Internet Port needs the Internet Printing Client feature. Without it
+    # the port cannot be created at all, so the method is pointless.
+    if ($isInternetPort -and -not (Test-Path "$env:SystemRoot\System32\ippmon.dll")) {
+        Add-Report "  the Internet Printing Client feature is missing, so an Internet Port cannot work"
+        continue
+    }
+
+    Add-Report "  the printer is on the port '$portName' (monitor: $monitor, protocol: $protocol, number: $portNumber)"
+    Add-Report "  the driver is '$($candidate.DriverName)'"
+    if (-not $reachesTheListener) {
+        Add-Report "  that port does not reach the listener, so this method is skipped"
         continue
     }
 
@@ -249,6 +283,21 @@ if (-not $SkipPrint -and $installed) {
         Add-Report "print page:    sent to $printerName through the Windows spooler"
     } catch {
         Add-Report "print page:    FAILED - $($_.Exception.Message)"
+    }
+
+    # The state of the job says whether the spooler really sent it. A job that
+    # stays in the queue means the printer never answered.
+    Start-Sleep -Seconds 3
+    $job = Get-PrintJob -PrinterName $printerName -ErrorAction SilentlyContinue |
+        Sort-Object -Property ID -Descending |
+        Select-Object -First 1
+    if ($job) {
+        Add-Report "print job:     id $($job.ID), status '$($job.JobStatus)', size $($job.Size) bytes"
+        if ($job.JobStatus -notmatch "Completed") {
+            Add-Report "print job:     NOT completed - the spooler could not send it"
+        }
+    } else {
+        Add-Report "print job:     no job in the queue (it was sent and is done)"
     }
 } elseif ($SkipPrint) {
     Add-Report "print page:    skipped"

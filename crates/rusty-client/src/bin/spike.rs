@@ -43,7 +43,7 @@ use axum::Router;
 use rusty_ipp::message::{Attribute, AttributeGroup, IppMessage};
 use rusty_ipp::tag::GroupTag;
 use rusty_ipp::value::Value;
-use rusty_ipp::{encode, error_response, ok_response, parse_request};
+use rusty_ipp::{encode, error_response_with_version, ok_response_with_version, parse_request};
 
 /// The operation ids of RFC 8011 Table 19.
 const OP_PRINT_JOB: u16 = 0x0002;
@@ -222,8 +222,19 @@ async fn handle(
         ));
     }
 
-    let (message, document) = parse_request(body)
-        .map_err(|error| format!("the request is not a valid IPP message: {error}"))?;
+    let (message, document) = match parse_request(body) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            // The raw bytes go into the log: without them the next run has
+            // nothing to work with.
+            state.write_log(&format!(
+                "ERROR: the request is not a valid IPP message: {error}\n\
+                 the raw bytes of the request:\n{}",
+                hex_dump(&body[..body.len().min(HEX_DUMP_BYTES)])
+            ));
+            return Err(format!("the request is not a valid IPP message: {error}"));
+        }
+    };
 
     let IppMessage::Request(request) = &message else {
         return Err("the message is not a request".to_string());
@@ -252,6 +263,8 @@ async fn handle(
         "document-format: {}\n",
         document_format.as_deref().unwrap_or("<none>")
     ));
+    log.push_str("the raw bytes of the request:\n");
+    log.push_str(&hex_dump(&body[..body.len().min(HEX_DUMP_BYTES)]));
     log.push_str(&format!("document length: {} bytes\n", document.len()));
     log.push_str("document head (hex):\n");
     log.push_str(&hex_dump(&document[..document.len().min(HEX_DUMP_BYTES)]));
@@ -266,24 +279,50 @@ async fn handle(
         .and_then(Value::as_str)
         .map(str::to_string);
 
+    // The version of the response has to be the version of the request, or a
+    // client that asked in IPP 2.0 refuses the answer.
+    let version = request.version;
+
     match request.operation_id {
         OP_GET_PRINTER_ATTRIBUTES => Ok(ipp_response(
+            state,
+            version,
             request.request_id,
             printer_attributes(state, requested_uri.as_deref()),
         )),
-        OP_VALIDATE_JOB => Ok(ipp_response(request.request_id, Vec::new())),
+        OP_VALIDATE_JOB => {
+            // The answer needs a job group with the job attributes, so the
+            // client knows where the job is.
+            let job_uri = format!("http://127.0.0.1:{}/jobs/1", state.config.port);
+            let groups = vec![AttributeGroup::new(
+                GroupTag::Job,
+                vec![
+                    Attribute::new("job-uri", Value::Uri(job_uri)),
+                    Attribute::new("job-id", Value::Integer(1)),
+                    Attribute::new("job-state", Value::Enum(3)),
+                    Attribute::new("job-state-reasons", Value::Enum(0)),
+                ],
+            )];
+            Ok(ipp_response(state, version, request.request_id, groups))
+        }
         OP_PRINT_JOB => {
             // Windows may leave the document-format out. Then the default
             // format is the one that applies (RFC 8011 §4.2.5).
             let format = document_format.unwrap_or_else(|| state.default_format());
             if !state.config.formats.iter().any(|f| f == &format) {
-                let response = error_response(
+                let response = error_response_with_version(
+                    version,
                     request.request_id,
                     STATUS_DOCUMENT_FORMAT_NOT_SUPPORTED,
                     &format!("the document format {format} is not supported"),
                 );
-                return Ok(encode_response(response));
+                return Ok(encode_logged_response(state, response));
             }
+
+            let printer_uri = requested_uri
+                .as_deref()
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("http://127.0.0.1:{}/p/1", state.config.port));
 
             let job_id = state.job_counter.fetch_add(1, Ordering::SeqCst) + 1;
             let path = state.config.spool.join(format!("job-{job_id}.bin"));
@@ -292,29 +331,31 @@ async fn handle(
             }
             state.write_log(&format!("saved the document to {}\n", path.display()));
 
-            let mut groups = vec![AttributeGroup::new(
+            let job_uri = format!("http://127.0.0.1:{}/jobs/{job_id}", state.config.port);
+            let groups = vec![AttributeGroup::new(
                 GroupTag::Job,
-                vec![Attribute::new("job-id", Value::Integer(job_id as i32))],
+                vec![
+                    Attribute::new("job-uri", Value::Uri(job_uri.clone())),
+                    Attribute::new("job-id", Value::Integer(job_id as i32)),
+                    Attribute::new("job-printer-uri", Value::Uri(printer_uri)),
+                    // 3 is "processing", 9 is "completed". The job is already
+                    // in the spool, so it is completed.
+                    Attribute::new("job-state", Value::Enum(9)),
+                    // RFC 8011 §5.3: job-state-reasons is an enum.
+                    Attribute::new("job-state-reasons", Value::Enum(0)),
+                    Attribute::new("job-k-octets", Value::Integer(1024)),
+                ],
             )];
-            groups.push(AttributeGroup::new(
-                GroupTag::Job,
-                vec![Attribute::new(
-                    "job-uri",
-                    Value::Uri(format!(
-                        "http://127.0.0.1:{}/jobs/{job_id}",
-                        state.config.port
-                    )),
-                )],
-            ));
-            Ok(ipp_response(request.request_id, groups))
+            Ok(ipp_response(state, version, request.request_id, groups))
         }
         other => {
-            let response = error_response(
+            let response = error_response_with_version(
+                version,
                 request.request_id,
                 0x0401,
                 &format!("the operation 0x{other:04x} is not implemented in the spike"),
             );
-            Ok(encode_response(response))
+            Ok(encode_logged_response(state, response))
         }
     }
 }
@@ -338,7 +379,8 @@ fn printer_attributes(state: &AppState, requested_uri: Option<&str>) -> Vec<Attr
                 Attribute::new("printer-uri", Value::Uri(uri.clone())),
                 Attribute::new("uri-security-supported", Value::Keyword("none".into())),
                 Attribute::new("printer-state", Value::Enum(3)),
-                Attribute::new("printer-state-reasons", Value::Keyword("none".into())),
+                // RFC 8011: printer-state-reasons is an enum, not a keyword.
+                Attribute::new("printer-state-reasons", Value::Enum(0)),
                 Attribute::new("printer-is-accepting-jobs", Value::Boolean(true)),
                 Attribute::new(
                     "printer-info",
@@ -395,6 +437,33 @@ fn printer_attributes(state: &AppState, requested_uri: Option<&str>) -> Vec<Attr
                     ],
                 ),
                 Attribute::new("sides-supported", Value::Keyword("one-sided".into())),
+                // RFC 8011 §5.4: printer-type is an enum, 3 is a plain printer.
+                Attribute::new("printer-type", Value::Enum(3)),
+                Attribute::new("color-supported", Value::Boolean(false)),
+                Attribute::new("color-default", Value::Boolean(false)),
+                Attribute::new("copies-supported", Value::Integer(99)),
+                Attribute::new("copies-default", Value::Integer(1)),
+                Attribute::many(
+                    "number-up-supported",
+                    vec![Value::Integer(1), Value::Integer(2)],
+                ),
+                Attribute::new("number-up-default", Value::Integer(1)),
+                Attribute::new("printer-resolution-supported", Value::Integer(600)),
+                Attribute::new("printer-resolution-default", Value::Integer(600)),
+                Attribute::new(
+                    "natural-language-configured",
+                    Value::NaturalLanguage("en-us".into()),
+                ),
+                Attribute::many(
+                    "generated-natural-language-supported",
+                    vec![Value::NaturalLanguage("en-us".into())],
+                ),
+                Attribute::many(
+                    "uri-authentication-supported",
+                    vec![Value::Keyword("none".into())],
+                ),
+                Attribute::new("job-hold-until", Value::Keyword("none".into())),
+                Attribute::many("finishings-supported", vec![Value::Keyword("none".into())]),
             ],
         ),
         AttributeGroup::new(
@@ -416,6 +485,28 @@ fn printer_attributes(state: &AppState, requested_uri: Option<&str>) -> Vec<Attr
             ],
         ),
         AttributeGroup::new(
+            GroupTag::Job,
+            vec![
+                Attribute::many(
+                    "job-attributes-supported",
+                    vec![
+                        Value::Keyword("copies".into()),
+                        Value::Keyword("finishings".into()),
+                        Value::Keyword("job-hold-until".into()),
+                        Value::Keyword("media".into()),
+                        Value::Keyword("number-up".into()),
+                        Value::Keyword("orientation-requested".into()),
+                        Value::Keyword("print-quality".into()),
+                        Value::Keyword("sides".into()),
+                    ],
+                ),
+                Attribute::many(
+                    "job-template-supported",
+                    vec![Value::Keyword("copies".into())],
+                ),
+            ],
+        ),
+        AttributeGroup::new(
             GroupTag::Printer,
             vec![
                 Attribute::new("printer-up-time", Value::Integer(1)),
@@ -427,13 +518,26 @@ fn printer_attributes(state: &AppState, requested_uri: Option<&str>) -> Vec<Attr
 }
 
 /// Builds a successful response and encodes it.
-fn ipp_response(request_id: i32, groups: Vec<AttributeGroup>) -> axum::response::Response {
-    encode_response(ok_response(request_id, groups))
+fn ipp_response(
+    state: &AppState,
+    version: (u8, u8),
+    request_id: i32,
+    groups: Vec<AttributeGroup>,
+) -> axum::response::Response {
+    encode_logged_response(state, ok_response_with_version(version, request_id, groups))
 }
 
-/// Encodes an IPP message into an HTTP response with the right content type.
-fn encode_response(message: IppMessage) -> axum::response::Response {
+/// Encodes an IPP message into an HTTP response with the right content type,
+/// and puts the bytes of the answer into the log.
+///
+/// The bytes of the answer matter: when Windows refuses it, nothing says why
+/// except the bytes.
+fn encode_logged_response(state: &AppState, message: IppMessage) -> axum::response::Response {
     let bytes = encode(&message);
+    state.write_log(&format!(
+        "the answer:\n{}",
+        hex_dump(&bytes[..bytes.len().min(HEX_DUMP_BYTES)])
+    ));
     (
         StatusCode::OK,
         [(

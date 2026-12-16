@@ -50,7 +50,18 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   dependency yet, and Cargo warns about every unused entry. It comes back in S04, when
   `rusty-server` starts to use `rusty-proto`.
 
+## Deviations (continued)
+
+- **S02** — the spike speaks IPP **2.0** on top of 1.1. Windows sends 2.0 first and falls
+  back to 1.1, so both have to work. The wire format of 2.0 is the same as 1.1, so this is
+  a version check and not a second parser.
+
 ## Open issues
 
-(none — the BLUEPRINT open decisions D1–D4 were answered by the human on 2026-12-16 and are recorded
+- **S02** — the answer of the spike is not yet accepted by Windows on the machine. Run 3
+  showed the request of Windows arriving and the answer being refused; the reason is fixed
+  (IPP 2.0 and the value syntax of the state reasons), but a new run has to prove it. The
+  package for run 4 is `~/azalea-projects/s02-spike.zip`.
+
+(the BLUEPRINT open decisions D1–D4 were answered by the human on 2026-12-16 and are recorded
 in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)

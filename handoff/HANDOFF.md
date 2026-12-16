@@ -2,28 +2,32 @@
 
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
-- Last updated: 2026-12-16 15:40 by Hermes Agent
-- Branch: `main` | Last commit: `42527ad` (feat(client): the S02 loopback IPP spike, BL-003) — working tree clean
-- Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (41 tests) and `cargo check --workspace --target x86_64-pc-windows-msvc` all pass
+- Last updated: 2026-12-16 16:30 by Hermes Agent
+- Branch: `main` | Last commit: `99ba243` (fix(spike): bind the install script arguments by name, clean old printers, enrich the attribute answer, BL-003)
+- Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (12 suites green) and `cargo build --release --target x86_64-pc-windows-gnu -p rusty-client --bin spike` all pass
 
 ## In progress
 
-**BL-003 (S02 — the loopback spike).** The tooling is written and tested on Linux. The step is
-**WAITING FOR THE HUMAN**: the Windows runs are still to be done.
+**BL-003 (S02 — the loopback spike).** **Run 4 is waiting for the human.** Three runs are done;
+run 3 found the real cause and run 4 has to prove the fix on Windows.
 
-Done: the listener `crates/rusty-client/src/bin/spike.rs`, its 8 integration tests, six PowerShell
-scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the six questions laid out.
+Done: the listener `crates/rusty-client/src/bin/spike.rs`, its integration tests, six PowerShell
+scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the three runs written down.
 
 ## Next steps (ordered, concrete)
 
 1. **BL-003 (S02 — loopback spike, GATE).** Nothing else starts before this passes.
-   - The human starts the spike on a Windows machine:
-     `cargo run -p rusty-client --bin spike -- --port 47633 --spool .\spool --log .\spike\spike.log`
-   - Then, in an elevated PowerShell in `tools/spike/`: `check-prerequisites.ps1`, then the four
-     install methods of BLUEPRINT §5.6, one per script, in the order 1, 2, 3, 4.
-   - Then print from Word and from a browser, and read the tail of `spike.log`.
-   - Paste the output into `docs/SPIKE-RESULTS.md` — the six questions are already laid out there.
-     Do not invent a Windows result.
+   - The human unzips `/home/ubuntu/azalea-projects/s02-spike.zip` on the Windows machine and
+     runs `run-spike.cmd` as administrator. It sends back `result.zip`.
+   - The package is already rebuilt with the fixes of run 3 (IPP 2.0, the Job group, the
+     corrected install order). Rebuild it whenever the spike changes:
+     `cargo build -p rusty-client --bin spike --target x86_64-pc-windows-gnu --release`, then
+     pack the exe with `tools/spike/*.ps1` and `tools/spike/README-WINDOWS.md`.
+   - **What run 4 has to show:** `report.txt` says `print job: ... Completed`, and `spike.log`
+     holds a `Print-Job` (0x0002) from the *Windows spooler* — not only from
+     `send-test-job.ps1`.
+   - Then the questions of `docs/SPIKE-RESULTS.md` that are still open: the document format
+     that arrives, the minimum attribute set, the host names, and the six applications.
    - The decision between (a) advertise PDF, (b) convert (S02b) and (c) Plan B/C of §5.7 waits
      for those answers.
    - Repeat on Windows 10 **and** Windows 11.
@@ -61,10 +65,21 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the six questions la
   splat (`@args`) does not bind `-Port` to the parameter `Port`; PowerShell reads the text
   `"-Port"` as the value and fails. The symptom is silent: the script never runs and only its
   error is left. A hashtable splat (`@{ Port = $Port }`) binds by name.
-- **The check that matters for a printer is the port monitor, not the printer.** A printer on a
-  Standard TCP/IP port in RAW mode looks perfect in `Get-Printer` and never receives anything,
-  because the spooler writes raw bytes while the listener speaks HTTP. Only a port whose monitor
-  is `Internet Port` works. `run-spike.ps1` checks that.
+- **A Standard TCP/IP port with the *Microsoft IPP Class Driver* DOES carry IPP.** This is the
+  finding of run 3, and it overrules what runs 1 and 2 said. The port reads as `RAW` in
+  `Get-PrinterPort`, but the driver speaks HTTP over the socket: the run 3 log holds a
+  `Get-Printer-Attributes` (0x000b) request from Windows itself, with the user agent
+  `Internet Print Provider`, over exactly that port. **No *Internet Printing Client* feature
+  and no Internet Port are needed** — the machine of run 3 had no `ippmon.dll` and it worked.
+  The check in `run-spike.ps1` therefore is "does the port carry IPP", not "is the monitor
+  `Internet Port`".
+- **Windows sends IPP 2.0 first and falls back to 1.1.** The codec has to accept both, and the
+  answer has to carry the version of the request. The wire format of 2.0 (PWG 5100.11) is the
+  same as 1.1, so it is a version check and not a second parser.
+- **One wrong value syntax makes Windows refuse the whole answer.** `printer-state-reasons` and
+  `job-state-reasons` are **enums** (RFC 8011 §5.4, §5.3), not keywords. When the answer was
+  refused, Windows retried the same request four times and then stopped — that is the symptom
+  of a malformed answer, not of a printer that is not there.
 - **The human runs one command.** `tools/spike/run-spike.cmd` does the whole spike and leaves a
   `result.zip` next to itself. The human only sends that zip back. The PowerShell scripts were
   checked with pwsh on Linux, which is how the four defects listed in the CHANGELOG were found.
@@ -77,9 +92,9 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the six questions la
 
 ## Blocked / questions for user
 
-- S02 needs the human to run the spike scripts on Windows 10 and Windows 11 and paste the evidence.
-  Until then the six questions of `docs/SPIKE-RESULTS.md` stay unanswered, and no Windows result
-  may be written down.
+- S02 needs the human to run the package on Windows 10 and Windows 11 and send back
+  `result.zip`. Until then the questions of `docs/SPIKE-RESULTS.md` that are still open stay
+  unanswered, and no Windows result may be written down.
 
 ## Anomalies
 
@@ -89,6 +104,7 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the six questions la
 
 | Time | From | To | Note |
 |---|---|---|---|
+| 2026-12-16 16:30 | Hermes Agent | Hermes Agent | S02 run 3 read: the TCP port with the IPP driver works, IPP 2.0 and a malformed answer were the blockers; run 4 waits for the human |
 | 2026-12-16 15:40 | Hermes Agent | Hermes Agent | S02 tooling done: the spike, 6 scripts, the results sheet; 41 tests green |
 | 2026-12-16 14:10 | Hermes Agent | Hermes Agent | S01 done: the IPP codec, 33 tests green |
 | 2026-12-16 13:30 | (start) | Hermes Agent | Repo created, S00 scaffold + handoff structure written |
