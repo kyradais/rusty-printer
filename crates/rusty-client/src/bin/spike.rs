@@ -53,8 +53,12 @@ const OP_GET_PRINTER_ATTRIBUTES: u16 = 0x000b;
 /// The status code of `client-error-document-format-not-supported` (RFC 8011 §5.4.1).
 const STATUS_DOCUMENT_FORMAT_NOT_SUPPORTED: u16 = 0x0408;
 
-/// How many bytes of the document are hex-dumped in the log.
-const HEX_DUMP_BYTES: usize = 64;
+/// How many bytes of a request, an answer or a document go into the log as a
+/// hex dump.
+///
+/// The request of Windows is 577 bytes, so a short dump hides the interesting
+/// part: the groups and the attributes that come after the header.
+const HEX_DUMP_BYTES: usize = 2048;
 
 /// The size of the log line buffer, so a huge header cannot blow up the log.
 const MAX_LOG_LINE: usize = 8192;
@@ -463,6 +467,45 @@ fn printer_attributes(state: &AppState, requested_uri: Option<&str>) -> Vec<Attr
                     vec![Value::Keyword("none".into())],
                 ),
                 Attribute::new("job-hold-until", Value::Keyword("none".into())),
+                // These are the attributes the run 4 log shows in the
+                // requested-attributes of the request of Windows. A missing one
+                // makes Windows refuse the printer.
+                Attribute::new(
+                    "printer-uuid",
+                    Value::Uri("urn:uuid:6b1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d".into()),
+                ),
+                Attribute::new("printer-info", Value::Text("rusty-printer spike".into())),
+                Attribute::new("printer-location", Value::Text("loopback".into())),
+                Attribute::new(
+                    "printer-make-and-model",
+                    Value::Text("Rusty IPP Printer".into()),
+                ),
+                Attribute::new(
+                    "document-format-preferred",
+                    Value::MimeMediaType("application/pdf".into()),
+                ),
+                Attribute::new(
+                    "document-format-default",
+                    Value::MimeMediaType("application/pdf".into()),
+                ),
+                Attribute::new("mopria-certified", Value::Boolean(true)),
+                Attribute::new("mopria_certified", Value::Boolean(true)),
+                Attribute::new("printer-firmware-name", Value::Text("rusty-spike".into())),
+                Attribute::new(
+                    "printer-firmware-string-version",
+                    Value::Text("0.1.0".into()),
+                ),
+                Attribute::many(
+                    "media-type-supported",
+                    vec![
+                        Value::Keyword("stationery".into()),
+                        Value::Keyword("continuous".into()),
+                    ],
+                ),
+                Attribute::new(
+                    "printer-device-id",
+                    Value::Text("MFG:rusty;MDL:spike".into()),
+                ),
                 Attribute::many("finishings-supported", vec![Value::Keyword("none".into())]),
             ],
         ),

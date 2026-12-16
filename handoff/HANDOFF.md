@@ -8,11 +8,12 @@
 
 ## In progress
 
-**BL-003 (S02 — the loopback spike).** **Run 4 is waiting for the human.** Three runs are done;
-run 3 found the real cause and run 4 has to prove the fix on Windows.
+**BL-003 (S02 — the loopback spike).** **Run 5 is waiting for the human.** Four runs are done.
+Run 4 proved that the answer of the spike is accepted by Windows (five requests, no retry).
+What is still missing is a print job that arrives from the Windows spooler.
 
 Done: the listener `crates/rusty-client/src/bin/spike.rs`, its integration tests, six PowerShell
-scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the three runs written down.
+scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the four runs written down.
 
 ## Next steps (ordered, concrete)
 
@@ -23,9 +24,12 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the three runs writt
      corrected install order). Rebuild it whenever the spike changes:
      `cargo build -p rusty-client --bin spike --target x86_64-pc-windows-gnu --release`, then
      pack the exe with `tools/spike/*.ps1` and `tools/spike/README-WINDOWS.md`.
-   - **What run 4 has to show:** `report.txt` says `print job: ... Completed`, and `spike.log`
-     holds a `Print-Job` (0x0002) from the *Windows spooler* — not only from
-     `send-test-job.ps1`.
+   - **What run 5 has to show:** `report.txt` says `PRINTER INSTALLED: ... (by method2 ...)`
+     and `print job: ... Completed`, and `spike.log` holds a `Print-Job` (0x0002) from the
+     *Windows spooler* — not only from `send-test-job.ps1`.
+   - No dialog with an error may appear any more. The one of run 4 was `0x00000704`
+     (`ERROR_UNKNOWN_PORT`) from `printui.dll`, which is skipped now when `ippmon.dll` is
+     missing.
    - Then the questions of `docs/SPIKE-RESULTS.md` that are still open: the document format
      that arrives, the minimum attribute set, the host names, and the six applications.
    - The decision between (a) advertise PDF, (b) convert (S02b) and (c) Plan B/C of §5.7 waits
@@ -76,6 +80,12 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the three runs writt
 - **Windows sends IPP 2.0 first and falls back to 1.1.** The codec has to accept both, and the
   answer has to carry the version of the request. The wire format of 2.0 (PWG 5100.11) is the
   same as 1.1, so it is a version check and not a second parser.
+- **Read the ports of the machine by enumeration, not with `Get-PrinterPort -Name`.** The
+  single-port form returns an object whose `PortNumber` and `Protocol` are **empty** in
+  PowerShell 5.1, so a check built on it can never pass. The list form has the values.
+- **A port stays in the registry after `Remove-PrinterPort`.** The spooler keeps it in
+  `HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports`, and a port that is still in the
+  registry makes `Add-PrinterPort` say "The specified port already exists".
 - **One wrong value syntax makes Windows refuse the whole answer.** `printer-state-reasons` and
   `job-state-reasons` are **enums** (RFC 8011 §5.4, §5.3), not keywords. When the answer was
   refused, Windows retried the same request four times and then stopped — that is the symptom

@@ -124,6 +124,42 @@ Newest first. One entry per meaningful change.
     does not start before that.
 
 ## 2026-12-16 Hermes Agent
+- [BL-003] fix(spike): the answer of the spike is accepted by Windows now; the printer install
+  was still broken and the dialog with 0x00000704 is gone.
+  - **Run 4 proved the fix of run 3.** The log holds five requests from Windows itself and
+    **none of them was retried** (run 3 had four retries of the same request). Two Windows
+    components talk to the listener: `wPrintWindowsDoc` with the uri `ipp://.../ipp/print`
+    and `Internet Print Provider` with the uri `/p/1`. The answer of the spike is well formed
+    and Windows takes it.
+  - `wPrintWindowsDoc` asks for **18 attributes** by name. All of them are in the answer now:
+    `printer-uuid`, `printer-info`, `printer-location`, `document-format-preferred`,
+    `document-format-default`, `printer-make-and-model`, `mopria-certified`,
+    `mopria_certified`, `printer-firmware-name`, `printer-firmware-string-version`,
+    `media-type-supported` and `printer-device-id` were missing.
+  - **The dialog with the error 0x00000704** is `ERROR_UNKNOWN_PORT` ("the specified port is
+    unknown") and it came from `printui.dll` (method 3): the *Internet Printing Client*
+    feature is reported as enabled but `ippmon.dll` is not on the machine, so `printui.dll`
+    opens a **modal dialog** and the run waits for it. The check for `ippmon.dll` now comes
+    first, so the method is skipped instead.
+  - **The printer was still not installed.** `Remove-PrinterPort` did not remove the port of
+    the earlier run, so `Add-PrinterPort` said "The specified port already exists" and the
+    printer was made on the port that was there. The port is now removed from the registry as
+    well, a new name is used when it is still there, and the port is **verified to exist**
+    before the printer is made, because a printer on a port that does not exist is exactly
+    the error `0x00000704`.
+  - **The check of the port was wrong.** `Get-PrinterPort -Name` returns an object whose
+    `PortNumber` and `Protocol` are empty in PowerShell 5.1, so every method was skipped and
+    no print was ever attempted. The ports are read by enumeration now.
+  - The hex dump of a request is 2048 bytes, so the whole request of Windows (577 bytes) is
+    in the log.
+  - Verification: `cargo build --workspace`, `cargo fmt --all -- --check`,
+    `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (12
+    suites green). The request of Windows was rebuilt byte for byte with the 18 attributes;
+    the answer holds every one of them, version 2.0, status `0x0000`.
+  - The step stays open: the print job from the Windows spooler has not arrived yet. The new
+    package is `~/azalea-projects/s02-spike.zip`.
+
+## 2026-12-16 Hermes Agent
 - [BL-003] fix(spike): the codec speaks IPP 2.0, the answer is well formed, and the TCP port with
   the IPP class driver is the winner.
   - **Run 3 overturned the conclusion of run 1.** The log of the run holds a request from

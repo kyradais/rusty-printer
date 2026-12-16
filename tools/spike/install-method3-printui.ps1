@@ -47,6 +47,21 @@ if ($old) {
     Write-Output "no printer with that name yet"
 }
 
+Write-Section "is the Internet Printing Client there"
+# Without ippmon.dll, printui.dll shows a modal dialog with the error
+# 0x00000704 and the run stops until somebody clicks it away. So the check
+# comes first.
+$ippmon = Join-Path $env:windir "System32\ippmon.dll"
+if (-not (Test-Path $ippmon)) {
+    Write-Output "ippmon.dll:  MISSING - the Internet Printing Client feature is not installed"
+    Write-Output "             printui.dll would show a dialog with the error 0x00000704"
+    Write-Output "             and the run would wait for it, so this method is skipped"
+    Write-Output "             enable the feature with:"
+    Write-Output "             Enable-WindowsOptionalFeature -Online -FeatureName Printing-Foundation-InternetPrinting-Client -All -NoRestart"
+    exit 1
+}
+Write-Output "ippmon.dll:  found at $ippmon"
+
 Write-Section "running printui.dll"
 $arguments = "printui.dll,PrintUIEntry /if /b `"$PrinterName`" /m `"$DriverName`" /r `"$uri`""
 Write-Output "rundll32 $arguments"

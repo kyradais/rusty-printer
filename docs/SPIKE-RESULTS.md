@@ -3,7 +3,7 @@
 The results of the S02 loopback spike (BLUEPRINT §6, S02). This file answers the six questions
 of the step.
 
-**Status: RUN 3 DONE, RUN 4 WAITING.** Three runs on a real Windows 10 (build 19045,
+**Status: RUN 4 DONE, RUN 5 WAITING.** Four runs on a real Windows 10 (build 19045,
 PowerShell 5.1) on 2026-12-16.
 
 **Run 3 overturned the conclusion of run 1.** The RAW port was never the problem:
@@ -142,7 +142,86 @@ The request of Windows was rebuilt byte for byte (117 bytes, version 2.0,
 request-id 11, all the attributes present. A `Print-Job` with a document was answered with
 a Job group and the document landed in the spool.
 
-What is still open: whether Windows accepts the answer on the machine. Run 4 answers that.
+The step stays open: whether Windows accepts the answer on the machine. Run 4 answers that.
+
+---
+
+## Run 4 — 2026-12-16, the same machine
+
+**The answer of the spike is accepted now**
+
+The log of the run holds five requests from Windows itself, and **none of them was retried**:
+
+| # | user agent | uri | operation | request-id |
+|---|---|---|---|---|
+| 1 | `wPrintWindowsDoc` | `/ipp/print` | 0x000b | 5 |
+| 2 | `wPrintWindowsDoc` | `/ipp/print` | 0x000b | 6 |
+| 3 | `Internet Print Provider` | `/p/1` | 0x000b | 11 |
+| 4 | `Internet Print Provider` | `/p/1` | 0x000b | 11 |
+| 5 | `Internet Print Provider` | `/p/1` | 0x000b | 11 |
+
+Run 3 had four retries of the same request and then a stop. Run 4 has no retry at all, so
+**the answer of the spike is well formed and Windows takes it**. The fix of run 3 (IPP 2.0,
+the answer in the version of the request, the Job group, the enum state reasons) worked.
+
+Two different Windows components talk to the listener:
+
+- `wPrintWindowsDoc` with the uri `ipp://127.0.0.1:47633/ipp/print` — the print path of
+  Windows 10, which uses the Internet Port. It asks for **18 attributes** by name:
+  `printer-name`, `printer-uuid`, `printer-info`, `printer-location`,
+  `document-format-supported`, `document-format-preferred`, `document-format-default`,
+  `printer-make-and-model`, `ipp-versions-supported`, `mopria-certified`,
+  `mopria_certified`, `printer-firmware-name`, `printer-firmware-string-version`,
+  `media-supported`, `media-type-supported`, `printer-uri-supported`,
+  `uri-security-supported` and `printer-device-id`.
+- `Internet Print Provider` with the uri `/p/1` — the driver *Microsoft IPP Class Driver*
+  over the Standard TCP/IP port.
+
+**The dialog with the error 0x00000704**
+
+`0x704` is `ERROR_UNKNOWN_PORT`, "The specified port is unknown". It came from
+`printui.dll` (method 3): the *Internet Printing Client* feature is **not** installed on this
+machine (`ippmon.dll` is missing), so `printui.dll` opens a **modal dialog** with that error
+and the run waits until somebody clicks it away.
+
+So the run 4 machine has `Printing-Foundation-InternetPrinting-Client` **enabled** but no
+`ippmon.dll`. The feature is reported as enabled, but the port monitor of the Internet Port
+is not on the machine.
+
+**What still did not work: the printer was not installed**
+
+```
+RESULT: FAILED to create the port
+  message: The specified port already exists.
+  the ports that are already there:
+    'rusty-spike-47633' (monitor: TCPMON.DLL)
+```
+
+`Remove-PrinterPort` did not remove the port of the earlier run, so `Add-PrinterPort` said
+"already exists". The printer was made anyway, on the port that was still there. Then the
+check of the script called the port unusable, because **`Get-PrinterPort -Name` returns an
+object whose `PortNumber` and `Protocol` are empty in PowerShell 5.1** — so every method was
+skipped, `PRINTER NOT INSTALLED` was written, and **no print was ever attempted**
+(`print page: skipped, no printer`).
+
+**The fixes**
+
+| Where | What |
+|---|---|
+| `tools/spike/install-method2-add-printerport.ps1` | the port is removed from the registry as well, because the spooler keeps it there and a port that is in the registry makes `Add-PrinterPort` say "already exists"; if the port is still there, a new name is used; the port is **verified to exist** before the printer is made, because a printer on a port that does not exist is exactly the error `0x00000704` |
+| `tools/spike/install-method3-printui.ps1` | the check for `ippmon.dll` comes first, so the method is skipped instead of opening the modal dialog with `0x00000704` |
+| `tools/spike/run-spike.ps1` | the ports are read by **enumeration**, not with `Get-PrinterPort -Name`, because the single-port form leaves `PortNumber` and `Protocol` empty in PowerShell 5.1 |
+| `crates/rusty-client/src/bin/spike.rs` | the 18 attributes that Windows asks for are now in the answer; the hex dump of a request is 2048 bytes, so the whole request of Windows (577 bytes) is in the log |
+
+Verified locally: the request of Windows was rebuilt byte for byte with the 18 attributes of
+the `requested-attributes`, and the answer of the spike contains every one of them, version
+2.0, status `0x0000`.
+
+**Open for run 5**
+
+- does the printer get installed and does the print job reach the listener from the Windows
+  spooler, so the log holds a `Print-Job` (0x0002) that did **not** come from
+  `send-test-job.ps1`?
 
 ---
 

@@ -52,13 +52,29 @@ Get-Printer -ErrorAction SilentlyContinue |
     }
 Start-Sleep -Milliseconds 800
 
+# The port is removed and then the registry is checked. The spooler keeps the
+# port in the registry, and a port that is still in the registry makes
+# Add-PrinterPort say "The specified port already exists" even when it is gone
+# from the list.
 $oldPort = Get-PrinterPort -Name $PortName -ErrorAction SilentlyContinue
 if ($oldPort) {
     Write-Output "removing the older port '$PortName'"
     Remove-PrinterPort -Name $PortName -ErrorAction SilentlyContinue
     Start-Sleep -Milliseconds 500
     if (Get-PrinterPort -Name $PortName -ErrorAction SilentlyContinue) {
-        Write-Output "the port is still there"
+        Write-Output "the port is still in the list, so the registry is cleaned"
+        $registryPort = "HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports\$PortName"
+        if (Test-Path $registryPort) {
+            Remove-Item $registryPort -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 500
+        }
+        if (Get-PrinterPort -Name $PortName -ErrorAction SilentlyContinue) {
+            Write-Output "the port is still there, so a new name will be used"
+            $PortName = "$PortName-$(Get-Random -Minimum 1000 -Maximum 9999)"
+            Write-Output "the new port name is '$PortName'"
+        } else {
+            Write-Output "the port is gone"
+        }
     } else {
         Write-Output "the port is gone"
     }
@@ -94,6 +110,18 @@ try {
         Where-Object { $_.PortNumber -eq $Port } |
         ForEach-Object { Write-Output "    '$($_.Name)' (monitor: $($_.PortMonitor))" }
 }
+
+Write-Section "checking that the port is really there"
+$madePort = Get-PrinterPort -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -eq $PortName } |
+    Select-Object -First 1
+if (-not $madePort) {
+    Write-Output "RESULT: there is no port named '$PortName'"
+    Write-Output "  the printer is not made, because it would point at a port that does not exist"
+    Write-Output "  (that is the error 0x00000704, 'the specified port is unknown')"
+    exit 1
+}
+Write-Output "  the port is there: address '$($madePort.PrinterHostAddress)', number $($madePort.PortNumber), protocol $($madePort.Protocol)"
 
 Write-Section "creating the printer"
 try {

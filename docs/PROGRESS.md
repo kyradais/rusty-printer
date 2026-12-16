@@ -58,10 +58,12 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 ## Open issues
 
-- **S02** — the answer of the spike is not yet accepted by Windows on the machine. Run 3
-  showed the request of Windows arriving and the answer being refused; the reason is fixed
-  (IPP 2.0 and the value syntax of the state reasons), but a new run has to prove it. The
-  package for run 4 is `~/azalea-projects/s02-spike.zip`.
+- **S02** — the answer of the spike **is** accepted by Windows now (run 4: five requests
+  from Windows, no retry). What is still missing is a print job from the Windows spooler:
+  the printer install failed because the port of the earlier run could not be removed, and
+  the check of the port could not work because `Get-PrinterPort -Name` leaves `PortNumber`
+  empty in PowerShell 5.1. Both are fixed. The package for run 5 is
+  `~/azalea-projects/s02-spike.zip`.
 
 (the BLUEPRINT open decisions D1–D4 were answered by the human on 2026-12-16 and are recorded
 in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)

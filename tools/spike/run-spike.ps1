@@ -219,7 +219,11 @@ foreach ($method in $methods) {
     # socket. The run on Windows proved the second one: the requests of the
     # "Internet Print Provider" arrived over the TCP port.
     $portName = $candidate.PortName
-    $port = Get-PrinterPort -Name $portName -ErrorAction SilentlyContinue
+    # The ports are read by enumeration: Get-PrinterPort -Name returns an
+    # object whose PortNumber and Protocol are empty in PowerShell 5.1, and the
+    # check of the port can never work with those.
+    $allPorts = Get-PrinterPort -ErrorAction SilentlyContinue
+    $port = $allPorts | Where-Object { $_.Name -eq $portName } | Select-Object -First 1
     $monitor = if ($port -and $port.PortMonitor) { $port.PortMonitor } else { "" }
     if (-not $monitor) {
         # PowerShell 5.1 leaves the property empty, so the port is read through
@@ -234,10 +238,13 @@ foreach ($method in $methods) {
     }
     if (-not $monitor) { $monitor = "<not filled in>" }
     $protocol = if ($port -and $port.Protocol) { $port.Protocol } else { "<not filled in>" }
-    $portNumber = if ($port) { $port.PortNumber } else { "<none>" }
+    $portNumber = if ($port -and $port.PortNumber) { $port.PortNumber } else { "<none>" }
+    $portAddress = if ($port -and $port.PrinterHostAddress) { $port.PrinterHostAddress } else { "<none>" }
 
     $isInternetPort = ($monitor -eq "Internet Port") -or
                       ($portName -like "http://*" -or $portName -like "https://*")
+    # The port of the listener is the one on the loopback address and on the
+    # port number of the spike, with a driver that speaks IPP.
     $isTcpPortWithIppDriver = ($portNumber -eq $Port) -and
                               ($candidate.DriverName -like "*IPP*")
     $reachesTheListener = $isInternetPort -or $isTcpPortWithIppDriver
@@ -249,7 +256,7 @@ foreach ($method in $methods) {
         continue
     }
 
-    Add-Report "  the printer is on the port '$portName' (monitor: $monitor, protocol: $protocol, number: $portNumber)"
+    Add-Report "  the printer is on the port '$portName' (monitor: $monitor, protocol: $protocol, number: $portNumber, address: $portAddress)"
     Add-Report "  the driver is '$($candidate.DriverName)'"
     if (-not $reachesTheListener) {
         Add-Report "  that port does not reach the listener, so this method is skipped"
