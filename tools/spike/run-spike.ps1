@@ -141,29 +141,50 @@ $printerName = "rusty-spike"
 $installed = $false
 $installedBy = ""
 
+# The order matters. Method 5 is the only one that creates a real IPP port:
+# method 1 makes a UNC connection, method 2 makes a RAW port, method 4 is the
+# same as method 2 with other host names, and method 3 is the last resort.
 $methods = @(
-    @{ Name = "method1 Add-Printer -ConnectionName"; Script = "install-method1-add-printer.ps1" },
-    @{ Name = "method2 Add-PrinterPort + Add-Printer"; Script = "install-method2-add-printerport.ps1" },
+    @{ Name = "method5 the Internet Port"; Script = "install-method5-ipp-port.ps1" },
     @{ Name = "method3 printui.dll"; Script = "install-method3-printui.ps1" },
-    @{ Name = "method4 the host names"; Script = "install-method4-hostnames.ps1" }
+    @{ Name = "method4 the host names"; Script = "install-method4-hostnames.ps1" },
+    @{ Name = "method1 Add-Printer -ConnectionName"; Script = "install-method1-add-printer.ps1" },
+    @{ Name = "method2 Add-PrinterPort + Add-Printer"; Script = "install-method2-add-printerport.ps1" }
 )
 
 foreach ($method in $methods) {
     $scriptPath = Join-Path $here $method.Script
     if (-not (Test-Path $scriptPath)) { continue }
     Write-Note "trying $($method.Name)"
-    $output = & $scriptPath -Port $Port 2>&1 | Out-String
+    # Method 5 uses the path /ipp/print, the others use /p/1.
+    $args = @("-Port", $Port)
+    if ($method.Script -eq "install-method5-ipp-port.ps1") {
+        $args += @("-Path", "/ipp/print")
+    }
+    $output = & $scriptPath @args 2>&1 | Out-String
     Add-Report ""
     Add-Report "--- $($method.Name) ---"
     $output.TrimEnd() -split "`r?`n" | ForEach-Object { Add-Report "  $_" }
 
-    $candidate = Get-Printer -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "rusty-spike*" -or $_.Name -like "rusty-printer spike*" } | Select-Object -First 1
-    if ($candidate) {
-        $installed = $true
-        $installedBy = $method.Name
-        $printerName = $candidate.Name
-        break
+    $candidate = Get-Printer -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like "rusty-spike*" -or $_.Name -like "rusty-printer spike*" } |
+        Select-Object -First 1
+    if (-not $candidate) { continue }
+
+    # A printer on a RAW port is useless: the spooler sends raw bytes while the
+    # listener speaks HTTP, so nothing ever arrives. Only an IPP port counts.
+    $port = Get-PrinterPort -Name $candidate.PortName -ErrorAction SilentlyContinue
+    $monitor = if ($port) { $port.PortMonitor } else { "<unknown>" }
+    Add-Report "  the printer is on the port '$($candidate.PortName)' (monitor: $monitor)"
+    if ($monitor -ne "Internet Port") {
+        Add-Report "  that is not an IPP port, so the spooler cannot reach the listener"
+        continue
     }
+
+    $installed = $true
+    $installedBy = $method.Name
+    $printerName = $candidate.Name
+    break
 }
 
 if ($installed) {
@@ -171,7 +192,7 @@ if ($installed) {
     Add-Report "PRINTER INSTALLED: $printerName (by $installedBy)"
 } else {
     Add-Report ""
-    Add-Report "PRINTER NOT INSTALLED by any method"
+    Add-Report "PRINTER NOT INSTALLED with an IPP port by any method"
 }
 
 # -------------------------------------------------------------- the printing

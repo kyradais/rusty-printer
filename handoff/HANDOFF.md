@@ -57,6 +57,10 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the six questions la
 - `rusty-client` now depends on `axum` 0.8.9 and `tokio` 1.53.4 (BLUEPRINT §4). The spike uses
   axum's `Method`/`Uri` extractors, not the `:method`/`:path` pseudo-headers: those only exist in
   HTTP/2 and always read as `<unknown>` over HTTP/1.1.
+- **The check that matters for a printer is the port monitor, not the printer.** A printer on a
+  Standard TCP/IP port in RAW mode looks perfect in `Get-Printer` and never receives anything,
+  because the spooler writes raw bytes while the listener speaks HTTP. Only a port whose monitor
+  is `Internet Port` works. `run-spike.ps1` checks that.
 - **The human runs one command.** `tools/spike/run-spike.cmd` does the whole spike and leaves a
   `result.zip` next to itself. The human only sends that zip back. The PowerShell scripts were
   checked with pwsh on Linux, which is how the four defects listed in the CHANGELOG were found.

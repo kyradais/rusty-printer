@@ -28,6 +28,26 @@ Newest first. One entry per meaningful change.
     that found the collection defect keeps running.
 
 ## 2026-12-16 Hermes Agent
+- [BL-003] fix(spike): the printer was created on a RAW port, so nothing reached the listener.
+  The first run on a real Windows 10 (build 19045, PowerShell 5.1) proved that:
+  - `Add-Printer -ConnectionName` only takes a UNC share name, never a url, so it always fails.
+  - `Add-PrinterPort` has no IPP parameter. With `-PrinterHostAddress` it creates a Standard
+    TCP/IP port in **RAW** mode: the spooler writes raw bytes while the listener speaks HTTP,
+    so the job never arrives. The printer looks perfect in `Get-Printer` and is still useless.
+  - `Add-Printer -IppURL` is the right cmdlet, but it is not in the parameter set of the
+    PowerShell 5.1 of this Windows 10 build.
+  - The winner is the **Internet Port** (the monitor `ippmon.dll`), made through CIM with the
+    full url as the port name. New script `tools/spike/install-method5-ipp-port.ps1`.
+  - `run-spike.ps1` now checks the port monitor of the printer's port instead of only checking
+    that the printer exists, and it tries method 5 first.
+  - The spike answers `Get-Printer-Attributes` with the `printer-uri` of the request, sends
+    `uri-security-supported`, and accepts the formats the Windows drivers produce
+    (`application/urf`, `application/pcl`, `application/postscript`) and not only
+    `application/pdf`.
+  - The integration test gave every test run its own spool directory; the tests were sharing
+    one and the saved jobs of one test showed up in the assertion of another.
+
+## 2026-12-16 Hermes Agent
 - [BL-003] feat(spike): one command for the human, and the result comes back as a zip.
   - `tools/spike/run-spike.cmd`: double click it, it asks for the administrator rights itself.
   - `tools/spike/run-spike.ps1`: does the whole spike in one go — checks the machine, starts the

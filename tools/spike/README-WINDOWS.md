@@ -32,7 +32,7 @@ Semuanya otomatis, berurutan:
 |---|---|---|
 | 1 | cek mesin: versi Windows, fitur opsional, driver IPP, spooler, port | `result\report.txt` |
 | 2 | nyalakan `spike.exe` (listener IPP di `127.0.0.1:47633`) | `result\spike.log` |
-| 3 | coba 4 cara install printer sampai ada yang berhasil | `result\report.txt` |
+| 3 | coba 5 cara install printer, cek port monitor-nya, sampai ada yang benar | `result\report.txt` |
 | 4 | print 1 halaman uji lewat spooler Windows + kirim 1 job IPP langsung | `result\spike.log` |
 | 5 | matikan `spike.exe` | — |
 | 6 | kumpulkan semuanya | `result\report.txt`, `result\spike.log`, `result\printers.txt`, `result\ports.txt`, `result\spool\` |
@@ -63,7 +63,7 @@ Port 47633 dipakai program lain. Jalankan ulang dengan port lain:
 .\run-spike.cmd -Port 47634
 ```
 
-### "PRINTER NOT INSTALLED by any method"
+### "PRINTER NOT INSTALLED with an IPP port by any method"
 `report.txt` berisi pesan error dari keempat cara. Kirim saja `result.zip` — errornya
 saya baca dan perbaiki script-nya.
 
@@ -92,6 +92,7 @@ Window 2 (elevated, satu per satu):
 .\install-method1-add-printer.ps1
 .\install-method2-add-printerport.ps1
 .\install-method3-printui.ps1
+.\install-method5-ipp-port.ps1
 .\install-method4-hostnames.ps1
 ```
 

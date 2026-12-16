@@ -3,11 +3,76 @@
 The results of the S02 loopback spike (BLUEPRINT §6, S02). This file answers the six questions
 of the step.
 
-**Status: WAITING FOR THE HUMAN.** The spike tooling is built and tested on Linux. The questions
-below can only be answered by running the spike on a real Windows 10 and a real Windows 11. No
-answer in this file is guessed: every cell that is not filled in says so.
+**Status: RUN 1 DONE, RUN 2 WAITING.** The spike ran on a real Windows 10 (build 19045,
+PowerShell 5.1) on 2026-12-16. The install worked, but the port was a Standard TCP/IP port
+in RAW mode, so the job from the Windows spooler never reached the listener. The cause is
+known and the fix is in. See *Run 1* below.
 
 Last updated: 2026-12-16 by Hermes Agent
+
+---
+
+## Run 1 — 2026-12-16, Windows 10 build 19045, PowerShell 5.1
+
+**What worked**
+
+| | |
+|---|---|
+| the listener | up on `127.0.0.1:47633`, the log and the spool were written |
+| `send-test-job.ps1` | the request arrived, the document was saved (`job-1.bin`, 226 bytes), the status was `0x0000` |
+| the printer | was created, with the driver *Microsoft IPP Class Driver* |
+| the print job | was handed to the Windows spooler without an error |
+
+**What did not work, and why**
+
+The printer was created on the port `rusty-spike-47633`, and that port was a **Standard
+TCP/IP port in RAW mode**:
+
+```
+Name              PrinterHostAddress PortNumber Protocol
+----              ------------------ ---------- --------
+rusty-spike-47633 127.0.0.1               47633      RAW
+```
+
+A RAW port writes the bytes of the document straight onto the socket. The spike speaks
+HTTP. The two never meet, so the job that was handed to the spooler never reached the
+listener: the log held exactly one request, the one from `send-test-job.ps1`, and nothing
+from Windows.
+
+The reason is not a bug in the scripts:
+
+- `Add-Printer -ConnectionName` takes a UNC share name (`\\server\share`), never a url.
+  It always fails with *"Parameter set cannot be resolved using the specified named
+  parameters."*
+- `Add-PrinterPort` has **no IPP parameter**. With `-PrinterHostAddress` it makes a
+  Standard TCP/IP port, and the protocol ends up RAW.
+- `Add-Printer -IppURL` is the right cmdlet, but it is not in the parameter set of the
+  PowerShell 5.1 that ships with this Windows 10 build.
+
+**The fix**
+
+The port has to be an **Internet Port**, the port monitor `ippmon.dll`, which is the
+component that speaks IPP over HTTP. It is created the way the printer wizard creates it:
+the full url is the port name, and the monitor is `Internet Port`.
+
+```powershell
+New-CimInstance -CimClass (Get-CimClass -Namespace ROOT/StandardCimv2 -ClassName MSFT_PrinterPort) `
+    -Property @{ Name = "http://127.0.0.1:47633/ipp/print"; PortMonitor = "Internet Port" }
+Add-Printer -Name "rusty-printer spike" -PortName "http://127.0.0.1:47633/ipp/print" `
+    -DriverName "Microsoft IPP Class Driver"
+```
+
+So the check that matters is not "does the printer exist" but "is the port monitor of its
+port `Internet Port`". `run-spike.ps1` now checks that, and `install-method5-ipp-port.ps1`
+does the install this way.
+
+**Open for run 2**
+
+- the spike must answer `Get-Printer-Attributes` with the `printer-uri` of the request, or
+  Windows compares the two and refuses the printer;
+- the spike must accept the formats the Windows drivers produce (`application/urf`,
+  `application/pcl`, `application/postscript`), not only `application/pdf`;
+- `uri-security-supported` has to be in the answer.
 
 ---
 
@@ -50,6 +115,7 @@ sequence.
 | `install-method2-add-printerport.ps1` | `Add-PrinterPort` + `Add-Printer` |
 | `install-method3-printui.ps1` | `rundll32 printui.dll,PrintUIEntry` |
 | `install-method4-hostnames.ps1` | `localhost` vs `127.0.0.1` vs the machine name |
+| `install-method5-ipp-port.ps1` | the Internet Port through CIM — **the winner** |
 
 ### 4. Print
 

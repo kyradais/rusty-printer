@@ -84,7 +84,18 @@ use std::sync::Arc;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut port: u16 = 47633;
-    let mut formats: Vec<String> = vec!["application/pdf".to_string()];
+    // The list is wide on purpose: the spike must accept whatever Windows
+    // sends, because the question of S02 is which format Windows picks. The
+    // log records the format of every job, so nothing is lost by accepting
+    // them all.
+    let mut formats: Vec<String> = vec![
+        "application/pdf".to_string(),
+        "application/urf".to_string(),
+        "application/pcl".to_string(),
+        "application/postscript".to_string(),
+        "image/urf".to_string(),
+        "image/pcl".to_string(),
+    ];
     let mut spool = PathBuf::from("spool");
     let mut log = PathBuf::from("spike/spike.log");
 
@@ -247,10 +258,19 @@ async fn handle(
 
     state.write_log(&log);
 
+    // The printer-uri of the request is the identity of the printer, so the
+    // answer must use the very same uri. Windows compares the two.
+    let requested_uri = message
+        .attribute("printer-uri")
+        .and_then(|a| a.first())
+        .and_then(Value::as_str)
+        .map(str::to_string);
+
     match request.operation_id {
-        OP_GET_PRINTER_ATTRIBUTES => {
-            Ok(ipp_response(request.request_id, printer_attributes(state)))
-        }
+        OP_GET_PRINTER_ATTRIBUTES => Ok(ipp_response(
+            request.request_id,
+            printer_attributes(state, requested_uri.as_deref()),
+        )),
         OP_VALIDATE_JOB => Ok(ipp_response(request.request_id, Vec::new())),
         OP_PRINT_JOB => {
             // Windows may leave the document-format out. Then the default
@@ -305,12 +325,18 @@ async fn handle(
 /// attributes does Windows need to accept the printer and to show the duplex,
 /// paper and colour options", so the list must be short enough to read and
 /// complete enough to be accepted.
-fn printer_attributes(state: &AppState) -> Vec<AttributeGroup> {
+fn printer_attributes(state: &AppState, requested_uri: Option<&str>) -> Vec<AttributeGroup> {
+    let uri = requested_uri
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("http://127.0.0.1:{}/p/1", state.config.port));
+
     vec![
         AttributeGroup::new(
             GroupTag::Printer,
             vec![
                 Attribute::new("printer-name", Value::Name("rusty-printer spike".into())),
+                Attribute::new("printer-uri", Value::Uri(uri.clone())),
+                Attribute::new("uri-security-supported", Value::Keyword("none".into())),
                 Attribute::new("printer-state", Value::Enum(3)),
                 Attribute::new("printer-state-reasons", Value::Keyword("none".into())),
                 Attribute::new("printer-is-accepting-jobs", Value::Boolean(true)),

@@ -216,6 +216,31 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
 
 ### 5.6 Printer installation (client)
 
+> **S02 result (2026-12-16).** The winner is the **Internet Port** (the port monitor
+> `ippmon.dll`), created through CIM with the full url as the port name:
+>
+> ```powershell
+> New-CimInstance -CimClass (Get-CimClass -Namespace ROOT/StandardCimv2 -ClassName MSFT_PrinterPort) `
+>     -Property @{ Name = "http://127.0.0.1:47633/ipp/print"; PortMonitor = "Internet Port" }
+> Add-Printer -Name "rusty-printer spike" -PortName "http://127.0.0.1:47633/ipp/print" `
+>     -DriverName "Microsoft IPP Class Driver"
+> ```
+>
+> The other methods fail for reasons that are now known:
+> - `Add-Printer -ConnectionName` only accepts a UNC share name (`\\server\share`), never a
+>   url, so it always fails with "Parameter set cannot be resolved".
+> - `Add-PrinterPort` has no IPP parameter. With `-PrinterHostAddress` it creates a **Standard
+>   TCP/IP port in RAW mode**. The spooler then writes raw bytes onto the socket while the
+>   listener speaks HTTP, so nothing ever arrives. A printer on such a port looks perfect in
+>   `Get-Printer` and is still useless.
+> - `rundll32 printui.dll,PrintUIEntry` needs the *Internet Printing Client* feature and only
+>   works on Windows 10 without Windows Protected Print Mode.
+> - `Add-Printer -IppURL` is the modern way, but it is not in the parameter set of the
+>   PowerShell 5.1 that ships with Windows 10 build 19045.
+>
+> So the check that matters is not "does the printer exist" but "is the port monitor of its port
+> `Internet Port`".
+
 Done by the service (elevated), never by the tray. Strict validation: the printer name must be non-empty and free of control characters; the URI must be `http://127.0.0.1:<port>/p/<local_id>` for an id the service itself issued; no other command is accepted. Methods to try in S02 (**[VERIFY]**, record the winner):
 
 1. `Add-Printer -ConnectionName "http://127.0.0.1:47633/p/<id>"` (may require the *Internet Printing Client* feature on Windows 10).

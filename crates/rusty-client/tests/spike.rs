@@ -12,11 +12,15 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusty_ipp::message::{Attribute, AttributeGroup, IppMessage};
 use rusty_ipp::tag::GroupTag;
 use rusty_ipp::value::Value;
 use rusty_ipp::{encode, ok_response};
+
+/// Numbers the test runs, so each one gets its own spool directory.
+static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// A free port on the loopback interface.
 fn free_port() -> u16 {
@@ -37,7 +41,11 @@ struct Spike {
 impl Spike {
     fn start() -> Self {
         let port = free_port();
-        let root = std::env::temp_dir().join(format!("rusty-spike-test-{}", std::process::id()));
+        // Every test needs its own spool, or the saved jobs of one test show up
+        // in the assertion of another one.
+        let serial = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("rusty-spike-test-{}-{serial}", std::process::id()));
         let spool = root.join("spool");
         let log = root.join("spike.log");
         std::fs::create_dir_all(&spool).expect("the spool directory");
@@ -252,7 +260,10 @@ fn a_document_in_a_format_that_is_not_advertised_is_rejected() {
     let spike = Spike::start();
     let document = b"%PDF-1.4\n% a test document\n%%EOF\n";
 
-    let (http_status, body) = post(&spike.url("/p/1"), &print_job(Some("image/urf"), document));
+    let (http_status, body) = post(
+        &spike.url("/p/1"),
+        &print_job(Some("application/x-not-a-print-format"), document),
+    );
 
     assert_eq!(http_status, 200);
     assert_eq!(
