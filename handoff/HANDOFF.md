@@ -3,7 +3,7 @@
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
 - Last updated: 2026-12-16 15:40 by Hermes Agent
-- Branch: `main` | Last commit: `8c56b68` (feat(ipp): the minimal IPP codec, BL-002) — working tree has the S02 spike
+- Branch: `main` | Last commit: `42527ad` (feat(client): the S02 loopback IPP spike, BL-003) — working tree clean
 - Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (41 tests) and `cargo check --workspace --target x86_64-pc-windows-msvc` all pass
 
 ## In progress
