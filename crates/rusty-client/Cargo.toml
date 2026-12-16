@@ -1,0 +1,15 @@
+[package]
+name = "rusty-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "rusty-printer client: loopback IPP listener, uploader, printer installer, tray."
+
+[[bin]]
+name = "rusty-client"
+path = "src/main.rs"
+
+[dependencies]

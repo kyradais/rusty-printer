@@ -1,0 +1,15 @@
+[package]
+name = "rusty-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "rusty-printer server: queue, HTTPS API, print backend, tray, admin UI."
+
+[[bin]]
+name = "rusty-server"
+path = "src/main.rs"
+
+[dependencies]

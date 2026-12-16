@@ -1,0 +1,11 @@
+[package]
+name = "rusty-ipp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Minimal IPP (RFC 8010) encode/decode for the rusty-printer loopback endpoint."
+
+[dependencies]

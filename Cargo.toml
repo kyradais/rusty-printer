@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/rusty-proto",
+    "crates/rusty-ipp",
+    "crates/rusty-server",
+    "crates/rusty-client",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "Apache-2.0"
+repository = "https://github.com/azalea-aichan/rusty-printer"
+authors = ["Azalea Aichan <azalea.aichan@gmail.com>"]
+
+[workspace.dependencies]
+rusty-proto = { path = "crates/rusty-proto", version = "0.1.0" }
+rusty-ipp = { path = "crates/rusty-ipp", version = "0.1.0" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

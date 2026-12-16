@@ -1,0 +1,11 @@
+[package]
+name = "rusty-proto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Shared types for rusty-printer: API DTOs, job states, error codes."
+
+[dependencies]
