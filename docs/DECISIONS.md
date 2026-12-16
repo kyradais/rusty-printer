@@ -5,14 +5,13 @@ marked `SUPERSEDED by D-xxx`. The BLUEPRINT §4 table is the source; this file r
 reasoning and the answers the human gave.
 
 ## D-001 Language: Rust
-- Date: 2026-12-16 | By: agent (proposed, human not yet asked) | Status: PROPOSED
+- Date: 2026-12-16 | By: human | Status: ACTIVE
 - Context: BLUEPRINT §4 D1 offers Rust (workspace) with a C#/.NET 8 fallback if Win32 work blocks progress.
 - Decision: Rust, workspace with crates `rusty-proto`, `rusty-ipp`, `rusty-server`, `rusty-client`.
 - Rejected alternatives: C#/.NET 8 — better Win32 interop, but no cross-platform dev/CI story and a
   worse fit for a pure-Rust IPP codec.
 - Impact: the whole workspace is Rust; Windows-only code lives behind `#[cfg(windows)]` with
   cross-platform fakes.
-- Open: the human has not confirmed D1–D4 yet.
 
 ## D-002 Project identity: new project, no reuse of rustility-printer
 - Date: 2026-12-16 | By: human | Status: ACTIVE
@@ -24,10 +23,24 @@ reasoning and the answers the human gave.
   the architecture differ, so a copy would carry dead weight and mislead the next agent.
 - Impact: the repo history starts here; `../rustility-printer` is out of scope for every agent.
 
-## D-003 License: Apache-2.0 (proposed)
-- Date: 2026-12-16 | By: agent (proposed) | Status: PROPOSED
+## D-003 License: Apache-2.0
+- Date: 2026-12-16 | By: human | Status: ACTIVE
 - Context: BLUEPRINT §4 D2 suggests Apache-2.0. SumatraPDF is GPLv3 but is invoked as a separate
   process, never linked, so it does not infect the license of this project.
-- Decision: Apache-2.0 for the workspace.
-- Rejected alternatives: none recorded yet.
-- Impact: `LICENSE` file added when the human confirms.
+- Decision: Apache-2.0 for the workspace. The `LICENSE` file holds the full text.
+- Rejected alternatives: MIT — no specific reason, Apache-2.0 was already the proposal.
+- Impact: `LICENSE` ships with the repo; every source file stays unlicensed-per-file (no header needed).
+
+## D-004 Ports: 47631 / 47632 / 47633
+- Date: 2026-12-16 | By: human | Status: ACTIVE
+- Context: BLUEPRINT §4 D3. The default IPP port 631 is not used.
+- Decision: API 47631 (TCP), discovery 47632 (UDP), client loopback IPP 47633 (TCP). All configurable.
+- Rejected alternatives: none.
+- Impact: the constants live in `crates/rusty-proto`; the Windows scripts and the installer must use them.
+
+## D-005 Server runs as a tray app in v1
+- Date: 2026-12-16 | By: human | Status: ACTIVE
+- Context: BLUEPRINT §4 D4, backlog §7 item 2 (server as a Windows Service).
+- Decision: v1 = tray app with autostart. Server-as-service stays in the post-v1 backlog.
+- Rejected alternatives: Windows Service immediately — no admin model for v1.
+- Impact: S09 (tray + admin UI) and S11 (installer) implement autostart, not a service registration.

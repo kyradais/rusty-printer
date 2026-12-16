@@ -9,7 +9,7 @@ vendor driver on the client. A `rusty-server` on the printer PC owns the job que
 normal Windows printing; a `rusty-client` on the user PC installs a local Windows printer and
 forwards jobs to the server.
 Stack: Rust (stable, see `rust-toolchain.toml`), workspace with crates prefixed `rusty-`.
-License: Apache-2.0 (proposed, see `docs/DECISIONS.md`).
+License: Apache-2.0 (`LICENSE`).
 General status: **scaffold only** — design complete, no feature code yet.
 
 The authoritative technical specification is `BLUEPRINT.md`. It is the single source of truth for

@@ -47,7 +47,5 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 ## Open issues
 
-- **D1 language** undecided in BLUEPRINT §4: Rust (default) vs C#/.NET 8. The workspace is Rust; ask the human before S03.
-- **D2 license** suggested Apache-2.0; confirm with the human (SumatraPDF is GPLv3, invoked separately).
-- **D3 ports** 47631 TCP (API), 47632 UDP (discovery), 47633 TCP (client loopback IPP). Never port 631. Confirm with the human.
-- **D4** server also as a Windows Service (default: tray app with autostart first). Confirm with the human.
+(none — the BLUEPRINT open decisions D1–D4 were answered by the human on 2026-12-16 and are recorded
+in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)
