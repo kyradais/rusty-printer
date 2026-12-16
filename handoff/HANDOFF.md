@@ -2,26 +2,31 @@
 
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
-- Last updated: 2026-12-16 14:10 by Hermes Agent
-- Branch: `main` | Last commit: `8c56b68` (feat(ipp): the minimal IPP codec, BL-002) — working tree clean
-- Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (33 tests in `rusty-ipp`) and `cargo check --workspace --target x86_64-pc-windows-msvc` all pass
+- Last updated: 2026-12-16 15:40 by Hermes Agent
+- Branch: `main` | Last commit: `8c56b68` (feat(ipp): the minimal IPP codec, BL-002) — working tree has the S02 spike
+- Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (41 tests) and `cargo check --workspace --target x86_64-pc-windows-msvc` all pass
 
 ## In progress
 
-(nothing — S00 and S01 are done, S02 is not started)
+**BL-003 (S02 — the loopback spike).** The tooling is written and tested on Linux. The step is
+**WAITING FOR THE HUMAN**: the Windows runs are still to be done.
+
+Done: the listener `crates/rusty-client/src/bin/spike.rs`, its 8 integration tests, six PowerShell
+scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the six questions laid out.
 
 ## Next steps (ordered, concrete)
 
 1. **BL-003 (S02 — loopback spike, GATE).** Nothing else starts before this passes.
-   - Write `crates/rusty-client/src/bin/spike.rs`: a tiny HTTP listener on `127.0.0.1:47633`
-     implementing Get-Printer-Attributes, Validate-Job and Print-Job. Print-Job saves the body to
-     `spool/` and logs the HTTP headers, the operation, the attributes, `document-format` and a
-     hex dump of the first bytes.
-   - Write `tools/spike/*.ps1`: one script per install method of BLUEPRINT §5.6, with the exact
-     commands and clear output.
-   - Write `docs/SPIKE-RESULTS.md` with the six answers BLUEPRINT S02 asks for.
-   - The human runs the scripts on Windows 10 and Windows 11 and pastes the evidence. Do not
-     invent a Windows result.
+   - The human starts the spike on a Windows machine:
+     `cargo run -p rusty-client --bin spike -- --port 47633 --spool .\spool --log .\spike\spike.log`
+   - Then, in an elevated PowerShell in `tools/spike/`: `check-prerequisites.ps1`, then the four
+     install methods of BLUEPRINT §5.6, one per script, in the order 1, 2, 3, 4.
+   - Then print from Word and from a browser, and read the tail of `spike.log`.
+   - Paste the output into `docs/SPIKE-RESULTS.md` — the six questions are already laid out there.
+     Do not invent a Windows result.
+   - The decision between (a) advertise PDF, (b) convert (S02b) and (c) Plan B/C of §5.7 waits
+     for those answers.
+   - Repeat on Windows 10 **and** Windows 11.
 2. BL-004 (S03) stays `PROPOSED` until the human approves it and until S02 passes.
 
 ## Easily missed context
@@ -42,11 +47,23 @@
 - The codec has **hard limits** in `crates/rusty-ipp/src/limits.rs`. Raise them there, never in
   the parser.
 - The human owns every Windows measurement. Never guess a Windows result; write `UNVERIFIED`.
+- The S02 spike advertises one format by default (`application/pdf`). `--formats a,b` changes the
+  advertised `document-format-supported`; the **first** format is the default. A `Print-Job` that
+  names no format uses that default. A format that is not advertised is refused with 0x0408 and
+  is **not** saved.
+- The spike listener is a **binary**, not a library. Its test `crates/rusty-client/tests/spike.rs`
+  starts it as a process on a free port and talks raw HTTP/1.1 to it, so the test needs no HTTP
+  dependency.
+- `rusty-client` now depends on `axum` 0.8.9 and `tokio` 1.53.4 (BLUEPRINT §4). The spike uses
+  axum's `Method`/`Uri` extractors, not the `:method`/`:path` pseudo-headers: those only exist in
+  HTTP/2 and always read as `<unknown>` over HTTP/1.1.
 - Test printer for every print test on the server: **Microsoft Print to PDF** (no paper needed).
 
 ## Blocked / questions for user
 
 - S02 needs the human to run the spike scripts on Windows 10 and Windows 11 and paste the evidence.
+  Until then the six questions of `docs/SPIKE-RESULTS.md` stay unanswered, and no Windows result
+  may be written down.
 
 ## Anomalies
 
@@ -56,5 +73,6 @@
 
 | Time | From | To | Note |
 |---|---|---|---|
+| 2026-12-16 15:40 | Hermes Agent | Hermes Agent | S02 tooling done: the spike, 6 scripts, the results sheet; 41 tests green |
 | 2026-12-16 14:10 | Hermes Agent | Hermes Agent | S01 done: the IPP codec, 33 tests green |
 | 2026-12-16 13:30 | (start) | Hermes Agent | Repo created, S00 scaffold + handoff structure written |

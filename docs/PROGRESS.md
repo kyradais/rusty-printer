@@ -9,10 +9,10 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 - [x] **S00** — Workspace scaffold. `cargo build --workspace` green, CI configured.
 - [x] **S01** — `rusty-ipp`: minimal IPP codec (RFC 8010), golden bytes. 33 tests green.
-- [ ] **S02** — Loopback spike (GATE). Nothing else starts before this passes.
-  - [ ] Spike IPP listener on `127.0.0.1:47633`
-  - [ ] PowerShell install-method scripts (§5.6)
-  - [ ] `docs/SPIKE-RESULTS.md` answers the 6 questions
+- [~] **S02** — Loopback spike (GATE). Nothing else starts before this passes.
+  - [x] Spike IPP listener on `127.0.0.1:47633` (`crates/rusty-client/src/bin/spike.rs`, 8 integration tests)
+  - [x] PowerShell install-method scripts (§5.6) — 6 scripts in `tools/spike/`
+  - [~] `docs/SPIKE-RESULTS.md` — the 6 questions are laid out, the answers wait for the human
   - [ ] Human run on Windows 10 → document arrives intact in `spool/`
   - [ ] Human run on Windows 11 → document arrives intact in `spool/`
 

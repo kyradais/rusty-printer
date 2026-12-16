@@ -28,6 +28,32 @@ Newest first. One entry per meaningful change.
     that found the collection defect keeps running.
 
 ## 2026-12-16 Hermes Agent
+- [BL-003] feat(client): the S02 loopback IPP spike, its scripts and its results sheet.
+  - `crates/rusty-client/src/bin/spike.rs`: a loopback IPP listener on `127.0.0.1:47633` that
+    answers `Get-Printer-Attributes` (0x000b), `Validate-Job` (0x0004) and `Print-Job` (0x0002),
+    saves the document into `spool/job-<n>.bin` and logs every request in full: the HTTP headers,
+    the operation, every attribute, the `document-format` and a hex dump of the head of the
+    document. The advertised formats can be changed with `--formats`, so the effect of
+    `document-format-supported` on what Windows sends can be measured.
+  - `crates/rusty-client/tests/spike.rs`: 8 integration tests that drive the listener as a process
+    over the loopback interface. They prove the job arrives byte for byte, the answer is
+    `successful-ok` with a `job-id`, a job without a format uses the default format, a format that
+    is not advertised is refused with 0x0408 and is not saved, and a body that is not IPP is
+    refused with HTTP 400.
+  - `tools/spike/`: six PowerShell scripts — `check-prerequisites.ps1`, the four install methods of
+    BLUEPRINT §5.6 (`install-method1-add-printer.ps1`, `install-method2-add-printerport.ps1`,
+    `install-method3-printui.ps1`, `install-method4-hostnames.ps1`), `send-test-job.ps1` (proves
+    the listener without Windows) and `cleanup-printers.ps1`.
+  - `docs/SPIKE-RESULTS.md`: the six questions of BLUEPRINT S02, laid out and waiting for the
+    answers. No Windows result was invented.
+  - Dependencies added to `rusty-client`: `axum` 0.8.9 and `tokio` 1.53.4, per BLUEPRINT §4.
+  - Verification: `cargo build --workspace`, `cargo fmt --all -- --check`,
+    `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (41 tests) and
+    `cargo check --workspace --target x86_64-pc-windows-msvc` — all green.
+  - Notes: the step stays open. The Windows runs are still to be done by the human, and BL-004
+    does not start before that.
+
+## 2026-12-16 Hermes Agent
 - [BL-001] docs: recorded the human's answers to the BLUEPRINT open decisions.
   - D1 Rust (ACTIVE), D2 Apache-2.0 (ACTIVE) + full `LICENSE` text, D3 ports 47631/47632/47633
     (ACTIVE), D4 the server is a tray app with autostart in v1 (ACTIVE).

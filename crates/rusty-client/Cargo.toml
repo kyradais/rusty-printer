@@ -13,3 +13,6 @@ name = "rusty-client"
 path = "src/main.rs"
 
 [dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+rusty-ipp = { version = "0.1.0", path = "../rusty-ipp" }
+tokio = { version = "1.53.4", features = ["macros", "rt-multi-thread", "fs", "signal"] }

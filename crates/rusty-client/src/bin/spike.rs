@@ -1,0 +1,430 @@
+//! S02 spike: a tiny loopback IPP listener.
+//!
+//! This binary exists only to answer the questions of BLUEPRINT S02. It is not
+//! part of the product and it must not grow into one.
+//!
+//! It listens on `127.0.0.1:47633` and implements the three operations the
+//! spike needs:
+//!
+//! - `Get-Printer-Attributes` (0x000b) — answers with the printer attributes.
+//! - `Validate-Job` (0x0004) — answers `successful-ok` without a document.
+//! - `Print-Job` (0x0002) — saves the document body into `spool/` and answers
+//!   `successful-ok` with a job-id.
+//!
+//! Every request is logged in full: the HTTP headers, the operation, every
+//! attribute group, the `document-format` and a hex dump of the first bytes of
+//! the document. The log goes to stdout and to `spike/spike.log`.
+//!
+//! Run it:
+//!
+//! ```text
+//! cargo run -p rusty-client --bin spike
+//! cargo run -p rusty-client --bin spike -- --port 47633 --spool ./spool
+//! ```
+//!
+//! The advertised `document-format-supported` can be changed at runtime to
+//! observe what Windows sends:
+//!
+//! ```text
+//! cargo run -p rusty-client --bin spike -- --formats application/pdf
+//! cargo run -p rusty-client --bin spike -- --formats application/pdf,image/urf
+//! ```
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+use axum::body::Bytes;
+use axum::extract::{ConnectInfo, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
+use axum::response::IntoResponse;
+use axum::Router;
+use rusty_ipp::message::{Attribute, AttributeGroup, IppMessage};
+use rusty_ipp::tag::GroupTag;
+use rusty_ipp::value::Value;
+use rusty_ipp::{encode, error_response, ok_response, parse_request};
+
+/// The operation ids of RFC 8011 Table 19.
+const OP_PRINT_JOB: u16 = 0x0002;
+const OP_VALIDATE_JOB: u16 = 0x0004;
+const OP_GET_PRINTER_ATTRIBUTES: u16 = 0x000b;
+
+/// The status code of `client-error-document-format-not-supported` (RFC 8011 §5.4.1).
+const STATUS_DOCUMENT_FORMAT_NOT_SUPPORTED: u16 = 0x0408;
+
+/// How many bytes of the document are hex-dumped in the log.
+const HEX_DUMP_BYTES: usize = 64;
+
+/// The size of the log line buffer, so a huge header cannot blow up the log.
+const MAX_LOG_LINE: usize = 8192;
+
+struct Config {
+    /// The port the listener binds to.
+    port: u16,
+    /// The advertised `document-format-supported` values.
+    formats: Vec<String>,
+    /// Where the documents are saved.
+    spool: PathBuf,
+    /// Where the log is written.
+    log: PathBuf,
+}
+
+#[derive(Clone)]
+struct AppState {
+    config: Arc<Config>,
+    /// The counter of the saved jobs, so every job gets its own number.
+    job_counter: Arc<AtomicU64>,
+    /// The log file, opened once.
+    log: Arc<Mutex<Option<std::fs::File>>>,
+}
+
+use std::sync::Arc;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut port: u16 = 47633;
+    let mut formats: Vec<String> = vec!["application/pdf".to_string()];
+    let mut spool = PathBuf::from("spool");
+    let mut log = PathBuf::from("spike/spike.log");
+
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--port" => {
+                port = args
+                    .next()
+                    .ok_or("--port needs a value")?
+                    .parse()
+                    .map_err(|_| "--port must be a number")?;
+            }
+            "--formats" => {
+                let value = args.next().ok_or("--formats needs a value")?;
+                formats = value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+            }
+            "--spool" => spool = PathBuf::from(args.next().ok_or("--spool needs a value")?),
+            "--log" => log = PathBuf::from(args.next().ok_or("--log needs a value")?),
+            "--help" | "-h" => {
+                println!("usage: spike [--port N] [--formats a,b] [--spool DIR] [--log FILE]");
+                return Ok(());
+            }
+            other => return Err(format!("unknown argument: {other}").into()),
+        }
+    }
+
+    let config = Arc::new(Config {
+        port,
+        formats,
+        spool,
+        log,
+    });
+    let state = AppState {
+        config: Arc::clone(&config),
+        job_counter: Arc::new(AtomicU64::new(0)),
+        log: Arc::new(Mutex::new(None)),
+    };
+
+    if let Some(parent) = state.config.log.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::create_dir_all(&state.config.spool)?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&state.config.log)?;
+    *state.log.lock().expect("the log mutex is not poisoned") = Some(file);
+
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let app = Router::new().fallback(handle_request).with_state(state);
+
+    println!("spike listening on http://{addr}");
+    println!("  spool: {}", config.spool.display());
+    println!("  log:   {}", config.log.display());
+    println!("  document-format-supported: {}", config.formats.join(", "));
+
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+/// Every path is handled the same way: Windows may POST to `/p/<id>` or to
+/// `/`, and the spike must not care.
+async fn handle_request(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> impl IntoResponse {
+    let state = state.clone();
+    match handle(&state, &peer, &method, &uri, &headers, &body).await {
+        Ok(response) => response,
+        Err(message) => {
+            state.write_log(&format!("ERROR: {message}"));
+            (
+                StatusCode::BAD_REQUEST,
+                [(
+                    HeaderName::from_static("content-type"),
+                    HeaderValue::from_static("text/plain; charset=utf-8"),
+                )],
+                message,
+            )
+                .into_response()
+        }
+    }
+}
+
+async fn handle(
+    state: &AppState,
+    peer: &SocketAddr,
+    method: &Method,
+    uri: &Uri,
+    headers: &HeaderMap,
+    body: &Bytes,
+) -> Result<axum::response::Response, String> {
+    let mut log = String::new();
+    log.push_str("\n================================================================\n");
+    log.push_str(&format!("request from {peer}\n"));
+    log.push_str(&format!("method: {method}\n"));
+    log.push_str(&format!("uri: {}\n", uri.path()));
+    log.push_str(&format!("query: {}\n", uri.query().unwrap_or("<none>")));
+    log.push_str("headers:\n");
+    for (name, value) in headers {
+        log.push_str(&format!(
+            "  {name}: {}\n",
+            value.to_str().unwrap_or("<not utf-8>")
+        ));
+    }
+
+    let (message, document) = parse_request(body)
+        .map_err(|error| format!("the request is not a valid IPP message: {error}"))?;
+
+    let IppMessage::Request(request) = &message else {
+        return Err("the message is not a request".to_string());
+    };
+
+    log.push_str(&format!("operation: 0x{:04x}\n", request.operation_id));
+    log.push_str(&format!("request-id: {}\n", request.request_id));
+    log.push_str("attributes:\n");
+    for group in message.groups() {
+        log.push_str(&format!("  group {:?}:\n", group.tag));
+        for attribute in &group.attributes {
+            log.push_str(&format!("    {}\n", attribute.name));
+            for value in &attribute.values {
+                log.push_str(&format!("      {value:?}\n"));
+            }
+        }
+    }
+
+    let document_format = message
+        .attribute("document-format")
+        .and_then(|a| a.first())
+        .and_then(Value::as_str)
+        .map(str::to_string);
+
+    log.push_str(&format!(
+        "document-format: {}\n",
+        document_format.as_deref().unwrap_or("<none>")
+    ));
+    log.push_str(&format!("document length: {} bytes\n", document.len()));
+    log.push_str("document head (hex):\n");
+    log.push_str(&hex_dump(&document[..document.len().min(HEX_DUMP_BYTES)]));
+
+    state.write_log(&log);
+
+    match request.operation_id {
+        OP_GET_PRINTER_ATTRIBUTES => {
+            Ok(ipp_response(request.request_id, printer_attributes(state)))
+        }
+        OP_VALIDATE_JOB => Ok(ipp_response(request.request_id, Vec::new())),
+        OP_PRINT_JOB => {
+            // Windows may leave the document-format out. Then the default
+            // format is the one that applies (RFC 8011 §4.2.5).
+            let format = document_format.unwrap_or_else(|| state.default_format());
+            if !state.config.formats.iter().any(|f| f == &format) {
+                let response = error_response(
+                    request.request_id,
+                    STATUS_DOCUMENT_FORMAT_NOT_SUPPORTED,
+                    &format!("the document format {format} is not supported"),
+                );
+                return Ok(encode_response(response));
+            }
+
+            let job_id = state.job_counter.fetch_add(1, Ordering::SeqCst) + 1;
+            let path = state.config.spool.join(format!("job-{job_id}.bin"));
+            if let Err(error) = std::fs::write(&path, document) {
+                return Err(format!("the document could not be saved: {error}"));
+            }
+            state.write_log(&format!("saved the document to {}\n", path.display()));
+
+            let mut groups = vec![AttributeGroup::new(
+                GroupTag::Job,
+                vec![Attribute::new("job-id", Value::Integer(job_id as i32))],
+            )];
+            groups.push(AttributeGroup::new(
+                GroupTag::Job,
+                vec![Attribute::new(
+                    "job-uri",
+                    Value::Uri(format!(
+                        "http://127.0.0.1:{}/jobs/{job_id}",
+                        state.config.port
+                    )),
+                )],
+            ));
+            Ok(ipp_response(request.request_id, groups))
+        }
+        other => {
+            let response = error_response(
+                request.request_id,
+                0x0401,
+                &format!("the operation 0x{other:04x} is not implemented in the spike"),
+            );
+            Ok(encode_response(response))
+        }
+    }
+}
+
+/// The printer attributes of the spike.
+///
+/// The set is deliberately minimal. The spike answers the question "which
+/// attributes does Windows need to accept the printer and to show the duplex,
+/// paper and colour options", so the list must be short enough to read and
+/// complete enough to be accepted.
+fn printer_attributes(state: &AppState) -> Vec<AttributeGroup> {
+    vec![
+        AttributeGroup::new(
+            GroupTag::Printer,
+            vec![
+                Attribute::new("printer-name", Value::Name("rusty-printer spike".into())),
+                Attribute::new("printer-state", Value::Enum(3)),
+                Attribute::new("printer-state-reasons", Value::Keyword("none".into())),
+                Attribute::new("printer-is-accepting-jobs", Value::Boolean(true)),
+                Attribute::new(
+                    "printer-info",
+                    Value::Text("rusty-printer S02 spike".into()),
+                ),
+                Attribute::many(
+                    "operations-supported",
+                    vec![
+                        Value::Enum(OP_PRINT_JOB as i32),
+                        Value::Enum(OP_VALIDATE_JOB as i32),
+                        Value::Enum(OP_GET_PRINTER_ATTRIBUTES as i32),
+                    ],
+                ),
+            ],
+        ),
+        AttributeGroup::new(
+            GroupTag::Printer,
+            vec![
+                Attribute::new(
+                    "document-format-default",
+                    Value::MimeMediaType(state.default_format()),
+                ),
+                Attribute::many(
+                    "document-format-supported",
+                    state
+                        .config
+                        .formats
+                        .iter()
+                        .map(|f| Value::MimeMediaType(f.clone()))
+                        .collect(),
+                ),
+            ],
+        ),
+        AttributeGroup::new(
+            GroupTag::Printer,
+            vec![
+                Attribute::new("printer-up-time", Value::Integer(1)),
+                Attribute::new("queued-job-count", Value::Integer(0)),
+                Attribute::new("pdl-override-supported", Value::Keyword("attempt".into())),
+            ],
+        ),
+    ]
+}
+
+/// Builds a successful response and encodes it.
+fn ipp_response(request_id: i32, groups: Vec<AttributeGroup>) -> axum::response::Response {
+    encode_response(ok_response(request_id, groups))
+}
+
+/// Encodes an IPP message into an HTTP response with the right content type.
+fn encode_response(message: IppMessage) -> axum::response::Response {
+    let bytes = encode(&message);
+    (
+        StatusCode::OK,
+        [(
+            HeaderName::from_static("content-type"),
+            HeaderValue::from_static("application/ipp"),
+        )],
+        bytes,
+    )
+        .into_response()
+}
+
+impl AppState {
+    /// The format that applies when the client does not name one.
+    fn default_format(&self) -> String {
+        self.config
+            .formats
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "application/pdf".to_string())
+    }
+
+    /// Appends a line to the log and to stdout.
+    fn write_log(&self, text: &str) {
+        let text = if text.len() > MAX_LOG_LINE {
+            &text[..MAX_LOG_LINE]
+        } else {
+            text
+        };
+        println!("{text}");
+        if let Ok(mut guard) = self.log.lock() {
+            if let Some(file) = guard.as_mut() {
+                use std::io::Write;
+                let _ = file.write_all(text.as_bytes());
+                let _ = file.flush();
+            }
+        }
+    }
+}
+
+/// Formats bytes as a hex dump with an offset column.
+fn hex_dump(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for (index, chunk) in bytes.chunks(16).enumerate() {
+        out.push_str(&format!("  {:08x}  ", index * 16));
+        for byte in chunk {
+            out.push_str(&format!("{byte:02x} "));
+        }
+        for _ in chunk.len()..16 {
+            out.push_str("   ");
+        }
+        out.push(' ');
+        for byte in chunk {
+            let c = if byte.is_ascii_graphic() || *byte == b' ' {
+                *byte as char
+            } else {
+                '.'
+            };
+            out.push(c);
+        }
+        out.push('\n');
+    }
+    out
+}

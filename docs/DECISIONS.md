@@ -44,3 +44,14 @@ reasoning and the answers the human gave.
 - Decision: v1 = tray app with autostart. Server-as-service stays in the post-v1 backlog.
 - Rejected alternatives: Windows Service immediately — no admin model for v1.
 - Impact: S09 (tray + admin UI) and S11 (installer) implement autostart, not a service registration.
+
+## D-006 The client uses axum and tokio
+- Date: 2026-12-16 | By: Hermes Agent | Status: ACTIVE
+- Context: BLUEPRINT §4 names Rust with async HTTP as the stack. The S02 spike needs an HTTP
+  listener that speaks HTTP/1.1 on the loopback interface.
+- Decision: `rusty-client` depends on `axum` 0.8.9 (features `http1`, `tokio`) and `tokio` 1.53.4
+  (features `macros`, `rt-multi-thread`, `fs`, `signal`). The IPP codec in `rusty-ipp` stays pure
+  and dependency-free.
+- Rejected alternatives: `hyper` directly — more boilerplate for the same result; a hand-rolled HTTP
+  parser — the client must talk to a real Windows spooler later, so the HTTP layer has to be solid.
+- Impact: `rusty-client` now carries these dependencies; `rusty-ipp` must not.

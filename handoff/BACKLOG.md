@@ -8,7 +8,7 @@ Priority: P0 (critical) P1 P2 P3
 |---|---|---|---|---|---|---|---|
 | BL-001 | FEATURE | P1 | Workspace scaffold | S00 | DONE | Hermes Agent | 2026-12-16 |
 | BL-002 | FEATURE | P1 | `rusty-ipp`: minimal IPP codec | S01 | DONE | Hermes Agent | 2026-12-16 |
-| BL-003 | FEATURE | P0 | Loopback IPP spike (GATE) | S02 | READY | - | 2026-12-16 |
+| BL-003 | FEATURE | P0 | Loopback IPP spike (GATE) | S02 | IN_PROGRESS | Hermes Agent | 2026-12-16 |
 | BL-004 | FEATURE | P1 | PrintBackend, printer list, SumatraPDF printing | S03 | PROPOSED | - | 2026-12-16 |
 | BL-005 | FEATURE | P1 | Server core: config, DB, TLS, pairing | S04 | PROPOSED | - | 2026-12-16 |
 | BL-006 | FEATURE | P1 | Server job intake, queue, workers | S05 | PROPOSED | - | 2026-12-16 |
@@ -50,7 +50,25 @@ Priority: P0 (critical) P1 P2 P3
 - Done criteria: a document printed from Word and from a browser on Win10 and Win11 arrives intact in `spool/`; `docs/SPIKE-RESULTS.md` answers the 6 questions of BLUEPRINT S02.
 - Related files: `crates/rusty-client/src/bin/spike.rs`, `tools/spike/*.ps1`, `docs/SPIKE-RESULTS.md`
 - Notes: GATE — BL-004 onward do not start before this passes. No Windows answer may be guessed.
-- Status history: 2026-12-16: READY
+- Status history: 2026-12-16: READY → IN_PROGRESS (Hermes Agent)
+
+**What was built.** `crates/rusty-client/src/bin/spike.rs` is a loopback IPP listener on
+`127.0.0.1:47633` that answers `Get-Printer-Attributes`, `Validate-Job` and `Print-Job`, saves the
+document into `spool/job-<n>.bin` and logs every request in full. The advertised
+`document-format-supported` can be changed with `--formats`, so the effect of the attribute on
+what Windows sends can be measured. `tools/spike/` holds six PowerShell scripts: the prerequisite
+check, the four install methods of §5.6, a script that sends a test job without Windows, and a
+cleanup script. `docs/SPIKE-RESULTS.md` lays out the six questions and waits for the answers.
+
+**Proven on Linux** (`crates/rusty-client/tests/spike.rs`, 8 tests): the job arrives byte for byte
+in the spool, the answer is `successful-ok` with a `job-id`, the log holds the headers, the
+operation, the attributes, the format and a hex dump, a job without a format uses the default
+format, a format that is not advertised is refused with 0x0408 and is not saved, a body that is not
+IPP is refused with HTTP 400.
+
+**Still open:** the Windows runs. The six questions of `docs/SPIKE-RESULTS.md` are unanswered and
+the decision between (a) advertise PDF, (b) convert (S02b) and (c) Plan B/C of §5.7 cannot be
+made without them.
 
 ### BL-004 PrintBackend, printer list, SumatraPDF printing (S03)
 - Description: `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, PowerShell printer listing, `rusty-cli print`/`printers`.
