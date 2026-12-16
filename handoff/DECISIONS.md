@@ -8,8 +8,11 @@ The technical reasoning lives in `docs/DECISIONS.md`; this file records the agen
 - Context: S02 is stuck. The IPP Class Driver can only send a job through the IPP port monitor
   (`ippmon.dll`), which was missing on the machine of run 6, so the job was thrown away silently.
   Plan C (Microsoft Print To PDF on a file port) needs no optional Windows feature.
-- Decision: none yet. The full reasoning, the answers to the three questions of the human and the
-  must-fix list M1–M6 live in `docs/DECISIONS.md` D-007.
+- Decision: none yet. The full reasoning, the answers to the three questions of the human, the way
+  the print options travel and the must-fix list M1–M9 live in `docs/DECISIONS.md` D-007.
+- The print options travel separately from the PDF in the `X-Options` header (BLUEPRINT §5.1) and
+  the server turns them into the SumatraPDF command (§5.4). **The server is the supervisor**: it
+  overrides what the real printer cannot do and returns what it really used in `X-Applied-Options`.
 - Impact: **do not change BLUEPRINT.md until the human signs it off.** Keep BL-003 running.
 
 ## D-002 Fresh project, no reuse of rustility-printer

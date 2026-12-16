@@ -70,6 +70,46 @@ reasoning and the answers the human gave.
    - The setting is global per printer, not per job. The service attaches it when the job enters
      the spool, not at upload time, to keep the window small — the race is not zero.
 
+### How the print options travel (the human's idea, accepted)
+
+The human's proposal: **the options travel separately from the PDF, and the server assembles them
+into the print command.** This is already the shape of the design, so nothing has to be redesigned:
+
+- BLUEPRINT §5.1 already defines `POST /api/v1/profiles/<id>/jobs` with the header `X-Options`
+  (JSON: `copies, sides, media, color, orientation`).
+- BLUEPRINT §5.4 already maps `sides` to the SumatraPDF `duplex` setting.
+
+So the client sends:
+
+```json
+{ "sides": "duplex", "copies": 2, "color": "monochrome",
+  "media": "A4", "orientation": "portrait" }
+```
+
+and the server turns it into the SumatraPDF command. What the discussion added is the **precedence**
+and the **feedback loop**:
+
+- **The server is the supervisor.** The client may ask; the server decides and reports back.
+  - The server printer has A4 and the client asks for Letter → the server wins (A4).
+  - The client asks for duplex and the server printer cannot do duplex → the server wins (simplex)
+    and says so.
+  - The client asks for 5 copies → the server honours it; there is no physical limit.
+- **The answer comes back.** The server returns the settings it actually used in
+  `X-Applied-Options`, so the client (and the tray) can tell the user what really happened. Without
+  this the client shows a print dialog that silently disagrees with the real printer.
+- **The client locks the DEVMODE.** The client service sets the default DEVMODE of the printer it
+  installed (paper, orientation, colour), so the PDF the driver writes matches the server printer by
+  default and `X-Options` only carries the per-job correction. Reading the DEVMODE *per job* out of
+  the spooler would catch the choices the user made in the Windows print dialog, but that route is
+  **UNVERIFIED** and is left to the spike.
+- **Paper size, orientation and colour are baked into the client PDF.** The server recovers them by
+  overriding them, not by reading them back out of the PDF: `paper=A4` for the size, the orientation
+  from the DEVMODE, `monochrome`/`color` from the setting. The PDF is a picture of the page, not a
+  set of print instructions, so a mismatch is a scale, not a crop, as long as the server overrides.
+- **What cannot be recovered:** the user can no longer choose "scale to fit" or "2 pages per sheet"
+  themselves. The server can guess a zoom, but the choice is gone. That is the only permanent loss
+  besides the duplex that the tray checkbox now carries.
+
 ### Must-fix list (the human asked for these to be fixed, not just noted)
 
 | # | Item | How it is proven |
@@ -80,6 +120,9 @@ reasoning and the answers the human gave.
 | M4 | The client PDF and the server printer must agree on paper/colour | The tray shows the server capabilities; the server overrides the paper size |
 | M5 | The custom printer survives a reboot, a driver uninstall and a user deleting it | The service checks `Get-Printer` on start and reinstalls what is missing |
 | M6 | Plan C works on Windows 10 **and** Windows 11 | A Plan C spike on both, exactly like the S02 gate |
+| M7 | The server returns the settings it really used (`X-Applied-Options`) | The client shows the final paper, colour and duplex, so the print dialog never lies |
+| M8 | The client service locks the DEVMODE of the printer it installed | The PDF the driver writes matches the server printer by default |
+| M9 | `X-Options` is validated strictly (enums only, positive counts, a size limit) | BLUEPRINT §0.11: network input is untrusted |
 
 ### What Plan C does not change
 

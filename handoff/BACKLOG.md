@@ -94,8 +94,10 @@ this item keeps running.
   Windows 10 and Windows 11. The duplex path (**M2**) and the paper/colour agreement (**M4**) need the
   server, so they are proven in S07 and S03, not here.
 - Related files: `tools/spike/**`, `crates/rusty-client/src/bin/spike.rs`, `docs/SPIKE-RESULTS.md`
-- Notes: **do not start before the human signs off D-007.** The must-fix list M1–M6 is in
+- Notes: **do not start before the human signs off D-007.** The must-fix list M1–M9 is in
   `docs/DECISIONS.md` D-007. If the human keeps Plan A, this item is dropped.
+- The DEVMODE of the installed printer must be locked by the client service (M8), and the options
+  travel in the `X-Options` header with the server as the supervisor (M7, M9).
 - Status history: 2026-12-16: PROPOSED
 
 ### BL-004 PrintBackend, printer list, SumatraPDF printing (S03)

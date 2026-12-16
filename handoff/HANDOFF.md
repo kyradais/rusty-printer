@@ -54,6 +54,10 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
    - The duplex answer is cheap: a checkbox in the client tray, read by the client service, sent in
      the `X-Options` header. §5.1 and §5.4 already carry `sides` and the SumatraPDF `duplex`
      mapping, so the server needs no change.
+   - **The options travel separately from the PDF** (the human's proposal, already the shape of
+     §5.1). The server is the supervisor: it overrides what the real printer cannot do, and it
+     returns what it really used in `X-Applied-Options` (M7). The client service locks the DEVMODE
+     of the printer it installed (M8), and `X-Options` is validated strictly (M9).
    - **Until the human signs it off, BLUEPRINT.md is unchanged** and BL-003 keeps running.
 3. **BL-014 (S02b — the Plan C spike)** is `PROPOSED` and waits for that sign-off. It proves M1 (two
    jobs in a row both survive), M3 (copies > 1 does not destroy a document) and M6 (Windows 10 and

@@ -3,6 +3,20 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-16 Hermes Agent
+- [BL-014] docs: the print options travel separately from the PDF, and the server is the supervisor.
+  - The human proposed that the options travel apart from the PDF and are assembled into the print
+    command on the server. That is already the shape of BLUEPRINT §5.1 (`X-Options`) and §5.4 (the
+    SumatraPDF mapping), so nothing had to be redesigned.
+  - What the discussion added: the **precedence** (the server printer wins over the client request),
+    the **feedback** (`X-Applied-Options` carries the settings the server really used) and the
+    **DEVMODE lock** (the client service fixes the default of the printer it installed).
+  - New must-fix items: **M7** (the server reports what it really used), **M8** (the client locks the
+    DEVMODE), **M9** (`X-Options` is validated strictly, BLUEPRINT §0.11).
+  - Recorded that paper size, orientation and colour are baked into the client PDF, that the server
+    recovers them by overriding rather than by reading them back, and that "scale to fit" is the one
+    choice the user cannot make any more.
+
+## 2026-12-16 Hermes Agent
 - [BL-014] docs: record Plan C as the leading candidate, with the answers and the must-fix list.
   - `docs/DECISIONS.md` D-007 (new, status **PROPOSED**): why the IPP Class Driver needs the IPP
     port monitor, why Plan C is the leading candidate, the answers to the three questions of the
