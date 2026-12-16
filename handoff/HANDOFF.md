@@ -57,6 +57,9 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the six questions la
 - `rusty-client` now depends on `axum` 0.8.9 and `tokio` 1.53.4 (BLUEPRINT §4). The spike uses
   axum's `Method`/`Uri` extractors, not the `:method`/`:path` pseudo-headers: those only exist in
   HTTP/2 and always read as `<unknown>` over HTTP/1.1.
+- **The human runs one command.** `tools/spike/run-spike.cmd` does the whole spike and leaves a
+  `result.zip` next to itself. The human only sends that zip back. The PowerShell scripts were
+  checked with pwsh on Linux, which is how the four defects listed in the CHANGELOG were found.
 - **The human does not need Rust on Windows.** The spike is built here for
   `x86_64-pc-windows-gnu` and shipped as a zip:
   `cargo build -p rusty-client --bin spike --target x86_64-pc-windows-gnu --release`, then pack

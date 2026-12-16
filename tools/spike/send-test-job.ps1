@@ -45,38 +45,42 @@ $header = [byte[]]@(
     0x01, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01
 )
 
+
 function New-Attribute($tag, $name, $value) {
     $nameBytes = [System.Text.Encoding]::GetEncoding(28591).GetBytes($name)
     $valueBytes = [System.Text.Encoding]::GetEncoding(28591).GetBytes($value)
     $out = [System.Collections.Generic.List[byte]]::new()
-    $out.Add($tag)
-    $out.AddRange([byte[]]@([math]::Floor($nameBytes.Length / 256), $nameBytes.Length % 256))
-    $out.AddRange($nameBytes)
-    $out.AddRange([byte[]]@([math]::Floor($valueBytes.Length / 256), $valueBytes.Length % 256))
-    $out.AddRange($valueBytes)
-    return $out.ToArray()
+    $out.Add([byte]$tag)
+    # The name length and the value length are two bytes each, big endian.
+    $out.Add([byte][math]::Floor($nameBytes.Length / 256))
+    $out.Add([byte]($nameBytes.Length % 256))
+    foreach ($b in $nameBytes) { $out.Add([byte]$b) }
+    $out.Add([byte][math]::Floor($valueBytes.Length / 256))
+    $out.Add([byte]($valueBytes.Length % 256))
+    foreach ($b in $valueBytes) { $out.Add([byte]$b) }
+    return ,$out.ToArray()
 }
 
 Write-Section "building the Print-Job request"
 $body = [System.Collections.Generic.List[byte]]::new()
-$body.AddRange($header)
+foreach ($b in $header) { $body.Add([byte]$b) }
 
 # Operation group (0x01)
 $body.Add(0x01)
 # attributes-charset, charset tag (0x47)
-$body.AddRange((New-Attribute 0x47 "attributes-charset" "utf-8"))
+foreach ($b in (New-Attribute 0x47 "attributes-charset" "utf-8")) { $body.Add([byte]$b) }
 # attributes-natural-language, naturalLanguage tag (0x48)
-$body.AddRange((New-Attribute 0x48 "attributes-natural-language" "en-us"))
+foreach ($b in (New-Attribute 0x48 "attributes-natural-language" "en-us")) { $body.Add([byte]$b) }
 # printer-uri, uri tag (0x45)
-$body.AddRange((New-Attribute 0x45 "printer-uri" "http://127.0.0.1:$Port/p/1"))
+foreach ($b in (New-Attribute 0x45 "printer-uri" "http://127.0.0.1:$Port/p/1")) { $body.Add([byte]$b) }
 # document-format, mimeMediaType tag (0x49)
-$body.AddRange((New-Attribute 0x49 "document-format" $Format))
+foreach ($b in (New-Attribute 0x49 "document-format" $Format)) { $body.Add([byte]$b) }
 # document-name, nameWithoutLanguage tag (0x42)
-$body.AddRange((New-Attribute 0x42 "document-name" "spike-test.pdf"))
+foreach ($b in (New-Attribute 0x42 "document-name" "spike-test.pdf")) { $body.Add([byte]$b) }
 # end of the attributes (0x03)
 $body.Add(0x03)
 # the document data
-$body.AddRange($pdfBytes)
+foreach ($b in $pdfBytes) { $body.Add([byte]$b) }
 
 $request = $body.ToArray()
 
@@ -97,7 +101,8 @@ try {
         $bytes = [System.Text.Encoding]::GetEncoding(28591).GetBytes($bytes)
     }
     Write-Output "response length: $($bytes.Length) bytes"
-    Write-Output "the status code of the response: 0x{0:x4}" -f ([System.Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt16($bytes, 2)))
+    $ippStatus = [System.Net.IPAddress]::NetworkToHostOrder([BitConverter]::ToInt16($bytes, 2))
+    Write-Output "the status code of the response: 0x$('{0:x4}' -f $ippStatus)"
     Write-Output ""
     Write-Output "the response in hex:"
     for ($i = 0; $i -lt $bytes.Length; $i += 16) {

@@ -1,136 +1,121 @@
-# S02 SPIKE — langkah demi langkah di Windows
+# S02 SPIKE — cara paling simple
 
-Paket ini berisi apa yang Kakak perlukan untuk menjalankan spike loopback IPP.
-**Kakak tidak perlu install Rust.** `spike.exe` sudah di-build untuk Windows.
+## Yang Kakak lakukan
 
-## Isi paket
+**1. Unzip** paket ini di Windows (Extract All).
+
+**2. Klik dua kali `run-spike.cmd`**.
+
+**3. Kalau muncul permintaan izin administrator → pilih "Yes".**
+
+Selesai. Tunggu sampai muncul tulisan hijau di bagian bawah:
 
 ```
-spike.exe                                  listener IPP (s02-spike folder)
-check-prerequisites.ps1                    cek dulu: fitur Windows, driver IPP, port
-install-method1-add-printer.ps1            metode 1: Add-Printer -ConnectionName
-install-method2-add-printerport.ps1        metode 2: Add-PrinterPort + Add-Printer
-install-method3-printui.ps1                metode 3: rundll32 printui.dll
-install-method4-hostnames.ps1              metode 4: localhost vs 127.0.0.1 vs nama mesin
-send-test-job.ps1                          kirim job tanpa Windows (cek listener)
-cleanup-printers.ps1                       hapus printer/port yang dibuat spike
+==> done
+    result folder: C:\...\s02-spike\result
+    zip:           C:\...\s02-spike\result.zip
+    size:          12345 bytes
 ```
 
-## Yang perlu ada di komputer
+**4. Kirim `result.zip` ke saya.**
 
-- Windows 10 atau Windows 11
-- PowerShell (bawaan Windows)
-- **Internet Printing Client** — fitur Windows opsional. Cek di
-  `Settings > Apps > Optional features`. Kalau belum ada, aktifkan lewat:
-  ```powershell
-  Disable-WindowsOptionalFeature -Online -FeatureName Printing-Foundation-Features -NoRestart
-  Enable-WindowsOptionalFeature -Online -FeatureName Printing-InternetPrintingClient-Features -All -NoRestart
-  ```
-  (Kalau `Enable` bilang "feature not found", namanya berbeda di build Kakak —
-  `check-prerequisites.ps1` akan printing nama fitur yang tersedia.)
-- PowerShell harus **elevated** (klik kanan → Run as administrator) untuk step install printer.
+Kalau jendela hitam muncul lalu hilang, itu normal. Kalau tidak ada prompt UAC, klik kanan
+`run-spike.cmd` → **Run as administrator**.
 
-## Langkah 1 — jalankan listener
+---
 
-Buka PowerShell **biasanya** (tidak perlu admin) di folder paket:
+## Apa yang dilakukan `run-spike.cmd`
+
+Semuanya otomatis, berurutan:
+
+| | Langkah | Hasil |
+|---|---|---|
+| 1 | cek mesin: versi Windows, fitur opsional, driver IPP, spooler, port | `result\report.txt` |
+| 2 | nyalakan `spike.exe` (listener IPP di `127.0.0.1:47633`) | `result\spike.log` |
+| 3 | coba 4 cara install printer sampai ada yang berhasil | `result\report.txt` |
+| 4 | print 1 halaman uji lewat spooler Windows + kirim 1 job IPP langsung | `result\spike.log` |
+| 5 | matikan `spike.exe` | — |
+| 6 | kumpulkan semuanya | `result\report.txt`, `result\spike.log`, `result\printers.txt`, `result\ports.txt`, `result\spool\` |
+| 7 | zip | **`result.zip`** |
+
+## Isi folder `result`
+
+```
+result.zip
+└── result/
+    ├── report.txt      ← versi Windows, fitur, driver, hasil tiap cara install, pesan error
+    ├── spike.log       ← setiap request IPP yang masuk: header, atribut, format, hex dump
+    ├── printers.txt    ← daftar printer
+    ├── ports.txt       ← daftar port printer
+    └── spool/          ← file dokumen yang berhasil diterima (job-1.bin, ...)
+```
+
+`report.txt` dan `spike.log` adalah dua hal yang paling penting.
+
+---
+
+## Kalau gagal
+
+### "listener: DID NOT START"
+Port 47633 dipakai program lain. Jalankan ulang dengan port lain:
 
 ```powershell
-cd <folder paket>\s02-spike
+.\run-spike.cmd -Port 47634
+```
+
+### "PRINTER NOT INSTALLED by any method"
+`report.txt` berisi pesan error dari keempat cara. Kirim saja `result.zip` — errornya
+saya baca dan perbaiki script-nya.
+
+### Fitur Internet Printing Client belum ada
+Cek di `report.txt` baris `optional feature`. Kalau `Printing-InternetPrintingClient-Features`
+tidak ada, aktifkan manual di PowerShell elevated:
+
+```powershell
+Enable-WindowsOptionalFeature -Online -FeatureName Printing-InternetPrintingClient-Features -All -NoRestart
+```
+
+Kalau command itu bilang "feature not found", di build Windows Kakak namanya berbeda.
+`report.txt` bakal nunjukin nama fitur yang tersedia.
+
+### Mau jalankan manual (untuk yang mau lihat detail)
+Jalankan **dua** window PowerShell.
+
+Window 1 (listener):
+```powershell
 .\spike.exe --port 47633 --spool .\spool --log .\spike.log
 ```
 
-Outputnya harus seperti ini — kalau tidak, port-nya dipakai program lain:
-
-```
-rusty-printer S02 spike
-listening on 127.0.0.1:47633
-spool directory: C:\...\s02-spike\spool
-log file:        C:\...\s02-spike\spike.log
-advertised formats: application/pdf
-```
-
-**Biarkan jendela ini terbuka.** Listener harus hidup selama Kakak print.
-
-## Langkah 2 — cek komputer dulu
-
-PowerShell **elevated**, di folder paket:
-
+Window 2 (elevated, satu per satu):
 ```powershell
-cd <folder paket>\s02-spike
 .\check-prerequisites.ps1
-```
-
-Outputnya contains: fitur opsional, driver IPP yang tersedia, printer, port, spooler, dan
-apakah port 47633 free. **Copy semua output-nya** — ini salah satu bahan yang Kakak kirim
-ke saya.
-
-## Langkah 3 — install printer
-
-Jalankan satu per satu. Kalau yang pertama gagal, coba yang berikutnya. Tiap script
-membersihkan printer lama dengan nama yang sama dulu, jadi aman diulang.
-
-```powershell
 .\install-method1-add-printer.ps1
-```
-
-Kalau gagal,Pesan error-nya akan muncul. Lanjut:
-
-```powershell
 .\install-method2-add-printerport.ps1
 .\install-method3-printui.ps1
 .\install-method4-hostnames.ps1
 ```
 
-Catat **metode mana yang berhasil** dan pesan error-nya kalau gagal.
-
-## Langkah 4 — print
-
-- Dari **Word**: dokumen 2 halaman, lalu File → Print → pilih printer "rusty-printer spike"
-  → Print. (Kalau tidak ada pilihan duplex, itu wajar — atributnya belum kita iklankan.)
-- Dari **browser** (Chrome/Edge): buka PDF apa saja, Ctrl+P, pilih printer yang sama.
-- Dari **Paint / Photos**: print juga.
-
-Setelah selesai, baca log:
-
+Print dari Word, lalu baca log:
 ```powershell
 Get-Content .\spike.log -Tail 150
 ```
 
-Lalu cek file yang masuk:
-
-```powershell
-Get-ChildItem .\spool | Select-Object Name, Length
-```
-
-## Langkah 5 — kirim ke saya
-
-Yang perlu Kakak kirim (boleh langsung copy-paste):
-
-1. Output `check-prerequisites.ps1`
-2. Output dari script install yang **berhasil** (dan yang gagal, kalau ada)
-3. `Get-Content .\spike.log -Tail 150`
-4. `Get-ChildItem .\spool | Select-Object Name, Length`
-5. OS Kakak: Windows 10 atau Windows 11, plus versi (tekan `win + R`, ketik `winver`)
-
-Kalau ada printer "Microsoft Print to PDF" di daftar, itu printer uji yang aman (tidak
-perlu kertas).
-
-## Step 6 — bersih-bersih
-
+Bersihkan:
 ```powershell
 .\cleanup-printers.ps1
 ```
 
-## Kalau listener-nya gagal start
+---
 
-- "address in use" → ada program lain di port 47633. Ganti port:
-  `.\spike.exe --port 47634 --spool .\spool --log .\spike.log`
-  lalu jalankan script install dengan `-Port 47634`.
-- Windows Firewall memblokir → pilih **Allow access** kalau muncul dialog.
-- Kalau `spike.exe` langsung ketutup → buka PowerShell di folder itu dan jalankan
-  `.\spike.exe` tanpa argumen, errornya akan tampil.
+## Syarat
 
-## Kalau printer tidak muncul di daftar print
+- Windows 10 atau Windows 11
+- PowerShell (bawaan Windows, tidak perlu di-install)
+- Hak administrator
+- Fitur opsional **Internet Printing Client** — script akan mengecek dan memberi tahu
 
-`install-method4-hostnames.ps1` mencoba `localhost`, `127.0.0.1` dan nama mesin — biasanya
-`localhost` atau `127.0.0.1` yang diterima Windows untuk printer IPP lokal.
+Tidak perlu install Rust, tidak perlu internet, tidak perlu install printer driver tambahan
+(kecuali fitur Windows di atas itu).
+
+Kalau ada printer **"Microsoft Print to PDF"** di daftar printer, itu printer uji paling aman
+(tidak butuh kertas).

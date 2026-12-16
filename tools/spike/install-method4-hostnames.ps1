@@ -40,9 +40,11 @@ $hosts = @("localhost", "127.0.0.1", $machineName)
 
 $results = @()
 
-foreach ($host in $hosts) {
-    $printerName = "rusty-spike-$($host -replace '[^a-zA-Z0-9]', '-')"
-    $uri = "http://${host}:$Port/p/$LocalId"
+# `$host` is a read-only automatic variable in PowerShell, so the loop variable
+# has another name.
+foreach ($hostName in $hosts) {
+    $printerName = "rusty-spike-$($hostName -replace '[^a-zA-Z0-9]', '-')"
+    $uri = "http://${hostName}:$Port/p/$LocalId"
 
     Write-Section "trying $uri (printer name: $printerName)"
 
@@ -60,13 +62,13 @@ foreach ($host in $hosts) {
         $message = $_.Exception.Message
         Write-Output "  Add-Printer -ConnectionName failed: $message"
         Write-Output "  trying the port method instead"
-        $portName = "rusty-spike-$Port-$(($host -replace '[^a-zA-Z0-9]', '-'))"
+        $portName = "rusty-spike-$Port-$(($hostName -replace '[^a-zA-Z0-9]', '-'))"
         try {
             $existing = Get-PrinterPort -Name $portName -ErrorAction SilentlyContinue
             if ($existing) {
                 Remove-PrinterPort -Name $portName -ErrorAction SilentlyContinue
             }
-            Add-PrinterPort -Name $portName -PrinterHostAddress $host -PortNumber $Port -ErrorAction Stop
+            Add-PrinterPort -Name $portName -PrinterHostAddress $hostName -PortNumber $Port -ErrorAction Stop
             Add-Printer -Name $printerName -DriverName $DriverName -PortName $portName -ErrorAction Stop
             $ok = $true
         } catch {
@@ -81,7 +83,7 @@ foreach ($host in $hosts) {
         Write-Output "  RESULT: FAILED"
     }
     $results += [PSCustomObject]@{
-        Host     = $host
+        Host     = $hostName
         Uri      = $uri
         Printer  = $printerName
         Accepted = $ok

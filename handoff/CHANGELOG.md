@@ -28,6 +28,28 @@ Newest first. One entry per meaningful change.
     that found the collection defect keeps running.
 
 ## 2026-12-16 Hermes Agent
+- [BL-003] feat(spike): one command for the human, and the result comes back as a zip.
+  - `tools/spike/run-spike.cmd`: double click it, it asks for the administrator rights itself.
+  - `tools/spike/run-spike.ps1`: does the whole spike in one go — checks the machine, starts the
+    listener, tries the four install methods until one works, prints a test page through the
+    Windows spooler, sends a test job over IPP, stops the listener and collects everything into
+    `result/` and `result.zip`.
+  - The PowerShell scripts were tested with pwsh 7.4.6 on Linux, which found four real defects
+    that would have broken the run on Windows:
+    1. `install-method4-hostnames.ps1` used `$host` as the loop variable. `$Host` is a read-only
+       automatic variable in PowerShell, so the script died. It now uses `$hostName`.
+    2. `run-spike.ps1` used `Start-Process -WindowStyle Hidden`, which is not supported on every
+       PowerShell edition. The parameter is gone.
+    3. `run-spike.ps1` never wrote `report.txt`; only the other three files were in the zip. The
+       report is now written before the zip is made.
+    4. `send-test-job.ps1` built the IPP request with `AddRange` on an `Object[]`, which failed
+       at runtime, and it printed the status code with a format string that was never applied. Both
+       are fixed; the request now reaches the listener, the document lands in the spool and the
+       status code reads 0x0000.
+  - The listener check no longer uses `Get-NetTCPConnection`; it opens a TCP connection itself.
+  - `tools/spike/README-WINDOWS.md` was rewritten for the one-command flow.
+
+## 2026-12-16 Hermes Agent
 - [BL-003] build: the spike is shipped as a Windows package, so the human needs no Rust.
   - Built `spike.exe` for `x86_64-pc-windows-gnu` (release, 1.05 MB, statically linked with mingw)
     and packed it with the seven PowerShell scripts and `tools/spike/README-WINDOWS.md` into
