@@ -2,8 +2,8 @@
 
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
-- Last updated: 2026-12-16 16:30 by Hermes Agent
-- Branch: `main` | Last commit: `94844c8` (fix(spike): read the port details from the registry so the print is attempted, BL-003)
+- Last updated: 2026-12-16 17:40 by Hermes Agent
+- Branch: `main` | Last commit: `aa00b05` (fix(spike): the IPP class driver needs the IPP port monitor, so repair the printing stack and use an Internet Port, BL-003)
 - Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (12 suites green) and `cargo build --release --target x86_64-pc-windows-gnu -p rusty-client --bin spike` all pass
 
 ## In progress
