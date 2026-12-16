@@ -1,0 +1,67 @@
+# S02b — the Plan C spike results
+
+The gate that replaces S02. Until it passes, S03–S12 stay blocked.
+
+**The rule of this document: no answer is written down that was not observed on a real Windows
+machine.** Every line marked `WAITING FOR THE HUMAN` is still open.
+
+## The six questions of S02b
+
+| # | Question | Why it matters | Status |
+|---|---|---|---|
+| Q1 | Does the *Microsoft Print To PDF* driver write straight to the file path of the port, without the "Save Print Output As" dialog? | If it asks the user, the whole intake is unusable | WAITING FOR THE HUMAN |
+| Q2 | Which pickup pattern does the driver allow: rename, exclusive open, or neither? | §5.5 depends on it | WAITING FOR THE HUMAN |
+| Q3 | Do two jobs in a row arrive intact and separated? (M1) | The file port is one fixed path, so the second job overwrites the first | WAITING FOR THE HUMAN |
+| Q4 | Can the DEVMODE of the printer be read and written, and does it survive a reboot? (M8, M5) | The paper, the colour and the copies are locked there | WAITING FOR THE HUMAN |
+| Q5 | Does the PDF carry the paper, the orientation and the colour the user chose? (M4) | They are baked into the PDF; the server recovers them by overriding | WAITING FOR THE HUMAN |
+| Q6 | What is different on Windows 11? (M6) | The driver and the spooler differ between the two | WAITING FOR THE HUMAN |
+| Q7 | Can two profiles live on one client at the same time, each with its own file port? (M10) | The user picks the destination by picking the printer | WAITING FOR THE HUMAN |
+
+## What is already proven on Linux (the watcher itself)
+
+These are the parts of the spike that do not need Windows. They are green.
+
+| Check | Result |
+|---|---|
+| The watcher notices a file that appears in the port | works |
+| The watcher takes a finished document and frees the port | works |
+| The document is **moved**, not copied, so it can never be read half-written | works |
+| Three documents in a row, each intact and separated (`job-000001.pdf`, `job-000002.pdf`, `job-000003.pdf`) | works |
+| Two profiles at the same time, each with its own folder and its own document | works |
+| The first bytes of every document are checked, so a file that is not a PDF is visible | works |
+
+`crates/rusty-client/src/spool.rs` holds the logic, with the unit tests next to it.
+
+**What the Linux run cannot prove:** the part that decides whether a file is *complete*. On Linux
+only the size check works. On Windows the writer holds a handle on the file while it writes it, so
+the watcher opens the file with a share mode of 0 and gets a sharing violation until the write is
+done. That signal is the authoritative one and it **only exists on Windows**.
+
+## How to run it
+
+See `tools/spike-c/README-WINDOWS.md`. The short version:
+
+```powershell
+cd C:\spike-c
+.\run-spike-c.ps1 -ProfileId kasir
+```
+
+Send back the `result` folder.
+
+## The runs
+
+| Run | Machine | What it showed | Status |
+|---|---|---|---|
+| — | — | — | WAITING FOR THE HUMAN |
+
+## The must-fix list that this spike has to prove
+
+The full list is in `docs/DECISIONS.md` D-007. What belongs to this spike:
+
+- **M1** — two jobs in a row both survive → Q3
+- **M3** — copies > 1 does not destroy a document → the DEVMODE has `Copies = 1`
+- **M4** — the paper and the colour the user chose are in the PDF → Q5
+- **M5** — the printer survives a reboot → Q4
+- **M6** — Windows 10 **and** Windows 11 → Q6
+- **M8** — the DEVMODE is locked by the service → Q4
+- **M10** — one printer per profile, each with its own file port → Q7

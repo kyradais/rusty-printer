@@ -19,7 +19,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-011 | FEATURE | P2 | Client tray UI | S10 | PROPOSED | - | 2026-12-16 |
 | BL-012 | FEATURE | P3 | Installers & autostart | S11 | PROPOSED | - | 2026-12-16 |
 | BL-013 | FEATURE | P3 | End-to-end test matrix & docs | S12 | PROPOSED | - | 2026-12-16 |
-| BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray | S02b | READY | Hermes Agent | 2026-12-16 |
+| BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray | S02b | IN_PROGRESS | Hermes Agent | 2026-12-16 |
 
 ## Item details
 

@@ -14,10 +14,12 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   - [x] PowerShell install-method scripts (§5.6) — 6 scripts in `tools/spike/`
   - [x] `docs/SPIKE-RESULTS.md` — 6 Windows runs; the *Microsoft IPP Class Driver* needs the IPP port monitor (`ippmon.dll`), an optional feature, so the spooler dropped every job
   - [x] The human ran it on Windows 10 → the printer installed, the dialog said success, the job was lost
-- [ ] **S02b** — Plan C spike (GATE — the replacement for S02). Nothing else starts before this passes.
-  - [ ] Spike watcher on the spool folder (`crates/rusty-client/src/bin/spike_c.rs`)
-  - [ ] PowerShell scripts: install the file port + the *Microsoft Print To PDF* printer, lock the DEVMODE (`tools/spike-c/`)
-  - [ ] `docs/SPIKE-C-RESULTS.md` — the 6 questions are laid out
+- [~] **S02b** — Plan C spike (GATE — the replacement for S02). Nothing else starts before this passes.
+  - [x] The watcher itself (`crates/rusty-client/src/spool.rs`) + the spike binary (`src/bin/spike_c.rs`)
+  - [x] Unit tests for the watcher (5 tests) and a Linux run: 3 documents in a row intact, 2 profiles at the same time
+  - [x] PowerShell scripts: install the file port + the *Microsoft Print To PDF* printer, lock the DEVMODE, print a test document, clean up (`tools/spike-c/`)
+  - [x] `docs/SPIKE-C-RESULTS.md` — the 7 questions are laid out
+  - [x] The Windows package: `~/azalea-projects/s02b-spike.zip` (spike_c.exe + 4 scripts)
   - [ ] Human run on Windows 10 → two jobs in a row arrive intact and separated
   - [ ] Human run on Windows 11 → same
 

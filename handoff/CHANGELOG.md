@@ -3,6 +3,23 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-16 Hermes Agent
+- [BL-014] **S02b: the Plan C spike is built and packaged.**
+  - `crates/rusty-client/src/spool.rs` — the watcher, the product logic of the Plan C intake. It
+    decides a file is complete with two signals: the writer let go of the handle (a sharing
+    violation on the exclusive open, Windows only) and the size stopped changing. The document is
+    **moved**, never copied, so it can never be read half-written.
+  - `crates/rusty-client/src/bin/spike_c.rs` — the spike binary. It watches the ports, takes every
+    finished document, and writes a log with the size and the first bytes of each one.
+  - `tools/spike-c/` — `install-fileport-printer.ps1` (file port + driver + locked DEVMODE),
+    `print-test-document.ps1` (prints and watches the port, reports the lock and the magic),
+    `cleanup-printers.ps1`, `run-spike-c.ps1` (the whole run, gathers the result folder),
+    `README-WINDOWS.md`.
+  - `docs/SPIKE-C-RESULTS.md` — the seven questions, all `WAITING FOR THE HUMAN`.
+  - **Verified on Linux:** three documents in a row arrive intact and separated, and two profiles
+    work at the same time, each with its own folder and its own document. 5 unit tests.
+  - The Windows package is `~/azalea-projects/s02b-spike.zip` (spike_c.exe + 4 scripts).
+
+## 2026-12-16 Hermes Agent
 - [BL-014] docs: one client printer per profile, each with its own folder and its own file port.
   - The human asked whether the profiles can be separate printers on the client. **They already are
     the design** (BLUEPRINT §2), and Plan C keeps it with one adjustment: the file port is per

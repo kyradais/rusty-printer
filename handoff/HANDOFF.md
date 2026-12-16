@@ -104,6 +104,11 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
 - **One client printer per profile, with its own folder and its own file port**
   (`<spool>\<profile_id>\out.pdf`). The user picks the destination by picking the printer. Two
   profiles never share a file; only two jobs for the same profile collide.
+- **The watcher is written and green** (`crates/rusty-client/src/spool.rs`). Two signals decide a
+  file is complete: the writer let go of the handle (a sharing violation on an exclusive open,
+  Windows only) and the size stopped changing. The document is **moved**, never copied. Proven on
+  Linux: three documents in a row intact, two profiles at once. The Windows package is
+  `~/azalea-projects/s02b-spike.zip`.
 - The S02 spike advertises one format by default (`application/pdf`). `--formats a,b` changes the
   advertised `document-format-supported`; the **first** format is the default. A `Print-Job` that
   names no format uses that default. A format that is not advertised is refused with 0x0408 and

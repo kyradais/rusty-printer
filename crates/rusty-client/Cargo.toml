@@ -6,11 +6,19 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "rusty-printer client: loopback IPP listener, uploader, printer installer, tray."
+description = "rusty-printer client: spool watcher, uploader, printer installer, tray."
+
+[lib]
+name = "rusty_client"
+path = "src/lib.rs"
 
 [[bin]]
 name = "rusty-client"
 path = "src/main.rs"
+
+[[bin]]
+name = "spike_c"
+path = "src/bin/spike_c.rs"
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
