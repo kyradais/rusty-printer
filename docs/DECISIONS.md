@@ -4,8 +4,8 @@ Technical decisions for rusty-printer. Newest first. Never deleted — supersede
 marked `SUPERSEDED by D-xxx`. The BLUEPRINT §4 table is the source; this file records the
 reasoning and the answers the human gave.
 
-## D-007 Plan C is the leading candidate for the client intake path (PROPOSED)
-- Date: 2026-12-16 | By: human + Hermes Agent | Status: **PROPOSED** — the human has not signed it off yet
+## D-007 The client intake path is Plan C: the local file drop (ACTIVE)
+- Date: 2026-12-16 | By: human + Hermes Agent | Status: **ACTIVE** — signed off by the human on 2026-12-16 ("kakak putuskan untuk tinggalkan IPP, dan beralih ke Plan C yang lebih futureproof"). BLUEPRINT §1, §3.1, §3.2, §3.3, §4, §5.1, §5.4, §5.5, §5.6, §5.7, D3 and S07 are rewritten to match.
 - Context: S02 (BL-003) is stuck at its gate. Six Windows runs proved that the *Microsoft IPP Class
   Driver* (`ippclass.dll`) renders and translates a document, but it sends it through the **IPP port
   monitor** (`ippmon.dll`), which is an optional Windows feature. On the machine of run 6 that file
@@ -160,7 +160,9 @@ decide how a job arrives change.
 ## D-004 Ports: 47631 / 47632 / 47633
 - Date: 2026-12-16 | By: human | Status: ACTIVE
 - Context: BLUEPRINT §4 D3. The default IPP port 631 is not used.
-- Decision: API 47631 (TCP), discovery 47632 (UDP), client loopback IPP 47633 (TCP). All configurable.
+- Decision: API 47631 (TCP), discovery 47632 (UDP), client control API 47633 (TCP). All configurable.
+  (Changed 2026-12-16 with D-007: the client loopback IPP port is gone; 47633 is now the client
+  control API.)
 - Rejected alternatives: none.
 - Impact: the constants live in `crates/rusty-proto`; the Windows scripts and the installer must use them.
 

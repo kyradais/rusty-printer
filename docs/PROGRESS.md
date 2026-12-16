@@ -9,12 +9,17 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 - [x] **S00** — Workspace scaffold. `cargo build --workspace` green, CI configured.
 - [x] **S01** — `rusty-ipp`: minimal IPP codec (RFC 8010), golden bytes. 33 tests green.
-- [~] **S02** — Loopback spike (GATE). Nothing else starts before this passes.
-  - [x] Spike IPP listener on `127.0.0.1:47633` (`crates/rusty-client/src/bin/spike.rs`, 8 integration tests)
+- [x] **S02** — Loopback IPP spike (GATE). **CLOSED: the Plan A path did not survive.**
+  - [x] Spike IPP listener on `127.0.0.1:47633` (`crates/rusty-client/src/bin/spike.rs`, 9 integration tests)
   - [x] PowerShell install-method scripts (§5.6) — 6 scripts in `tools/spike/`
-  - [~] `docs/SPIKE-RESULTS.md` — the 6 questions are laid out, the answers wait for the human
-  - [ ] Human run on Windows 10 → document arrives intact in `spool/`
-  - [ ] Human run on Windows 11 → document arrives intact in `spool/`
+  - [x] `docs/SPIKE-RESULTS.md` — 6 Windows runs; the *Microsoft IPP Class Driver* needs the IPP port monitor (`ippmon.dll`), an optional feature, so the spooler dropped every job
+  - [x] The human ran it on Windows 10 → the printer installed, the dialog said success, the job was lost
+- [ ] **S02b** — Plan C spike (GATE — the replacement for S02). Nothing else starts before this passes.
+  - [ ] Spike watcher on the spool folder (`crates/rusty-client/src/bin/spike_c.rs`)
+  - [ ] PowerShell scripts: install the file port + the *Microsoft Print To PDF* printer, lock the DEVMODE (`tools/spike-c/`)
+  - [ ] `docs/SPIKE-C-RESULTS.md` — the 6 questions are laid out
+  - [ ] Human run on Windows 10 → two jobs in a row arrive intact and separated
+  - [ ] Human run on Windows 11 → same
 
 ## Milestone M1 — The server can print
 
@@ -70,14 +75,16 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   could never print, and the job was thrown away without a word. Run 7 repairs the printing
   stack first (`repair-printing-components.ps1`, called by `run-spike.cmd` itself) and puts
   the printer on an Internet Port, whose name is the url of the printer.
-- **S02** — **the intake path of the client is an open decision.** Plan A (the loopback IPP
-  endpoint of §5.5) needs the optional Windows feature *Internet Printing Client*
-  (`ippmon.dll`), and that file was missing on the machine of run 6 while the feature
-  reported itself as enabled. Plan C of §5.7 (`Microsoft Print To PDF` on a file port) needs
-  no optional feature and is the leading candidate. The human has to sign it off; the
-  reasoning, the answers to the three questions they raised and the must-fix list **M1–M6**
-  are in `docs/DECISIONS.md` **D-007** (status PROPOSED). **BLUEPRINT.md is unchanged until
-  then.** The Plan C spike itself is `handoff/BACKLOG.md` **BL-014** (status PROPOSED).
+- **S02** — **the intake path of the client is decided: Plan C.** The human signed off D-007 on
+  2026-12-16 ("tinggalkan IPP, beralih ke Plan C yang lebih futureproof"). The client receives
+  a job through a **local file drop** (`Microsoft Print To PDF` on a file port), not through the
+  loopback IPP endpoint, because the IPP Class Driver needs the optional Windows feature
+  *Internet Printing Client* (`ippmon.dll`). The print options now travel **next to** the
+  document in the `X-Options` header, the server is the supervisor and returns
+  `X-Applied-Options`. **BLUEPRINT.md is rewritten to match** (§1, §3.1, §3.2, §3.3, §4, §5.1,
+  §5.4, §5.5, §5.6, §5.7, D3, S01, S02, S07). The reasoning, the answers and the must-fix list
+  **M1–M9** are in `docs/DECISIONS.md` **D-007** (status ACTIVE). The Plan C spike itself is
+  `handoff/BACKLOG.md` **BL-014** (status READY).
 
 (the BLUEPRINT open decisions D1–D4 were answered by the human on 2026-12-16 and are recorded
 in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)

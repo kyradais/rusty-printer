@@ -46,11 +46,12 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
    - The decision between (a) advertise PDF, (b) convert (S02b) and (c) Plan B/C of §5.7 waits
      for those answers.
    - Repeat on Windows 10 **and** Windows 11.
-2. **The human has to sign off `docs/DECISIONS.md` D-007.** Plan C is the leading candidate for the
-   client intake path, because Plan A needs the optional Windows feature *Internet Printing Client*
+2. **`docs/DECISIONS.md` D-007 is signed off (2026-12-16): the client intake path is Plan C.**
+   Plan A is dropped, because it needs the optional Windows feature *Internet Printing Client*
    (`ippmon.dll`) and that file was missing on the machine of run 6. The three questions of the
    human (custom printer in Devices and Printers, the file overwrite race, the lost per-job duplex)
-   and the must-fix list **M1–M6** are written down in D-007.
+   and the must-fix list **M1–M9** are written down in D-007. **BLUEPRINT.md is rewritten to
+   match** (§1, §3.1, §3.2, §3.3, §4, §5.1, §5.4, §5.5, §5.6, §5.7, D3, S01, S02, S07).
    - The duplex answer is cheap: a checkbox in the client tray, read by the client service, sent in
      the `X-Options` header. §5.1 and §5.4 already carry `sides` and the SumatraPDF `duplex`
      mapping, so the server needs no change.
@@ -58,11 +59,10 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
      §5.1). The server is the supervisor: it overrides what the real printer cannot do, and it
      returns what it really used in `X-Applied-Options` (M7). The client service locks the DEVMODE
      of the printer it installed (M8), and `X-Options` is validated strictly (M9).
-   - **Until the human signs it off, BLUEPRINT.md is unchanged** and BL-003 keeps running.
-3. **BL-014 (S02b — the Plan C spike)** is `PROPOSED` and waits for that sign-off. It proves M1 (two
+3. **BL-014 (S02b — the Plan C spike)** is `READY` and is the next thing to do. It proves M1 (two
    jobs in a row both survive), M3 (copies > 1 does not destroy a document) and M6 (Windows 10 and
-   Windows 11). If the human keeps Plan A, the item is dropped.
-4. BL-004 (S03) stays `PROPOSED` until the human approves it and until S02 passes.
+   Windows 11).
+4. BL-004 (S03) stays `PROPOSED` until the human approves it and until S02b passes.
 
 ## Easily missed context
 
@@ -96,6 +96,11 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
   Internet Printing Client. Its duplex answer costs nothing on the server, because §5.1 and §5.4
   already carry `sides` and the SumatraPDF `duplex` mapping. The price is the file overwrite race
   (must-fix M1) and the paper/colour that is baked into the client PDF (must-fix M4).
+- **The print options travel next to the document, not inside it.** `X-Options` in §5.1, the
+  server is the supervisor and returns `X-Applied-Options` (M7), the client service locks the
+  DEVMODE of the printer it installed (M8), and `X-Options` is validated strictly (M9).
+- **Port 47633 changed meaning.** The client loopback IPP port is gone; 47633 is now the client
+  control API. The IPP codec (`crates/rusty-ipp`, 33 tests) is **parked**, not deleted.
 - The S02 spike advertises one format by default (`application/pdf`). `--formats a,b` changes the
   advertised `document-format-supported`; the **first** format is the default. A `Print-Job` that
   names no format uses that default. A format that is not advertised is refused with 0x0408 and
@@ -148,8 +153,8 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
 - S02 needs the human to run the package on Windows 10 and Windows 11 and send back
   `result.zip`. Until then the questions of `docs/SPIKE-RESULTS.md` that are still open stay
   unanswered, and no Windows result may be written down.
-- **The human has to sign off `docs/DECISIONS.md` D-007** (Plan C as the leading candidate for the
-  client intake path). Until that happens BLUEPRINT.md stays as it is and BL-003 keeps running.
+- D-007 is signed off, so BLUEPRINT.md is already rewritten. What is still missing is **S02b**: the
+  Plan C spike has to run on Windows 10 and Windows 11 before S03 starts.
 
 ## Anomalies
 

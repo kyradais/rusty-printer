@@ -3,7 +3,23 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-16 Hermes Agent
-- [BL-014] docs: the print options travel separately from the PDF, and the server is the supervisor.
+- [BL-014] **D-007 is ACTIVE: the client intake path is Plan C.** The human signed it off
+  ("kakak putuskan untuk tinggalkan IPP, dan beralih ke Plan C yang lebih futureproof").
+  - **BLUEPRINT.md rewritten:** §1 (why), §3.1 (diagram), §3.2 (`rusty-ipp` parked), §3.3 (job
+    flow), §4 (the intake and the options rows of the table), §5.1 (`X-Options` and
+    `X-Applied-Options`, the server as the supervisor), §5.4 (the backend supervises, the format is
+    always PDF), §5.5 (the file drop and the safe pickup), §5.6 (the file port and the locked
+    DEVMODE), §5.7 (Plan A/B/C, Plan C chosen), D3 (port 47633 is the client control API now),
+    S01 (parked), S02 (closed, the Plan A path did not survive) and **S02b** (the new gate).
+  - **BLUEPRINT §5.7** now records why Plan A and Plan B were dropped, with the six runs as proof.
+  - `docs/DECISIONS.md` D-007 → ACTIVE, `handoff/DECISIONS.md` D-004 → ACTIVE.
+  - `handoff/BACKLOG.md` BL-003 → DONE (closed), BL-014 → READY.
+  - `docs/PROGRESS.md`: S02 → `[x]`, S02b added as the gate.
+  - The server is unchanged: pairing, TLS, DB, queue, SumatraPDF backend, discovery, control API,
+    tray and admin UI all stay.
+
+## 2026-12-16 Hermes Agent
+- [BL-014] docs: the print options travel apart from the PDF and the server is the supervisor.
   - The human proposed that the options travel apart from the PDF and are assembled into the print
     command on the server. That is already the shape of BLUEPRINT §5.1 (`X-Options`) and §5.4 (the
     SumatraPDF mapping), so nothing had to be redesigned.

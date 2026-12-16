@@ -8,7 +8,7 @@ Priority: P0 (critical) P1 P2 P3
 |---|---|---|---|---|---|---|---|
 | BL-001 | FEATURE | P1 | Workspace scaffold | S00 | DONE | Hermes Agent | 2026-12-16 |
 | BL-002 | FEATURE | P1 | `rusty-ipp`: minimal IPP codec | S01 | DONE | Hermes Agent | 2026-12-16 |
-| BL-003 | FEATURE | P0 | Loopback IPP spike (GATE) | S02 | IN_PROGRESS | Hermes Agent | 2026-12-16 |
+| BL-003 | FEATURE | P0 | Loopback IPP spike (GATE) — **CLOSED, the path did not survive** | S02 | DONE | Hermes Agent | 2026-12-16 |
 | BL-004 | FEATURE | P1 | PrintBackend, printer list, SumatraPDF printing | S03 | PROPOSED | - | 2026-12-16 |
 | BL-005 | FEATURE | P1 | Server core: config, DB, TLS, pairing | S04 | PROPOSED | - | 2026-12-16 |
 | BL-006 | FEATURE | P1 | Server job intake, queue, workers | S05 | PROPOSED | - | 2026-12-16 |
@@ -19,7 +19,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-011 | FEATURE | P2 | Client tray UI | S10 | PROPOSED | - | 2026-12-16 |
 | BL-012 | FEATURE | P3 | Installers & autostart | S11 | PROPOSED | - | 2026-12-16 |
 | BL-013 | FEATURE | P3 | End-to-end test matrix & docs | S12 | PROPOSED | - | 2026-12-16 |
-| BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray (PROPOSED, waits for D-007) | S02b | PROPOSED | - | 2026-12-16 |
+| BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray | S02b | READY | Hermes Agent | 2026-12-16 |
 
 ## Item details
 
@@ -81,10 +81,11 @@ and the job was dropped without a word. Run 7 repairs the printing stack and put
 an Internet Port; it is packed and waiting for the human.
 
 **Consequence:** Plan C is the leading candidate for the client intake path
-(`docs/DECISIONS.md` D-007, PROPOSED). Until the human signs it off, BLUEPRINT.md is unchanged and
-this item keeps running.
+(`docs/DECISIONS.md` D-007). The human signed off D-007 on 2026-12-16: **Plan C is the intake
+path**, Plan A and Plan B are dropped, and BLUEPRINT.md has been rewritten to match. The IPP
+codec stays in the workspace, parked.
 
-### BL-014 Plan C spike: file-port intake (S02b) — PROPOSED, waits for D-007
+### BL-014 Plan C spike: file-port intake (S02b) — READY, D-007 is ACTIVE
 - Description: a spike that proves the Plan C client intake path on Windows, so the decision in
   `docs/DECISIONS.md` D-007 is made on evidence and not on a hypothesis. A `Microsoft Print To PDF`
   printer on a local port whose name is a file path in the client spool, plus a watcher that picks the
@@ -94,11 +95,11 @@ this item keeps running.
   Windows 10 and Windows 11. The duplex path (**M2**) and the paper/colour agreement (**M4**) need the
   server, so they are proven in S07 and S03, not here.
 - Related files: `tools/spike/**`, `crates/rusty-client/src/bin/spike.rs`, `docs/SPIKE-RESULTS.md`
-- Notes: **do not start before the human signs off D-007.** The must-fix list M1–M9 is in
-  `docs/DECISIONS.md` D-007. If the human keeps Plan A, this item is dropped.
+- Notes: the human signed off D-007 on 2026-12-16, so this item may start. The must-fix list
+  M1–M9 is in `docs/DECISIONS.md` D-007.
 - The DEVMODE of the installed printer must be locked by the client service (M8), and the options
   travel in the `X-Options` header with the server as the supervisor (M7, M9).
-- Status history: 2026-12-16: PROPOSED
+- Status history: 2026-12-16: PROPOSED → READY (D-007 signed off)
 
 ### BL-004 PrintBackend, printer list, SumatraPDF printing (S03)
 - Description: `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, PowerShell printer listing, `rusty-cli print`/`printers`.

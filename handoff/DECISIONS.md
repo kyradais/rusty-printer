@@ -3,8 +3,8 @@
 Short format. Newest first. Decisions are never deleted, only marked `SUPERSEDED by D-xxx`.
 The technical reasoning lives in `docs/DECISIONS.md`; this file records the agent-facing decisions.
 
-## D-004 Plan C is the leading candidate for the client intake path (PROPOSED)
-- Date: 2026-12-16 | By: human + agent | Status: **PROPOSED** — not signed off
+## D-004 The client intake path is Plan C: the local file drop (ACTIVE)
+- Date: 2026-12-16 | By: human + agent | Status: **ACTIVE** — signed off by the human on 2026-12-16
 - Context: S02 is stuck. The IPP Class Driver can only send a job through the IPP port monitor
   (`ippmon.dll`), which was missing on the machine of run 6, so the job was thrown away silently.
   Plan C (Microsoft Print To PDF on a file port) needs no optional Windows feature.
