@@ -59,11 +59,11 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 ## Open issues
 
 - **S02** — the answer of the spike **is** accepted by Windows now (run 4: five requests
-  from Windows, no retry). What is still missing is a print job from the Windows spooler:
-  the printer install failed because the port of the earlier run could not be removed, and
-  the check of the port could not work because `Get-PrinterPort -Name` leaves `PortNumber`
-  empty in PowerShell 5.1. Both are fixed. The package for run 5 is
-  `~/azalea-projects/s02-spike.zip`.
+  from Windows, no retry) and **the printer is installed** (run 5, method 2). What is still
+  missing is a print job from the Windows spooler: in run 5 the runner skipped every method
+  because `Get-PrinterPort` leaves `PortNumber` and `PrinterHostAddress` empty in PowerShell
+  5.1, so no print was ever attempted. The details of the port are read from the registry
+  now. The package for run 6 is `~/azalea-projects/s02-spike.zip`.
 
 (the BLUEPRINT open decisions D1–D4 were answered by the human on 2026-12-16 and are recorded
 in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)

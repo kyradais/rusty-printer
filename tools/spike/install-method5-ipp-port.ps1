@@ -58,7 +58,7 @@ if (Test-Path $ippmon) {
 } else {
     Write-Output "ippmon.dll:  MISSING - the Internet Printing Client feature is not installed"
     Write-Output "             enable it with:"
-    Write-Output "             Enable-WindowsOptionalFeature -Online -FeatureName Printing-InternetPrintingClient-Features -All -NoRestart"
+    Write-Output "             Enable-WindowsOptionalFeature -Online -FeatureName Printing-Foundation-InternetPrinting-Client -All -NoRestart"
 }
 
 Write-Section "removing an older printer with the same name"

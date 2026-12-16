@@ -8,9 +8,11 @@
 
 ## In progress
 
-**BL-003 (S02 — the loopback spike).** **Run 5 is waiting for the human.** Four runs are done.
+**BL-003 (S02 — the loopback spike).** **Run 6 is waiting for the human.** Five runs are done.
 Run 4 proved that the answer of the spike is accepted by Windows (five requests, no retry).
-What is still missing is a print job that arrives from the Windows spooler.
+Run 5 installed the printer (method 2) but never attempted a print, because the check of the
+port could not work. What is still missing is a print job that arrives from the Windows
+spooler.
 
 Done: the listener `crates/rusty-client/src/bin/spike.rs`, its integration tests, six PowerShell
 scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the four runs written down.
@@ -24,9 +26,10 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the four runs writte
      corrected install order). Rebuild it whenever the spike changes:
      `cargo build -p rusty-client --bin spike --target x86_64-pc-windows-gnu --release`, then
      pack the exe with `tools/spike/*.ps1` and `tools/spike/README-WINDOWS.md`.
-   - **What run 5 has to show:** `report.txt` says `PRINTER INSTALLED: ... (by method2 ...)`
-     and `print job: ... Completed`, and `spike.log` holds a `Print-Job` (0x0002) from the
-     *Windows spooler* — not only from `send-test-job.ps1`.
+   - **What run 6 has to show:** `report.txt` says `PRINTER INSTALLED: ... (by method2 ...)`,
+     `print page: sent to ... through the Windows spooler` and
+     `print job in the log of the listener: 1` or more, and `spike.log` holds a `Print-Job`
+     (0x0002) whose user agent is **not** `WindowsPowerShell`.
    - No dialog with an error may appear any more. The one of run 4 was `0x00000704`
      (`ERROR_UNKNOWN_PORT`) from `printui.dll`, which is skipped now when `ippmon.dll` is
      missing.
@@ -80,9 +83,11 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the four runs writte
 - **Windows sends IPP 2.0 first and falls back to 1.1.** The codec has to accept both, and the
   answer has to carry the version of the request. The wire format of 2.0 (PWG 5100.11) is the
   same as 1.1, so it is a version check and not a second parser.
-- **Read the ports of the machine by enumeration, not with `Get-PrinterPort -Name`.** The
-  single-port form returns an object whose `PortNumber` and `Protocol` are **empty** in
-  PowerShell 5.1, so a check built on it can never pass. The list form has the values.
+- **The details of a printer port are in the registry, not in `Get-PrinterPort`.** In
+  PowerShell 5.1 that cmdlet leaves `PortNumber`, `Protocol` and `PrinterHostAddress` **empty**,
+  whichever way it is called. The values are in
+  `HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports\<name>`: `HostAddress`, `Port`,
+  `Protocol`, `PortMonitor`. Every check of a port has to read them from there.
 - **A port stays in the registry after `Remove-PrinterPort`.** The spooler keeps it in
   `HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports`, and a port that is still in the
   registry makes `Add-PrinterPort` say "The specified port already exists".

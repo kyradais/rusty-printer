@@ -203,8 +203,13 @@ foreach ($method in $methods) {
         Where-Object { $_.Name -like "rusty-printer spike*" -or $_.Name -like "rusty-spike*" }
     $candidate = $null
     foreach ($one in $candidates) {
-        $onePort = Get-PrinterPort -Name $one.PortName -ErrorAction SilentlyContinue
-        if ($onePort -and $onePort.PortNumber -eq $Port) { $candidate = $one; break }
+        $path = "HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports\$($one.PortName)"
+        if (-not (Test-Path $path)) { continue }
+        $onePort = Get-ItemProperty -Path $path -ErrorAction SilentlyContinue
+        if ($onePort -and $onePort.Port -eq $Port -and $onePort.HostAddress -eq "127.0.0.1") {
+            $candidate = $one
+            break
+        }
     }
     if (-not $candidate) {
         $candidate = $candidates |
@@ -219,27 +224,39 @@ foreach ($method in $methods) {
     # socket. The run on Windows proved the second one: the requests of the
     # "Internet Print Provider" arrived over the TCP port.
     $portName = $candidate.PortName
-    # The ports are read by enumeration: Get-PrinterPort -Name returns an
-    # object whose PortNumber and Protocol are empty in PowerShell 5.1, and the
-    # check of the port can never work with those.
-    $allPorts = Get-PrinterPort -ErrorAction SilentlyContinue
-    $port = $allPorts | Where-Object { $_.Name -eq $portName } | Select-Object -First 1
-    $monitor = if ($port -and $port.PortMonitor) { $port.PortMonitor } else { "" }
-    if (-not $monitor) {
-        # PowerShell 5.1 leaves the property empty, so the port is read through
-        # CIM, which always has it.
+    # The details of the port are read from the registry. The spooler writes
+    # them there, and they are always there: Get-PrinterPort leaves PortNumber
+    # and Protocol empty in PowerShell 5.1, so a check built on it can never
+    # pass.
+    $registryPort = "HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports\$portName"
+    $portValues = $null
+    if (Test-Path $registryPort) {
+        $portValues = Get-ItemProperty -Path $registryPort -ErrorAction SilentlyContinue
+    }
+    $monitor = if ($portValues -and $portValues.PortMonitor) { $portValues.PortMonitor } else { "" }
+    $protocol = if ($portValues -and $portValues.Protocol) { $portValues.Protocol } else { "" }
+    $portNumber = if ($portValues -and $portValues.Port) { $portValues.Port } else { "" }
+    $portAddress = if ($portValues -and $portValues.HostAddress) { $portValues.HostAddress } else { "" }
+    if (-not $monitor -or -not $portNumber) {
+        # The registry is the first place, but the port is also asked through
+        # CIM, which fills the properties that the cmdlet leaves empty.
         try {
             $cimPort = Get-CimInstance -Namespace ROOT/StandardCimv2 -ClassName MSFT_PrinterPort `
                 -Filter "Name = '$portName'" -ErrorAction Stop
-            if ($cimPort) { $monitor = $cimPort.PortMonitor }
+            if ($cimPort) {
+                if (-not $monitor -and $cimPort.PortMonitor) { $monitor = $cimPort.PortMonitor }
+                if (-not $protocol -and $cimPort.Protocol) { $protocol = $cimPort.Protocol }
+                if (-not $portNumber -and $cimPort.PortNumber) { $portNumber = $cimPort.PortNumber }
+                if (-not $portAddress -and $cimPort.PrinterHostAddress) { $portAddress = $cimPort.PrinterHostAddress }
+            }
         } catch {
-            $monitor = ""
+            # Nothing to do: the values stay as they are.
         }
     }
     if (-not $monitor) { $monitor = "<not filled in>" }
-    $protocol = if ($port -and $port.Protocol) { $port.Protocol } else { "<not filled in>" }
-    $portNumber = if ($port -and $port.PortNumber) { $port.PortNumber } else { "<none>" }
-    $portAddress = if ($port -and $port.PrinterHostAddress) { $port.PrinterHostAddress } else { "<none>" }
+    if (-not $protocol) { $protocol = "<not filled in>" }
+    if (-not $portNumber) { $portNumber = "<none>" }
+    if (-not $portAddress) { $portAddress = "<none>" }
 
     $isInternetPort = ($monitor -eq "Internet Port") -or
                       ($portName -like "http://*" -or $portName -like "https://*")
@@ -247,6 +264,13 @@ foreach ($method in $methods) {
     # port number of the spike, with a driver that speaks IPP.
     $isTcpPortWithIppDriver = ($portNumber -eq $Port) -and
                               ($candidate.DriverName -like "*IPP*")
+    # The address of the port has to be the loopback address, because the
+    # listener is bound to it. The port name alone says nothing: the machine
+    # has several ports of the project on other addresses.
+    $isOnTheLoopback = ($portAddress -eq "127.0.0.1") -or
+                        ($portAddress -eq "localhost") -or
+                        ($portAddress -eq "::1")
+    $isTcpPortWithIppDriver = $isTcpPortWithIppDriver -and $isOnTheLoopback
     $reachesTheListener = $isInternetPort -or $isTcpPortWithIppDriver
 
     # The Internet Port needs the Internet Printing Client feature. Without it
@@ -258,6 +282,7 @@ foreach ($method in $methods) {
 
     Add-Report "  the printer is on the port '$portName' (monitor: $monitor, protocol: $protocol, number: $portNumber, address: $portAddress)"
     Add-Report "  the driver is '$($candidate.DriverName)'"
+    Add-Report "  the port reaches the listener: $reachesTheListener"
     if (-not $reachesTheListener) {
         Add-Report "  that port does not reach the listener, so this method is skipped"
         continue
@@ -295,16 +320,31 @@ if (-not $SkipPrint -and $installed) {
     # The state of the job says whether the spooler really sent it. A job that
     # stays in the queue means the printer never answered.
     Start-Sleep -Seconds 3
-    $job = Get-PrintJob -PrinterName $printerName -ErrorAction SilentlyContinue |
-        Sort-Object -Property ID -Descending |
-        Select-Object -First 1
-    if ($job) {
-        Add-Report "print job:     id $($job.ID), status '$($job.JobStatus)', size $($job.Size) bytes"
-        if ($job.JobStatus -notmatch "Completed") {
-            Add-Report "print job:     NOT completed - the spooler could not send it"
+    # The proof that the spooler really sent the job is a Print-Job (0x0002)
+    # in the log of the listener. The state of the job in the spooler is not
+    # enough: a job that was never sent can also be gone from the queue.
+    Start-Sleep -Seconds 2
+    if (Test-Path $logFile) {
+        $logText = Get-Content $logFile -Raw
+        $printJobs = ([regex]::Matches($logText, "operation: 0x0002")).Count
+        $fromWindows = ([regex]::Matches($logText, "user-agent: (?!Mozilla|curl)")).Count
+        Add-Report "print job in the log of the listener: $printJobs"
+        Add-Report "requests in the log that are not from a script: $fromWindows"
+        if ($printJobs -eq 0) {
+            Add-Report "print job in the log of the listener: NONE - the spooler never sent a Print-Job"
         }
-    } else {
+    }
+
+    $jobs = @(Get-PrintJob -PrinterName $printerName -ErrorAction SilentlyContinue)
+    if ($jobs.Count -eq 0) {
         Add-Report "print job:     no job in the queue (it was sent and is done)"
+    } else {
+        foreach ($job in ($jobs | Sort-Object -Property ID -Descending)) {
+            Add-Report "print job:     id $($job.ID), status '$($job.JobStatus)', size $($job.Size) bytes, submitted $($job.SubmittedTime)"
+            if ($job.JobStatus -notmatch "Completed") {
+                Add-Report "print job:     NOT completed - the spooler could not send it"
+            }
+        }
     }
 } elseif ($SkipPrint) {
     Add-Report "print page:    skipped"
@@ -351,9 +391,19 @@ if ($spooled) {
 $printerList = Get-Printer -ErrorAction SilentlyContinue |
     Select-Object Name, DriverName, PortName, PrinterStatus |
     Format-Table -AutoSize | Out-String
-$portList = Get-PrinterPort -ErrorAction SilentlyContinue |
-    Select-Object Name, PrinterHostAddress, PortNumber, Protocol |
-    Format-Table -AutoSize | Out-String
+$portRows = foreach ($onePort in (Get-PrinterPort -ErrorAction SilentlyContinue)) {
+    $path = "HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports\$($onePort.Name)"
+    $values = $null
+    if (Test-Path $path) { $values = Get-ItemProperty -Path $path -ErrorAction SilentlyContinue }
+    [PSCustomObject]@{
+        Name    = $onePort.Name
+        Address = if ($values) { $values.HostAddress } else { "" }
+        Port    = if ($values) { $values.Port } else { "" }
+        Monitor = if ($values) { $values.PortMonitor } else { "" }
+        Protocol = if ($values) { $values.Protocol } else { "" }
+    }
+}
+$portList = $portRows | Format-Table -AutoSize | Out-String
 Set-Content -Path (Join-Path $resultDir "printers.txt") -Value $printerList -Encoding UTF8
 Set-Content -Path (Join-Path $resultDir "ports.txt") -Value $portList -Encoding UTF8
 $report | Set-Content -Path (Join-Path $resultDir "report.txt") -Encoding UTF8

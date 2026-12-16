@@ -3,7 +3,7 @@
 The results of the S02 loopback spike (BLUEPRINT §6, S02). This file answers the six questions
 of the step.
 
-**Status: RUN 4 DONE, RUN 5 WAITING.** Four runs on a real Windows 10 (build 19045,
+**Status: RUN 5 DONE, RUN 6 WAITING.** Five runs on a real Windows 10 (build 19045,
 PowerShell 5.1) on 2026-12-16.
 
 **Run 3 overturned the conclusion of run 1.** The RAW port was never the problem:
@@ -222,6 +222,80 @@ the `requested-attributes`, and the answer of the spike contains every one of th
 - does the printer get installed and does the print job reach the listener from the Windows
   spooler, so the log holds a `Print-Job` (0x0002) that did **not** come from
   `send-test-job.ps1`?
+
+---
+
+## Run 5 — 2026-12-16, the same machine
+
+**The printer was installed**
+
+Method 2 worked, and the report says so:
+
+```
+=== creating the port ===
+RESULT: the port was created
+=== checking that the port is really there ===
+  the port is there: address '127.0.0.1', number 47633, protocol RAW
+=== creating the printer ===
+RESULT: OK - the printer was created
+  the printer is on the port 'rusty-spike-47633-2781' with the driver 'Microsoft IPP Class Driver'
+```
+
+**The print was never attempted — the check of the port in the runner was wrong**
+
+The runner wrote, for every method:
+
+```
+the printer is on the port 'rusty-spike-47633-2781' (monitor: TCPMON.DLL, protocol: <not filled in>, number: <none>, address: <none>)
+that port does not reach the listener, so this method is skipped
+```
+
+and ended with `PRINTER NOT INSTALLED` and `print page: skipped, no printer`.
+
+The reason: **`Get-PrinterPort` leaves `PortNumber`, `Protocol` and `PrinterHostAddress`
+empty in PowerShell 5.1**, whichever way it is called. The port of the run has all three
+(`127.0.0.1`, `47633`, `RAW`) when it is read from the **registry**:
+
+```
+HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports\<name>
+    HostAddress  127.0.0.1
+    Port         47633
+    Protocol     RAW
+    PortMonitor  TCPMON.DLL
+```
+
+The same empty table is in `ports.txt`, so the defect was visible in the result.
+
+**The Internet Port is really not available on this machine**
+
+- `ippmon.dll` is **missing**, although the feature `Printing-Foundation-InternetPrinting-Client`
+  is reported as *Enabled*. The feature is on, the port monitor is not.
+- `Add-Printer -IppURL` fails with "The specified WSD or IPP print device was not found".
+- The Internet Port through CIM fails with "The requested operation is not supported".
+- `printui.dll` opens the modal dialog with `0x00000704`.
+
+So the Internet Port is out. The Standard TCP/IP port with the *Microsoft IPP Class Driver* is
+the only way on this machine.
+
+**The proof is still missing**
+
+The log of the listener holds three requests: two of `wPrintWindowsDoc` (`Get-Printer-Attributes`)
+and one `Print-Job` (0x0002) whose user agent is `Mozilla/5.0 ... WindowsPowerShell/5.1` — that
+is `send-test-job.ps1`, **not** the spooler of Windows. There is **no** `Internet Print Provider`
+request in the log of this run, while run 4 had three of them.
+
+**The fixes**
+
+| Where | What |
+|---|---|
+| `tools/spike/run-spike.ps1` | the details of the port are read from the **registry** (`HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports\<name>`), with CIM as the second place; the printer whose port really points at `127.0.0.1:<port>` wins; the address of the port has to be the loopback address, because the machine has several ports of the project on other addresses; `ports.txt` gets the same details, so the table is not empty any more; the number of `Print-Job` in the log of the listener is counted, because that is the proof that the spooler sent something |
+| `tools/spike/install-method2-add-printerport.ps1` | a port that already points at `127.0.0.1:<port>` is **reused** instead of getting a new name every run, so the ports do not pile up; the check of the port reads the registry as well |
+| `tools/spike/install-method5-ipp-port.ps1` | the name of the feature is `Printing-Foundation-InternetPrinting-Client` |
+
+**Open for run 6**
+
+- does the print reach the listener from the Windows spooler, so the log holds a `Print-Job`
+  (0x0002) with the user agent of the spooler?
 
 ---
 

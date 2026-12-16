@@ -124,6 +124,42 @@ Newest first. One entry per meaningful change.
     does not start before that.
 
 ## 2026-12-16 Hermes Agent
+- [BL-003] fix(spike): the printer is installed on Windows now; the check of the port in the
+  runner was wrong, so no print was ever attempted.
+  - **Run 5 installed the printer.** Method 2 worked: the port was created, the check of the
+    port passed (address 127.0.0.1, number 47633, protocol RAW) and the printer was made on it
+    with the *Microsoft IPP Class Driver*.
+  - **The runner skipped every method anyway.** It wrote number: none and address: none, then
+    "that port does not reach the listener, so this method is skipped", then
+    "PRINTER NOT INSTALLED" and "print page: skipped, no printer". The reason:
+    **Get-PrinterPort leaves PortNumber, Protocol and PrinterHostAddress empty in PowerShell
+    5.1**, whichever way it is called. The details are in the registry:
+    HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports\<name> has HostAddress, Port,
+    Protocol and PortMonitor. The empty table was visible in ports.txt of the result.
+  - tools/spike/run-spike.ps1: the details of the port come from the registry, with CIM as
+    the second place; the printer whose port really points at 127.0.0.1:<port> wins; the
+    address has to be the loopback address, because the machine has several ports of the
+    project on other addresses; ports.txt gets the same details; the number of Print-Job in
+    the log of the listener is counted, because that is the proof that the spooler sent
+    something.
+  - tools/spike/install-method2-add-printerport.ps1: a port that already points at
+    127.0.0.1:<port> is reused instead of getting a new name every run, so the ports do not
+    pile up. The check of the port reads the registry as well.
+  - tools/spike/install-method5-ipp-port.ps1: the name of the feature is
+    Printing-Foundation-InternetPrinting-Client.
+  - **The Internet Port is out on this machine.** ippmon.dll is missing although the feature
+    is reported as Enabled, Add-Printer -IppURL says "The specified WSD or IPP print device
+    was not found", the Internet Port through CIM says "The requested operation is not
+    supported" and printui.dll opens the dialog with 0x00000704.
+  - The proof is still missing: the log holds two Get-Printer-Attributes of wPrintWindowsDoc
+    and one Print-Job of send-test-job.ps1, but **no** Internet Print Provider request and no
+    Print-Job from the spooler.
+  - Verification: cargo build --workspace, cargo fmt --all -- --check,
+    cargo clippy --workspace --all-targets -- -D warnings, cargo test --workspace (12
+    suites green) and the build of the Windows binary.
+  - The step stays open. The new package is ~/azalea-projects/s02-spike.zip.
+
+## 2026-12-16 Hermes Agent
 - [BL-003] fix(spike): the answer of the spike is accepted by Windows now; the printer install
   was still broken and the dialog with 0x00000704 is gone.
   - **Run 4 proved the fix of run 3.** The log holds five requests from Windows itself and
