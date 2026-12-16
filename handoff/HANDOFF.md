@@ -3,7 +3,7 @@
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
 - Last updated: 2026-12-16 16:30 by Hermes Agent
-- Branch: `main` | Last commit: `99ba243` (fix(spike): bind the install script arguments by name, clean old printers, enrich the attribute answer, BL-003)
+- Branch: `main` | Last commit: `266538b` (fix(spike): speak IPP 2.0, answer with the version of the request, and use the TCP port with the IPP class driver, BL-003)
 - Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (12 suites green) and `cargo build --release --target x86_64-pc-windows-gnu -p rusty-client --bin spike` all pass
 
 ## In progress
