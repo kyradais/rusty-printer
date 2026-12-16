@@ -74,15 +74,22 @@ if ($spooler) {
     Write-Output "  the Spooler service is not there"
 }
 
-Write-Section "is the loopback port $Port free?"
+Write-Section "is the loopback port $Port in use?"
 $inUse = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
 if ($inUse) {
     Write-Output "  IN USE by:"
     $inUse | ForEach-Object { Write-Output "    pid $($_.OwningProcess)" }
-    Write-Output "  stop the spike before installing the printer"
+    $spike = Get-Process -Id $inUse[0].OwningProcess -ErrorAction SilentlyContinue
+    if ($spike -and $spike.ProcessName -eq "spike") {
+        Write-Output "  that is the spike - good, the listener is running"
+    } else {
+        Write-Output "  that is NOT the spike - another program uses this port"
+        Write-Output "  stop it, or start the spike on another port"
+    }
 } else {
-    Write-Output "  free"
+    Write-Output "  free - the spike is not running yet"
 }
 
 Write-Section "next"
-Write-Output "Start the spike on this machine first, then run install-method1-add-printer.ps1."
+Write-Output "The spike must be running in another window while the printer is installed."
+Write-Output "Then run install-method1-add-printer.ps1."

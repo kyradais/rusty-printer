@@ -57,6 +57,11 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the six questions la
 - `rusty-client` now depends on `axum` 0.8.9 and `tokio` 1.53.4 (BLUEPRINT §4). The spike uses
   axum's `Method`/`Uri` extractors, not the `:method`/`:path` pseudo-headers: those only exist in
   HTTP/2 and always read as `<unknown>` over HTTP/1.1.
+- **The human does not need Rust on Windows.** The spike is built here for
+  `x86_64-pc-windows-gnu` and shipped as a zip:
+  `cargo build -p rusty-client --bin spike --target x86_64-pc-windows-gnu --release`, then pack
+  the exe with `tools/spike/*.ps1` and `tools/spike/README-WINDOWS.md`. The zip goes to
+  `/home/ubuntu/azalea-projects/s02-spike.zip`. Rebuild it whenever the spike changes.
 - Test printer for every print test on the server: **Microsoft Print to PDF** (no paper needed).
 
 ## Blocked / questions for user

@@ -28,6 +28,16 @@ Newest first. One entry per meaningful change.
     that found the collection defect keeps running.
 
 ## 2026-12-16 Hermes Agent
+- [BL-003] build: the spike is shipped as a Windows package, so the human needs no Rust.
+  - Built `spike.exe` for `x86_64-pc-windows-gnu` (release, 1.05 MB, statically linked with mingw)
+    and packed it with the seven PowerShell scripts and `tools/spike/README-WINDOWS.md` into
+    `/home/ubuntu/azalea-projects/s02-spike.zip`.
+  - `tools/spike/README-WINDOWS.md`: the step-by-step for Windows, in Indonesian: what to run,
+    what to send back and how to clean up.
+  - Fixed `check-prerequisites.ps1`: the port check told the human to stop the spike, which is
+    the opposite of what is needed. It now recognises the spike process and says so.
+
+## 2026-12-16 Hermes Agent
 - [BL-003] feat(client): the S02 loopback IPP spike, its scripts and its results sheet.
   - `crates/rusty-client/src/bin/spike.rs`: a loopback IPP listener on `127.0.0.1:47633` that
     answers `Get-Printer-Attributes` (0x000b), `Validate-Job` (0x0004) and `Print-Job` (0x0002),
