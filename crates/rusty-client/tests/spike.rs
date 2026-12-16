@@ -10,7 +10,7 @@
 
 use std::io::Write;
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -40,6 +40,12 @@ struct Spike {
 
 impl Spike {
     fn start() -> Self {
+        Self::start_with(None)
+    }
+
+    /// Starts the spike, optionally with a file that holds the name of the
+    /// printer.
+    fn start_with(name_file: Option<&Path>) -> Self {
         let port = free_port();
         // Every test needs its own spool, or the saved jobs of one test show up
         // in the assertion of another one.
@@ -50,15 +56,19 @@ impl Spike {
         let log = root.join("spike.log");
         std::fs::create_dir_all(&spool).expect("the spool directory");
 
-        let child = Command::new(env!("CARGO_BIN_EXE_spike"))
-            .args([
-                "--port",
-                &port.to_string(),
-                "--spool",
-                &spool.to_string_lossy(),
-                "--log",
-                &log.to_string_lossy(),
-            ])
+        let mut command = Command::new(env!("CARGO_BIN_EXE_spike"));
+        command.args([
+            "--port",
+            &port.to_string(),
+            "--spool",
+            &spool.to_string_lossy(),
+            "--log",
+            &log.to_string_lossy(),
+        ]);
+        if let Some(path) = name_file {
+            command.args(["--printer-name-file", &path.to_string_lossy()]);
+        }
+        let child = command
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -180,10 +190,68 @@ fn print_job(document_format: Option<&str>, document: &[u8]) -> Vec<u8> {
     encode(&IppMessage::Request(request))
 }
 
+/// Builds a Get-Printer-Attributes request.
+fn get_printer_attributes() -> Vec<u8> {
+    let request = rusty_ipp::encode::new_request(0x000b, 7);
+    let operation = vec![
+        Attribute::new("attributes-charset", Value::Charset("utf-8".to_string())),
+        Attribute::new(
+            "attributes-natural-language",
+            Value::NaturalLanguage("en-us".to_string()),
+        ),
+        Attribute::new(
+            "printer-uri",
+            Value::Uri("http://127.0.0.1:47633/p/1".to_string()),
+        ),
+    ];
+    let mut request = request;
+    request.groups = vec![AttributeGroup::new(GroupTag::Operation, operation)];
+    encode(&IppMessage::Request(request))
+}
+
+/// Reads the value of an attribute out of an IPP answer.
+///
+/// The answer is parsed by the parser of the crate, so the test does not need
+/// a second implementation of the format.
+fn attribute_value(bytes: &[u8], name: &str) -> Option<String> {
+    let (message, _) = rusty_ipp::parse::parse(bytes).ok()?;
+    let attribute = message
+        .groups()
+        .iter()
+        .flat_map(|g| &g.attributes)
+        .find(|a| a.name == name)?;
+    attribute
+        .values
+        .first()
+        .and_then(|value| value.as_str().map(str::to_string))
+}
+
 /// The status code of an IPP response.
 fn status_code(bytes: &[u8]) -> u16 {
     assert!(bytes.len() >= 4, "the response is too short");
     u16::from_be_bytes([bytes[2], bytes[3]])
+}
+
+#[test]
+fn the_answer_carries_the_name_of_the_printer_out_of_the_file() {
+    let root = std::env::temp_dir().join(format!(
+        "rusty-spike-name-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
+    std::fs::create_dir_all(&root).expect("the directory of the test");
+    let name_file = root.join("printer-name.txt");
+    std::fs::write(&name_file, "rusty-spike-127-0-0-1\n").expect("the name file");
+
+    let spike = Spike::start_with(Some(&name_file));
+
+    let (http_status, body) = post(&spike.url("/p/1"), &get_printer_attributes());
+    assert_eq!(http_status, 200);
+    assert_eq!(
+        attribute_value(&body, "printer-name").as_deref(),
+        Some("rusty-spike-127-0-0-1"),
+        "the answer must carry the name of the printer"
+    );
 }
 
 #[test]

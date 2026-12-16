@@ -564,6 +564,72 @@ BLUEPRINT S02 says: if the format that arrives is not PDF, then decide between
 
 ---
 
+## Run 6 — the printer was installed, but no job arrived
+
+**The verdict: the pairing was wrong, and the install was a false success.**
+
+What the report of run 6 says:
+
+```
+PRINTER INSTALLED: rusty-spike-127-0-0-1 (by method4 the host names)
+print page:    sent to rusty-spike-127-0-0-1 through the Windows spooler
+print job in the log of the listener: 0
+print job:     no job in the queue (it was sent and is done)
+```
+
+The printer was really there: the driver `Microsoft IPP Class Driver` on the port
+`rusty-spike-47633-127-0-0-1`, which points at `127.0.0.1:47633` with the monitor
+`TCPMON.DLL` and the protocol `RAW`.
+
+The listener saw three requests and no `Print-Job`:
+
+| user agent | operation | what it was |
+|---|---|---|
+| `wPrintWindowsDoc` | `0x000b` Get-Printer-Attributes | the renderer asking what the printer can do |
+| `wPrintWindowsDoc` | `0x000b` Get-Printer-Attributes | the same, a second time |
+| `WindowsPowerShell/5.1` | `0x0002` Print-Job | the job of `send-test-job.ps1`, not of the spooler |
+
+### Why the job never came
+
+The `Microsoft IPP Class Driver` is `ippclass.dll`. It renders the page and turns it
+into IPP, but **the sending is done by the IPP port monitor, `ippmon.dll`**. The two
+files are a pair, and the port must be a port of that monitor.
+
+The report of run 6 shows two things that were not noticed at the time:
+
+1. The port of the printer was a **Standard TCP/IP port** with the monitor `TCPMON.DLL`.
+   That is the pairing that cannot carry a job: the driver has no IPP port monitor to
+   send through, so the spooler throws the job away without a word.
+2. The feature `Printing-Foundation-InternetPrinting-Client` was reported as **Enabled**,
+   but `ippmon.dll` was **not on the disk**. The payload of the feature was broken, so
+   the Internet Port could not be made either — that is why method 5 failed with
+   "The requested operation is not supported".
+
+So the printer in the list of the printers was a printer that could never print. The
+two queries of `wPrintWindowsDoc` were the renderer asking for the capabilities, and
+they say nothing about a job.
+
+### What is changed for run 7
+
+- `repair-printing-components.ps1` (new): turns the Internet Printing Client feature
+  off and on again with all of its payload, then runs `DISM /RestoreHealth` and
+  `sfc /scannow`. `run-spike.cmd` runs it by itself when `ippmon.dll` is missing.
+- The Internet Port is tried **first**. The name of that port is the url of the
+  printer, and both schemes (`ipp://` and `http://`) are tried.
+- The answer of the spike carries the name of the printer that is really on the
+  machine: the runner writes it into a file and the listener reads it on every request.
+- The runner reads the event log of the print service, so a job that is thrown away
+  leaves a trace with the reason.
+- The runner warns when the IPP class driver sits on a Standard TCP/IP port, because
+  that pairing cannot carry a job.
+
+### The open question of run 7
+
+The proof is still the same: a `Print-Job` (0x0002) in `spike.log` whose user agent
+is not `WindowsPowerShell`.
+
+---
+
 ## What was already proven on Linux
 
 The spike listener itself is proven; the integration test `crates/rusty-client/tests/spike.rs`

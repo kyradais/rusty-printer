@@ -66,6 +66,18 @@ Get-PrinterPort -ErrorAction SilentlyContinue |
     Select-Object Name, PrinterHostAddress, PortNumber, Protocol |
     Format-Table -AutoSize | Out-String | Write-Output
 
+# The channel of the print service is off by default on Windows 10, and then
+# the log says nothing about a job that was thrown away. Turning it on costs
+# nothing and gives the next run the reason of a failure.
+$channel = "Microsoft-Windows-PrintService/Operational"
+$channelState = (Get-WinEvent -ListLog $channel -ErrorAction SilentlyContinue).IsEnabled
+if ($channelState -ne $true) {
+    Write-Output "turning the print service log on"
+    wevtutil sl $channel /e:true | Out-Null
+    $channelState = (Get-WinEvent -ListLog $channel -ErrorAction SilentlyContinue).IsEnabled
+}
+Write-Output "the print service log is on: $channelState"
+
 Write-Section "the spooler"
 $spooler = Get-Service -Name Spooler -ErrorAction SilentlyContinue
 if ($spooler) {

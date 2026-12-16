@@ -58,7 +58,10 @@ const STATUS_DOCUMENT_FORMAT_NOT_SUPPORTED: u16 = 0x0408;
 ///
 /// The request of Windows is 577 bytes, so a short dump hides the interesting
 /// part: the groups and the attributes that come after the header.
-const HEX_DUMP_BYTES: usize = 2048;
+// The answer of the printer holds about 3 kB with every attribute of the
+// driver in it, so a smaller dump cuts the last attributes away and they
+// cannot be read.
+const HEX_DUMP_BYTES: usize = 8192;
 
 /// The size of the log line buffer, so a huge header cannot blow up the log.
 const MAX_LOG_LINE: usize = 8192;
@@ -70,6 +73,17 @@ struct Config {
     formats: Vec<String>,
     /// Where the documents are saved.
     spool: PathBuf,
+    /// The name of the printer in the answer.
+    ///
+    /// It has to be the name the printer has on the machine of the human: the
+    /// Windows spooler compares it with the name of the printer it holds.
+    printer_name: String,
+    /// A file with the name of the printer in it.
+    ///
+    /// The runner writes the name there once the printer is installed, and the
+    /// listener reads it on every request. The listener is started before the
+    /// install, so the name is not known when it starts.
+    printer_name_file: Option<PathBuf>,
     /// Where the log is written.
     log: PathBuf,
 }
@@ -102,6 +116,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
     let mut spool = PathBuf::from("spool");
     let mut log = PathBuf::from("spike/spike.log");
+    let mut printer_name = "rusty-printer spike".to_string();
+    let mut printer_name_file: Option<PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -123,9 +139,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .collect();
             }
             "--spool" => spool = PathBuf::from(args.next().ok_or("--spool needs a value")?),
+            "--printer-name" => printer_name = args.next().ok_or("--printer-name needs a value")?,
+            "--printer-name-file" => {
+                printer_name_file = Some(PathBuf::from(
+                    args.next().ok_or("--printer-name-file needs a value")?,
+                ))
+            }
             "--log" => log = PathBuf::from(args.next().ok_or("--log needs a value")?),
             "--help" | "-h" => {
-                println!("usage: spike [--port N] [--formats a,b] [--spool DIR] [--log FILE]");
+                println!(
+                    "usage: spike [--port N] [--formats a,b] [--spool DIR] [--log FILE] \
+                     [--printer-name NAME] [--printer-name-file FILE]"
+                );
                 return Ok(());
             }
             other => return Err(format!("unknown argument: {other}").into()),
@@ -136,6 +161,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         port,
         formats,
         spool,
+        printer_name,
+        printer_name_file,
         log,
     });
     let state = AppState {
@@ -161,6 +188,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("  spool: {}", config.spool.display());
     println!("  log:   {}", config.log.display());
     println!("  document-format-supported: {}", config.formats.join(", "));
+    println!("  printer-name: {}", config.printer_name);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(
@@ -379,17 +407,14 @@ fn printer_attributes(state: &AppState, requested_uri: Option<&str>) -> Vec<Attr
         AttributeGroup::new(
             GroupTag::Printer,
             vec![
-                Attribute::new("printer-name", Value::Name("rusty-printer spike".into())),
+                Attribute::new("printer-name", Value::Name(state.printer_name())),
                 Attribute::new("printer-uri", Value::Uri(uri.clone())),
                 Attribute::new("uri-security-supported", Value::Keyword("none".into())),
                 Attribute::new("printer-state", Value::Enum(3)),
                 // RFC 8011: printer-state-reasons is an enum, not a keyword.
                 Attribute::new("printer-state-reasons", Value::Enum(0)),
                 Attribute::new("printer-is-accepting-jobs", Value::Boolean(true)),
-                Attribute::new(
-                    "printer-info",
-                    Value::Text("rusty-printer S02 spike".into()),
-                ),
+                Attribute::new("printer-info", Value::Text(state.printer_name())),
                 Attribute::many(
                     "operations-supported",
                     vec![
@@ -593,6 +618,22 @@ fn encode_logged_response(state: &AppState, message: IppMessage) -> axum::respon
 }
 
 impl AppState {
+    /// The name of the printer for the answer.
+    ///
+    /// The file wins over the value from the command line, because the runner
+    /// writes the name of the printer there once it is installed.
+    fn printer_name(&self) -> String {
+        if let Some(path) = &self.config.printer_name_file {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                let name = text.trim();
+                if !name.is_empty() {
+                    return name.to_string();
+                }
+            }
+        }
+        self.config.printer_name.clone()
+    }
+
     /// The format that applies when the client does not name one.
     fn default_format(&self) -> String {
         self.config

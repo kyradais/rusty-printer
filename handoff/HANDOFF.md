@@ -8,14 +8,20 @@
 
 ## In progress
 
-**BL-003 (S02 — the loopback spike).** **Run 6 is waiting for the human.** Five runs are done.
-Run 4 proved that the answer of the spike is accepted by Windows (five requests, no retry).
-Run 5 installed the printer (method 2) but never attempted a print, because the check of the
-port could not work. What is still missing is a print job that arrives from the Windows
-spooler.
+**BL-003 (S02 — the loopback spike).** **Run 7 is waiting for the human.** Six runs are done.
+Run 6 installed the printer, but no job came: the driver `Microsoft IPP Class Driver`
+(ippclass.dll) sat on a Standard TCP/IP port, and it can only send a job through the IPP
+port monitor (ippmon.dll) — which was **missing** on that machine while the feature said it
+was enabled. So the install was a false success: the printer was in the list and could never
+print.
 
-Done: the listener `crates/rusty-client/src/bin/spike.rs`, its integration tests, six PowerShell
-scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the four runs written down.
+What run 7 must show: `ippmon.dll` is on the disk after the repair, the printer sits on an
+**Internet Port** (its name is the url of the printer), and `spike.log` holds a `Print-Job`
+(0x0002) whose user agent is **not** `WindowsPowerShell`.
+
+Done: the listener `crates/rusty-client/src/bin/spike.rs`, its integration tests, seven
+PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components.ps1`), and
+`docs/SPIKE-RESULTS.md` with the six runs written down.
 
 ## Next steps (ordered, concrete)
 
@@ -26,10 +32,12 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the four runs writte
      corrected install order). Rebuild it whenever the spike changes:
      `cargo build -p rusty-client --bin spike --target x86_64-pc-windows-gnu --release`, then
      pack the exe with `tools/spike/*.ps1` and `tools/spike/README-WINDOWS.md`.
-   - **What run 6 has to show:** `report.txt` says `PRINTER INSTALLED: ... (by method2 ...)`,
-     `print page: sent to ... through the Windows spooler` and
-     `print job in the log of the listener: 1` or more, and `spike.log` holds a `Print-Job`
-     (0x0002) whose user agent is **not** `WindowsPowerShell`.
+   - **What run 7 has to show:** `report.txt` says `the IPP port monitor is there`, the printer
+     is on a port whose name is a url (`ipp://` or `http://`), `print page: sent to ... through
+     the Windows spooler`, and `print job in the log of the listener: 1` or more, with
+     `spike.log` holding a `Print-Job` (0x0002) whose user agent is **not** `WindowsPowerShell`.
+   - The repair of the printing stack is slow (DISM and SFC), so `run-spike.cmd` may sit there
+     for a while. That is expected, not a hang.
    - No dialog with an error may appear any more. The one of run 4 was `0x00000704`
      (`ERROR_UNKNOWN_PORT`) from `printui.dll`, which is skipped now when `ippmon.dll` is
      missing.
@@ -58,6 +66,14 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the four runs writte
 - The codec has **hard limits** in `crates/rusty-ipp/src/limits.rs`. Raise them there, never in
   the parser.
 - The human owns every Windows measurement. Never guess a Windows result; write `UNVERIFIED`.
+- **`Microsoft IPP Class Driver` needs the IPP port monitor.** The driver (`ippclass.dll`)
+  renders and translates, but the sending is done by `ippmon.dll`, and the port must be a
+  port of that monitor (the name of an Internet Port is the url of the printer). A Standard
+  TCP/IP port with that driver shows a printer in the list and throws every job away
+  without a word. Run 6 was exactly that mistake.
+- **A feature can say "Enabled" while its payload is broken.** On the machine of run 6,
+  `Printing-Foundation-InternetPrinting-Client` was Enabled while `ippmon.dll` was not on
+  the disk. Check the file, not the state of the feature.
 - The S02 spike advertises one format by default (`application/pdf`). `--formats a,b` changes the
   advertised `document-format-supported`; the **first** format is the default. A `Print-Job` that
   names no format uses that default. A format that is not advertised is refused with 0x0408 and

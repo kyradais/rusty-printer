@@ -63,7 +63,13 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   missing is a print job from the Windows spooler: in run 5 the runner skipped every method
   because `Get-PrinterPort` leaves `PortNumber` and `PrinterHostAddress` empty in PowerShell
   5.1, so no print was ever attempted. The details of the port are read from the registry
-  now. The package for run 6 is `~/azalea-projects/s02-spike.zip`.
+  now. The package for run 7 is `~/azalea-projects/s02-spike.zip`.
+- **S02** — run 6 proved that the `Microsoft IPP Class Driver` can only send a job through
+  the **IPP port monitor** (`ippmon.dll`). On the machine of run 6 that file was missing
+  while the feature said it was enabled, so the printer in the list was a printer that
+  could never print, and the job was thrown away without a word. Run 7 repairs the printing
+  stack first (`repair-printing-components.ps1`, called by `run-spike.cmd` itself) and puts
+  the printer on an Internet Port, whose name is the url of the printer.
 
 (the BLUEPRINT open decisions D1–D4 were answered by the human on 2026-12-16 and are recorded
 in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)

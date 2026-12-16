@@ -40,14 +40,21 @@ function Write-Section($title) {
     Write-Output "=== $title ==="
 }
 
-$url = "http://127.0.0.1:$Port$Path"
+# The port of an IPP printer is the url of the printer. The IPP port monitor
+# takes both schemes, and the printer asks for the url in the answer, so both
+# are tried.
+$urls = @(
+    "ipp://127.0.0.1:$Port$Path",
+    "http://127.0.0.1:$Port$Path"
+)
+$url = $urls[0]
 
 Write-Section "environment"
 Write-Output "os:          $([System.Environment]::OSVersion.VersionString)"
 Write-Output "is admin:    $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
 Write-Output "printer:     $PrinterName"
 Write-Output "driver:      $DriverName"
-Write-Output "url:         $url"
+Write-Output "urls:        $($urls -join ', ')"
 
 Write-Section "is the Internet Printing Client there"
 # ippmon.dll is the port monitor that speaks IPP. Without it no IPP port can
@@ -56,9 +63,16 @@ $ippmon = Join-Path $env:windir "System32\ippmon.dll"
 if (Test-Path $ippmon) {
     Write-Output "ippmon.dll:  found at $ippmon"
 } else {
-    Write-Output "ippmon.dll:  MISSING - the Internet Printing Client feature is not installed"
-    Write-Output "             enable it with:"
-    Write-Output "             Enable-WindowsOptionalFeature -Online -FeatureName Printing-Foundation-InternetPrinting-Client -All -NoRestart"
+    Write-Output "ippmon.dll:  MISSING - the Internet Printing Client is not in working order"
+    Write-Output "             the feature said it was enabled while the file was not on the disk,"
+    Write-Output "             which is a broken payload. Repair it with:"
+    Write-Output "             .\repair-printing-components.ps1"
+    Write-Output "             or by hand:"
+    Write-Output "             DISM /Online /Enable-Feature /FeatureName:Printing-Foundation-InternetPrinting-Client /All"
+    Write-Output "             Without that file the Microsoft IPP Class Driver cannot send a job:"
+    Write-Output "             it has no IPP port monitor to send through."
+    Write-Output "             The rest of this method is skipped."
+    exit 1
 }
 
 Write-Section "removing an older printer with the same name"
@@ -72,15 +86,24 @@ if ($old) {
 
 $installed = $false
 
-# --------------------------------------------------------------- try 1: -IppURL
-Write-Section "try 1: Add-Printer -IppURL"
-try {
-    Add-Printer -IppURL $url -Name $PrinterName -ErrorAction Stop
-    Write-Output "RESULT: OK"
-    $installed = $true
-} catch {
-    Write-Output "RESULT: FAILED"
-    Write-Output "  message: $($_.Exception.Message)"
+# ------------------------------------------- try 1: Add-Printer with the url
+Write-Section "try 1: Add-Printer with the url as the port name"
+# The port of an IPP printer is the url of the printer. Windows makes the
+# port itself when the port name is a url, and the monitor of that port is
+# the IPP port monitor (ippmon.dll). Both schemes are tried, because the
+# printer asks for the url in the answer and the two do not match.
+foreach ($oneUrl in $urls) {
+    Write-Output "trying the port name '$oneUrl'"
+    try {
+        Add-Printer -Name $PrinterName -PortName $oneUrl -DriverName $DriverName -ErrorAction Stop
+        Write-Output "RESULT: OK"
+        $url = $oneUrl
+        $installed = $true
+        break
+    } catch {
+        Write-Output "RESULT: FAILED"
+        Write-Output "  message: $($_.Exception.Message)"
+    }
 }
 
 # ------------------------------------------------- try 2 and 3: the port by CIM
@@ -131,11 +154,12 @@ if (-not $installed) {
     }
 }
 
-# --------------------------------------------- try 4: Add-Printer -IppURL
+# ------------------------------------------- try 4: Add-Printer -IppURL
 if (-not $installed) {
     Write-Section "try 4: Add-Printer -IppURL"
     # The parameter does not exist in every PowerShell version, so it is looked
-    # up first.
+    # up first. The name of the printer is given here too, because the
+    # parameter needs it.
     $hasIppUrl = (Get-Command Add-Printer).Parameters.ContainsKey("IppURL")
     if (-not $hasIppUrl) {
         Write-Output "RESULT: this PowerShell has no -IppURL parameter, so it is skipped"

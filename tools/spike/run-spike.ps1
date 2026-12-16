@@ -41,6 +41,7 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $resultDir = Join-Path $here "result"
 $spoolDir = Join-Path $resultDir "spool"
 $logFile = Join-Path $resultDir "spike.log"
+$nameFile = Join-Path $resultDir "printer-name.txt"
 $exe = Join-Path $here "spike.exe"
 
 function Write-Step($text) {
@@ -109,7 +110,8 @@ if (-not (Test-Path $exe)) {
 # No -WindowStyle: it is not supported everywhere, and the console of a
 # background process does not bother anybody.
 $spike = Start-Process -FilePath $exe `
-    -ArgumentList @("--port", $Port, "--spool", $spoolDir, "--log", $logFile) `
+    -ArgumentList @("--port", $Port, "--spool", $spoolDir, "--log", $logFile,
+                    "--printer-name-file", $nameFile) `
     -PassThru -RedirectStandardOutput (Join-Path $resultDir "spike-stdout.txt") `
     -RedirectStandardError (Join-Path $resultDir "spike-stderr.txt")
 Add-Report "spike pid:     $($spike.Id)"
@@ -141,6 +143,22 @@ $printerName = "rusty-spike"
 $installed = $false
 $installedBy = ""
 
+# The IPP port monitor is the part that sends a job. Without it the Microsoft
+# IPP Class Driver has nothing to talk IPP with, and the spooler throws the
+# job away. The file was missing on the machine of run 6 while the feature
+# said it was on, so the check is here and not in the method.
+$ippmonPath = Join-Path $env:windir "System32\ippmon.dll"
+if (Test-Path $ippmonPath) {
+    Add-Report "the IPP port monitor is there: $ippmonPath"
+} else {
+    Add-Report "the IPP port monitor (ippmon.dll) is MISSING."
+    Add-Report "  The Microsoft IPP Class Driver sends a job only through that file,"
+    Add-Report "  so no job can reach the listener on this machine."
+    Add-Report "  Repair it first:"
+    Add-Report "    .\repair-printing-components.ps1"
+    Add-Report "  The run continues anyway, to show what happens without it."
+}
+
 # The printers of the earlier runs stay behind, and then the check below finds
 # one of them and stops the loop. They all go first.
 Write-Note "removing the printers of the earlier runs"
@@ -158,20 +176,24 @@ Get-PrinterPort -ErrorAction SilentlyContinue |
 
 # The order follows what the runs on Windows proved.
 #
-# Method 2 is the winner: a Standard TCP/IP port with the Microsoft IPP Class
-# Driver. The requests of the "Internet Print Provider" arrived at the listener
-# over exactly that port, so the driver speaks HTTP over the socket.
+# Method 5 makes an Internet Port, which is the only pairing that carries a
+# job with the Microsoft IPP Class Driver: the driver (ippclass.dll) sends
+# through the IPP port monitor (ippmon.dll), and the port of the monitor is
+# the url of the printer. The requests of the "Internet Print Provider" that
+# arrived at the listener in the runs 4 and 5 came over such a port.
 #
-# Method 5 makes an Internet Port, which needs the Internet Printing Client
-# feature. On the machine of the run that feature was not installed, so the
-# port could not be created.
+# Method 2 makes a Standard TCP/IP port with the same driver. The queries of
+# the "wPrintWindowsDoc" arrived over it, but a job on that pairing is thrown
+# away without a word, because the driver has no IPP port monitor to send
+# through. Run 6 proved it: the printer was in the list and the job never
+# came.
 #
 # Method 1 takes a UNC share name and never a url, so it always fails.
 # Method 4 is method 2 with other host names. Method 3 needs the same feature
 # as method 5 and asks a dialog, so it comes last.
 $methods = @(
-    @{ Name = "method2 Add-PrinterPort + Add-Printer"; Script = "install-method2-add-printerport.ps1" },
     @{ Name = "method5 the Internet Port"; Script = "install-method5-ipp-port.ps1" },
+    @{ Name = "method2 Add-PrinterPort + Add-Printer"; Script = "install-method2-add-printerport.ps1" },
     @{ Name = "method4 the host names"; Script = "install-method4-hostnames.ps1" },
     @{ Name = "method1 Add-Printer -ConnectionName"; Script = "install-method1-add-printer.ps1" },
     @{ Name = "method3 printui.dll"; Script = "install-method3-printui.ps1" }
@@ -262,6 +284,11 @@ foreach ($method in $methods) {
                       ($portName -like "http://*" -or $portName -like "https://*")
     # The port of the listener is the one on the loopback address and on the
     # port number of the spike, with a driver that speaks IPP.
+    # A Standard TCP/IP port with the IPP class driver is a pairing that
+    # Windows shows in the list of printers but that cannot carry a job: the
+    # driver (ippclass.dll) only sends through the IPP port monitor
+    # (ippmon.dll). It is not counted as a working printer, because the job
+    # would be thrown away without a word. That is what happened in run 6.
     $isTcpPortWithIppDriver = ($portNumber -eq $Port) -and
                               ($candidate.DriverName -like "*IPP*")
     # The address of the port has to be the loopback address, because the
@@ -282,6 +309,12 @@ foreach ($method in $methods) {
 
     Add-Report "  the printer is on the port '$portName' (monitor: $monitor, protocol: $protocol, number: $portNumber, address: $portAddress)"
     Add-Report "  the driver is '$($candidate.DriverName)'"
+    if ($isTcpPortWithIppDriver) {
+        Add-Report "  WARNING: the IPP class driver sits on a Standard TCP/IP port."
+        Add-Report "           The driver only sends through the IPP port monitor (ippmon.dll),"
+        Add-Report "           so a job on this pairing is thrown away without a word."
+        Add-Report "           Use the Internet Port instead: its name is the url of the printer."
+    }
     Add-Report "  the port reaches the listener: $reachesTheListener"
     if (-not $reachesTheListener) {
         Add-Report "  that port does not reach the listener, so this method is skipped"
@@ -292,6 +325,14 @@ foreach ($method in $methods) {
     $installedBy = $method.Name
     $printerName = $candidate.Name
     break
+}
+
+# The listener has to answer with the name of the printer that is really on the
+# machine: the Windows spooler compares it with the name of its own printer.
+if ($installed -and $nameFile) {
+    Set-Content -Path $nameFile -Value $printerName -Encoding UTF8
+    Add-Report ""
+    Add-Report "the name of the printer was written into $nameFile"
 }
 
 if ($installed) {
@@ -320,6 +361,21 @@ if (-not $SkipPrint -and $installed) {
     # The state of the job says whether the spooler really sent it. A job that
     # stays in the queue means the printer never answered.
     Start-Sleep -Seconds 3
+    # The event log of the spooler says why a job was thrown away. A job that
+    # never reaches the listener leaves an error there, and without it the next
+    # run has nothing to work with.
+    $events = Get-WinEvent -LogName "Microsoft-Windows-PrintService/Operational" `
+        -MaxEvents 40 -ErrorAction SilentlyContinue
+    if ($events) {
+        Add-Report "the last events of the print service:"
+        foreach ($event in $events) {
+            $text = ($event.Message -split "`r?`n")[0]
+            Add-Report "  $($event.TimeCreated) id $($event.Id) level $($event.LevelDisplayName): $text"
+        }
+    } else {
+        Add-Report "the print service log has no event (the channel may be off)"
+    }
+
     # The proof that the spooler really sent the job is a Print-Job (0x0002)
     # in the log of the listener. The state of the job in the spooler is not
     # enough: a job that was never sent can also be gone from the queue.

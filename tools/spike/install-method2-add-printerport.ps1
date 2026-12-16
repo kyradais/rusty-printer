@@ -52,48 +52,39 @@ Get-Printer -ErrorAction SilentlyContinue |
     }
 Start-Sleep -Milliseconds 800
 
-# A port that already points at the listener is reused. The details are read
-# from the registry, because Get-PrinterPort leaves PortNumber and Protocol
-# empty in PowerShell 5.1.
+# The details of a port are read from the registry, because Get-PrinterPort
+# leaves PortNumber, Protocol and PrinterHostAddress empty in PowerShell 5.1.
 function Get-PortDetails($name) {
     $path = "HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports\$name"
     if (-not (Test-Path $path)) { return $null }
     return Get-ItemProperty -Path $path -ErrorAction SilentlyContinue
 }
 
-$details = Get-PortDetails $PortName
-if ($details -and $details.Port -eq $Port -and $details.HostAddress -eq "127.0.0.1") {
-    Write-Output "the port '$PortName' already points at 127.0.0.1:$Port, so it is reused"
-} else {
-    # The port is removed and then the registry is checked. The spooler keeps
-    # the port in the registry, and a port that is still in the registry makes
-    # Add-PrinterPort say "The specified port already exists" even when it is
-    # gone from the list.
-    $oldPort = Get-PrinterPort -Name $PortName -ErrorAction SilentlyContinue
-    if ($oldPort) {
-        Write-Output "removing the older port '$PortName'"
-        Remove-PrinterPort -Name $PortName -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 500
-        if (Get-PrinterPort -Name $PortName -ErrorAction SilentlyContinue) {
-            Write-Output "the port is still in the list, so the registry is cleaned"
-            $registryPort = "HKLM:\SYSTEM\CurrentControlSet\Control\Print\Ports\$PortName"
-            if (Test-Path $registryPort) {
-                Remove-Item $registryPort -Force -ErrorAction SilentlyContinue
-                Start-Sleep -Milliseconds 500
-            }
-            if (Get-PrinterPort -Name $PortName -ErrorAction SilentlyContinue) {
-                Write-Output "the port is still there, so a new name will be used"
-                $PortName = "$PortName-$(Get-Random -Minimum 1000 -Maximum 9999)"
-                Write-Output "the new port name is '$PortName'"
-            } else {
-                Write-Output "the port is gone"
-            }
-        } else {
-            Write-Output "the port is gone"
-        }
-    } else {
-        Write-Output "no port with that name"
+# A port that already points at the listener is reused. The ports of the
+# earlier runs are left alone: Remove-PrinterPort often fails while a printer
+# still holds the port, and removing the entry from the registry behind the
+# back of the spooler leaves it in a state where the port is in the list but
+# has no details any more. That is what happened in run 6.
+$reused = $null
+foreach ($onePort in (Get-PrinterPort -ErrorAction SilentlyContinue)) {
+    $oneDetails = Get-PortDetails $onePort.Name
+    if ($oneDetails -and $oneDetails.Port -eq $Port -and $oneDetails.HostAddress -eq "127.0.0.1") {
+        $reused = $onePort.Name
+        break
     }
+}
+if ($reused) {
+    Write-Output "the port '$reused' already points at 127.0.0.1:$Port, so it is reused"
+    $PortName = $reused
+} else {
+    Write-Output "no port points at 127.0.0.1:$Port, so a new one is made"
+    $PortName = "rusty-spike-ipp-$Port"
+    # The name may be taken by a port of an earlier run. Then the name gets a
+    # number on the end, instead of the old port being fought over.
+    if (Get-PrinterPort -Name $PortName -ErrorAction SilentlyContinue) {
+        $PortName = "$PortName-$(Get-Random -Minimum 1000 -Maximum 9999)"
+    }
+    Write-Output "  the port name is '$PortName'"
 }
 
 Write-Section "the IPP class driver"
@@ -126,12 +117,16 @@ try {
 }
 
 Write-Section "checking that the port is really there"
-$madePort = Get-PrinterPort -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -eq $PortName } |
-    Select-Object -First 1
-$madeDetails = Get-PortDetails $PortName
-if (-not $madePort -or -not $madeDetails) {
-    Write-Output "RESULT: there is no port named '$PortName'"
+# The spooler registers the port a moment after Add-PrinterPort returns, so
+# the check waits for it instead of failing on the first try.
+$madeDetails = $null
+for ($try = 1; $try -le 10; $try++) {
+    $madeDetails = Get-PortDetails $PortName
+    if ($madeDetails -and $madeDetails.Port -eq $Port -and $madeDetails.HostAddress -eq "127.0.0.1") { break }
+    Start-Sleep -Milliseconds 500
+}
+if (-not $madeDetails -or $madeDetails.Port -ne $Port -or $madeDetails.HostAddress -ne "127.0.0.1") {
+    Write-Output "RESULT: there is no port named '$PortName' that points at 127.0.0.1:$Port"
     Write-Output "  the printer is not made, because it would point at a port that does not exist"
     Write-Output "  (that is the error 0x00000704, 'the specified port is unknown')"
     exit 1

@@ -33,10 +33,11 @@ Semuanya otomatis, berurutan:
 
 | | Langkah | Hasil |
 |---|---|---|
+| 0 | kalau `ippmon.dll` hilang: perbaiki dulu stack printing (DISM + SFC) | layar |
 | 1 | cek mesin: versi Windows, fitur opsional, driver IPP, spooler, port | `result\report.txt` |
 | 2 | nyalakan `spike.exe` (listener IPP di `127.0.0.1:47633`) | `result\spike.log` |
 | 3 | coba 5 cara install printer, cek port monitor-nya, sampai ada yang benar | `result\report.txt` |
-| 3b | cek status job di spooler (Completed = jadi terkirim) | `result\report.txt` |
+| 3b | baca event log PrintService + cek status job di spooler | `result\report.txt` |
 | 4 | print 1 halaman uji lewat spooler Windows + kirim 1 job IPP langsung | `result\spike.log` |
 | 5 | matikan `spike.exe` | — |
 | 6 | kumpulkan semuanya | `result\report.txt`, `result\spike.log`, `result\printers.txt`, `result\ports.txt`, `result\spool\` |
@@ -71,12 +72,34 @@ Port 47633 dipakai program lain. Jalankan ulang dengan port lain:
 `report.txt` berisi pesan error dari keempat cara. Kirim saja `result.zip` — errornya
 saya baca dan perbaiki script-nya.
 
-### Fitur Internet Printing Client belum ada
-Cek di `report.txt` baris `optional feature`. Kalau `Printing-InternetPrintingClient-Features`
-tidak ada, aktifkan manual di PowerShell elevated:
+### "the IPP port monitor (ippmon.dll) is MISSING"
+
+Ini yang membuat run 6 gagal. `Microsoft IPP Class Driver` (ippclass.dll) hanya bisa
+mengirim job lewat **IPP port monitor** (ippmon.dll). Tanpa file itu, printer muncul
+di daftar tapi job dibuang seketika tanpa pesan.
+
+`run-spike.cmd` sudah otomatis menjalankan `repair-printing-components.ps1` kalau
+file itu hilang, jadi biasanya cukup klik dua kali dan tunggu.
+
+Kalau mau manual:
 
 ```powershell
-Enable-WindowsOptionalFeature -Online -FeatureName Printing-InternetPrintingClient-Features -All -NoRestart
+.\repair-printing-components.ps1
+```
+
+Script itu mematikan dan menyalakan ulang fitur **Internet Printing Client** dengan
+payload lengkap, lalu menjalankan DISM `/RestoreHealth` dan SFC `/scannow`. Butuh
+puluhan menit.
+
+Kalau `report.txt` bilang fiturnya "Enabled" padahal `ippmon.dll` hilang, itu payload
+fitur yang rusak — bukan setting yang salah.
+
+Manual juga bisa:
+
+```powershell
+DISM /Online /Enable-Feature /FeatureName:Printing-Foundation-InternetPrinting-Client /All
+DISM /Online /Cleanup-Image /RestoreHealth
+sfc /scannow
 ```
 
 Kalau command itu bilang "feature not found", di build Windows Kakak namanya berbeda.
@@ -93,12 +116,16 @@ Window 1 (listener):
 Window 2 (elevated, satu per satu):
 ```powershell
 .\check-prerequisites.ps1
-.\install-method1-add-printer.ps1
-.\install-method2-add-printerport.ps1
-.\install-method3-printui.ps1
+.\repair-printing-components.ps1
 .\install-method5-ipp-port.ps1
+.\install-method2-add-printerport.ps1
 .\install-method4-hostnames.ps1
+.\install-method1-add-printer.ps1
+.\install-method3-printui.ps1
 ```
+
+Urutannya penting: **method 5 (Internet Port) dulu**. Cuma pairing itu yang bisa
+mengirim job dengan driver `Microsoft IPP Class Driver`.
 
 Print dari Word, lalu baca log:
 ```powershell
@@ -117,7 +144,8 @@ Bersihkan:
 - Windows 10 atau Windows 11
 - PowerShell (bawaan Windows, tidak perlu di-install)
 - Hak administrator
-- Fitur opsional **Internet Printing Client** — script akan mengecek dan memberi tahu
+- Fitur opsional **Internet Printing Client** — script akan mengecek dan memberi tahu,
+  dan `run-spike.cmd` memperbaikinya sendiri kalau `ippmon.dll` hilang
 
 Tidak perlu install Rust, tidak perlu internet, tidak perlu install printer driver tambahan
 (kecuali fitur Windows di atas itu).
