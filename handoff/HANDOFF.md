@@ -3,7 +3,7 @@
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
 - Last updated: 2026-12-16 14:10 by Hermes Agent
-- Branch: `main` | Last commit: see `git log -1` — S00 is `0f1b188`, S01 is the newest commit
+- Branch: `main` | Last commit: `8c56b68` (feat(ipp): the minimal IPP codec, BL-002) — working tree clean
 - Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (33 tests in `rusty-ipp`) and `cargo check --workspace --target x86_64-pc-windows-msvc` all pass
 
 ## In progress
