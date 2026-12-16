@@ -3,7 +3,7 @@
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
 - Last updated: 2026-12-16 13:30 by Hermes Agent
-- Branch: `main` | Last commit: see `git log -1` (the S00 scaffold commit)
+- Branch: `main` | Last commit: `af60922` (docs: CLAUDE.md pointer) — the S00 scaffold is `0f1b188`; working tree clean
 - Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` all pass
 
 ## In progress
