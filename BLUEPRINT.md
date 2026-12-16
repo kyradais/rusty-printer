@@ -266,6 +266,12 @@ Removal: `Remove-Printer` by the exact name the service created (kept in `client
 
 ### 5.7 Fallback plans if the loopback IPP approach fails (decide in S02)
 
+> **Pending decision (2026-12-16).** Six Windows runs of S02 showed that Plan A needs the optional
+> Windows feature *Internet Printing Client* (`ippmon.dll`), which was missing on the test machine
+> while the feature reported itself as enabled. **Plan C is the leading candidate** and its duplex,
+> file-overwrite and per-job-option problems have answers, but the human has not signed it off yet.
+> See `docs/DECISIONS.md` D-007. **This section is unchanged until then.**
+
 - **Plan B:** Standard TCP/IP **RAW** port to `127.0.0.1:<port>` with *Microsoft PS Class Driver* (documents arrive as PostScript; the server would need a PS→PDF converter — heavy, avoid if possible).
 - **Plan C:** *Microsoft Print To PDF* driver on a local port whose "file name" is a fixed path in the client spool; the agent watches that file. Works but is racy (each job overwrites the file), so jobs must be serialized.
 

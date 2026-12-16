@@ -3,6 +3,25 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-16 Hermes Agent
+- [BL-014] docs: record Plan C as the leading candidate, with the answers and the must-fix list.
+  - `docs/DECISIONS.md` D-007 (new, status **PROPOSED**): why the IPP Class Driver needs the IPP
+    port monitor, why Plan C is the leading candidate, the answers to the three questions of the
+    human (custom printer in Devices and Printers, the file overwrite race, the lost per-job
+    duplex), and the must-fix list **M1–M6**.
+  - `handoff/DECISIONS.md` D-004 (new, PROPOSED): the short agent-facing version.
+  - `handoff/BACKLOG.md` BL-014 (new, PROPOSED): the Plan C spike as an S02b item. It waits for the
+    human to sign off D-007; if Plan A is kept, the item is dropped.
+  - `BLUEPRINT.md` §5.7: a pointer to D-007 was added. **The specification itself is unchanged**
+    until the human signs off — the decision is still open.
+  - `handoff/BACKLOG.md` BL-003: the six Windows runs and what each of them proved are written
+    down, so the next agent does not repeat them.
+  - The duplex answer: a duplex checkbox in the client tray, read by the client service and sent in
+    the `X-Options` header. BLUEPRINT §5.1 and §5.4 already carry `sides` and the SumatraPDF
+    `duplex` mapping, so **the server needs no change**.
+  - Verification: no code changed, so `cargo fmt --check`, `cargo clippy -- -D warnings` and
+    `cargo test --workspace` are untouched and stay green.
+
+## 2026-12-16 Hermes Agent
 - [BL-002] feat(ipp): the minimal IPP codec (S01) is done.
   - Added `crates/rusty-ipp/src/`: `tag.rs` (group and value tags of RFC 8010 §3.5),
     `value.rs` (all 21 value syntaxes plus `DateTime`, `Resolution`, `RangeOfInteger`,

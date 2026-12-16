@@ -19,6 +19,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-011 | FEATURE | P2 | Client tray UI | S10 | PROPOSED | - | 2026-12-16 |
 | BL-012 | FEATURE | P3 | Installers & autostart | S11 | PROPOSED | - | 2026-12-16 |
 | BL-013 | FEATURE | P3 | End-to-end test matrix & docs | S12 | PROPOSED | - | 2026-12-16 |
+| BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray (PROPOSED, waits for D-007) | S02b | PROPOSED | - | 2026-12-16 |
 
 ## Item details
 
@@ -69,6 +70,33 @@ IPP is refused with HTTP 400.
 **Still open:** the Windows runs. The six questions of `docs/SPIKE-RESULTS.md` are unanswered and
 the decision between (a) advertise PDF, (b) convert (S02b) and (c) Plan B/C of §5.7 cannot be
 made without them.
+
+**Six Windows runs so far, and what they proved.** Run 4 proved that the answer of the spike is
+accepted by Windows (five requests, no retry), after the codec was taught IPP 2.0 and the value
+syntax of the enums. Run 6 installed the printer and still no job arrived: the *Microsoft IPP Class
+Driver* (`ippclass.dll`) renders and translates the document, but it **sends** through the IPP port
+monitor (`ippmon.dll`), which is an optional Windows feature. On that machine the file was missing
+while the feature reported itself as enabled, so the printer was a printer that could never print
+and the job was dropped without a word. Run 7 repairs the printing stack and puts the printer on
+an Internet Port; it is packed and waiting for the human.
+
+**Consequence:** Plan C is the leading candidate for the client intake path
+(`docs/DECISIONS.md` D-007, PROPOSED). Until the human signs it off, BLUEPRINT.md is unchanged and
+this item keeps running.
+
+### BL-014 Plan C spike: file-port intake (S02b) — PROPOSED, waits for D-007
+- Description: a spike that proves the Plan C client intake path on Windows, so the decision in
+  `docs/DECISIONS.md` D-007 is made on evidence and not on a hypothesis. A `Microsoft Print To PDF`
+  printer on a local port whose name is a file path in the client spool, plus a watcher that picks the
+  file up safely.
+- Done criteria: **M1** two jobs in a row both arrive intact and distinct (the overwrite race is
+  solved); **M3** copies > 1 in the print dialog does not destroy the document; **M6** it works on
+  Windows 10 and Windows 11. The duplex path (**M2**) and the paper/colour agreement (**M4**) need the
+  server, so they are proven in S07 and S03, not here.
+- Related files: `tools/spike/**`, `crates/rusty-client/src/bin/spike.rs`, `docs/SPIKE-RESULTS.md`
+- Notes: **do not start before the human signs off D-007.** The must-fix list M1–M6 is in
+  `docs/DECISIONS.md` D-007. If the human keeps Plan A, this item is dropped.
+- Status history: 2026-12-16: PROPOSED
 
 ### BL-004 PrintBackend, printer list, SumatraPDF printing (S03)
 - Description: `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, PowerShell printer listing, `rusty-cli print`/`printers`.

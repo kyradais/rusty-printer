@@ -70,6 +70,14 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   could never print, and the job was thrown away without a word. Run 7 repairs the printing
   stack first (`repair-printing-components.ps1`, called by `run-spike.cmd` itself) and puts
   the printer on an Internet Port, whose name is the url of the printer.
+- **S02** — **the intake path of the client is an open decision.** Plan A (the loopback IPP
+  endpoint of §5.5) needs the optional Windows feature *Internet Printing Client*
+  (`ippmon.dll`), and that file was missing on the machine of run 6 while the feature
+  reported itself as enabled. Plan C of §5.7 (`Microsoft Print To PDF` on a file port) needs
+  no optional feature and is the leading candidate. The human has to sign it off; the
+  reasoning, the answers to the three questions they raised and the must-fix list **M1–M6**
+  are in `docs/DECISIONS.md` **D-007** (status PROPOSED). **BLUEPRINT.md is unchanged until
+  then.** The Plan C spike itself is `handoff/BACKLOG.md` **BL-014** (status PROPOSED).
 
 (the BLUEPRINT open decisions D1–D4 were answered by the human on 2026-12-16 and are recorded
 in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)

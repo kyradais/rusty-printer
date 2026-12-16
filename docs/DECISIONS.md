@@ -4,6 +4,89 @@ Technical decisions for rusty-printer. Newest first. Never deleted — supersede
 marked `SUPERSEDED by D-xxx`. The BLUEPRINT §4 table is the source; this file records the
 reasoning and the answers the human gave.
 
+## D-007 Plan C is the leading candidate for the client intake path (PROPOSED)
+- Date: 2026-12-16 | By: human + Hermes Agent | Status: **PROPOSED** — the human has not signed it off yet
+- Context: S02 (BL-003) is stuck at its gate. Six Windows runs proved that the *Microsoft IPP Class
+  Driver* (`ippclass.dll`) renders and translates a document, but it sends it through the **IPP port
+  monitor** (`ippmon.dll`), which is an optional Windows feature. On the machine of run 6 that file
+  was **missing** while the feature reported `Enabled`, so the printer was installed, the print
+  dialog reported success, and the spooler threw the job away without a word. The proof of the run
+  ("Windows sent a Get-Printer-Attributes") was never a proof that a job can be sent.
+- Decision (proposed): the client intake path becomes **Plan C** of BLUEPRINT §5.7 — the
+  *Microsoft Print To PDF* driver on a local port whose name is a file path in the client spool,
+  watched by the client service. Plan C needs no optional Windows feature, so it survives a Windows
+  update that removes the Internet Printing Client.
+- Rejected alternatives:
+  - **Plan A (IPP loopback)** stays as the reference design, not the shipping path. Its codec
+    (`crates/rusty-ipp`) is done and green, but the path depends on `ippmon.dll`.
+  - **Plan B (PostScript)** is rejected outright: BLUEPRINT §5.7 calls it heavy and avoid-if-possible,
+    and it adds a PS→PDF converter on top of a driver that is rare on modern Windows 11.
+- Impact if it is signed off: BLUEPRINT §1, §3.1, §3.3, §5.5, §5.6, D3 and the S07 step all change;
+  `crates/rusty-ipp` leaves the v1 scope (its 33 tests are not wasted, they are parked); port 47633
+  is no longer used for intake. **Until the human signs this off, BLUEPRINT stays as it is and
+  BL-003 keeps running.**
+
+### The three questions the human raised, and the answers
+
+1. **Does the custom printer still show up in Devices and Printers on the client?**
+   **Yes.** `Add-Printer` creates a real local printer, so it appears in Printers & scanners
+   (Windows 11) / Devices and Printers (Windows 10) and in the printer dropdown of every app.
+   What changes is the driver: `Microsoft Print To PDF` instead of `Microsoft IPP Class Driver`.
+   Consequences the client service must handle: the user can delete the printer (the service
+   reinstalls it), the user can uninstall the *Print To PDF* driver (the service reinstalls it),
+   and *Print Test Page* becomes a free self-test — the PDF lands in the spool and is uploaded.
+   The driver label can mislead a user into expecting paper, so the tray (S10) has to say plainly
+   what the printer is.
+
+2. **The file overwrite problem.** The port is one fixed path, so every job overwrites the last.
+   If a second job lands before the service has copied the first one, the document is lost — which
+   breaks BLUEPRINT §5.4 ("Never lose a job silently"). Fixes that must be in Plan C:
+   - The service copies the file to `spool/job-<id>.pdf` **before** the next job can arrive.
+   - "The file is finished" is detected by opening it with `FileShare.None`: the spooler holds a
+     handle while it writes, so an exclusive open fails with an IOException until the write is done.
+     Pair that with "the size did not change for N ms" as a second lock.
+   - If the driver writes to a temporary file and renames it, the pickup is a **rename** of
+     `out.pdf` to `job-<id>.pdf`; NTFS allows renaming a file that is open, and the renamed path
+     can no longer be overwritten by the next job. **Which of the two patterns the driver uses is
+     UNVERIFIED and must be measured in the Plan C spike.**
+   - A hard fallback: N file ports (`out0.pdf`…`outN-1.pdf`) rotated. That puts N entries in Devices
+     and Printers, which is ugly, so it is the fallback, not the default.
+
+3. **The per-job duplex that is lost.** The user's idea is to put a duplex checkbox in the client
+   tray. That works, and it costs nothing on the server:
+   - Duplex is a property of *printing*, not of the document. A PDF has no duplex field, so once
+     the driver has written the PDF the information is gone — but the client service still holds
+     the job, so it can attach the setting.
+   - The client service reads the setting and sends it in the `X-Options` header
+     (BLUEPRINT §5.1 already carries `copies, sides, media, color, orientation`). The server already
+     maps `sides` to SumatraPDF's `duplex` (BLUEPRINT §5.4). **No server change is needed.**
+   - Copies move the same way, which also removes the "copies > 1 overwrites the file" defect: the
+     client always writes one copy, the server prints N times.
+   - What genuinely stays lost: **scaling / fit-to-page**, and **paper size, colour and orientation
+     are baked into the client PDF**. The server has to override the paper size (`paper=A4`) and the
+     client and the server must agree on colour. The tray therefore has to show the capabilities of
+     the *server* printer (from `GET /profiles`), or the client shows a print dialog that silently
+     disagrees with the real printer.
+   - The setting is global per printer, not per job. The service attaches it when the job enters
+     the spool, not at upload time, to keep the window small — the race is not zero.
+
+### Must-fix list (the human asked for these to be fixed, not just noted)
+
+| # | Item | How it is proven |
+|---|---|---|
+| M1 | The file overwrite race | Plan C spike: two jobs in a row, both must arrive intact and distinct |
+| M2 | Duplex per job | Tray checkbox → `X-Options.sides` → server prints duplex. Needs a server-side check, not just the client |
+| M3 | Copies > 1 must not destroy a document | The client forces copies = 1 in the printer DEVMODE; the server prints N copies |
+| M4 | The client PDF and the server printer must agree on paper/colour | The tray shows the server capabilities; the server overrides the paper size |
+| M5 | The custom printer survives a reboot, a driver uninstall and a user deleting it | The service checks `Get-Printer` on start and reinstalls what is missing |
+| M6 | Plan C works on Windows 10 **and** Windows 11 | A Plan C spike on both, exactly like the S02 gate |
+
+### What Plan C does not change
+
+The whole server side: §5.1 API, §5.2 pairing and TLS, §5.3 data model, §5.4 queue and SumatraPDF,
+§5.8 discovery, §5.9 control API, the tray and the admin UI. Only the five lines on the client that
+decide how a job arrives change.
+
 ## D-001 Language: Rust
 - Date: 2026-12-16 | By: human | Status: ACTIVE
 - Context: BLUEPRINT §4 D1 offers Rust (workspace) with a C#/.NET 8 fallback if Win32 work blocks progress.

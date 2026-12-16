@@ -3,6 +3,15 @@
 Short format. Newest first. Decisions are never deleted, only marked `SUPERSEDED by D-xxx`.
 The technical reasoning lives in `docs/DECISIONS.md`; this file records the agent-facing decisions.
 
+## D-004 Plan C is the leading candidate for the client intake path (PROPOSED)
+- Date: 2026-12-16 | By: human + agent | Status: **PROPOSED** — not signed off
+- Context: S02 is stuck. The IPP Class Driver can only send a job through the IPP port monitor
+  (`ippmon.dll`), which was missing on the machine of run 6, so the job was thrown away silently.
+  Plan C (Microsoft Print To PDF on a file port) needs no optional Windows feature.
+- Decision: none yet. The full reasoning, the answers to the three questions of the human and the
+  must-fix list M1–M6 live in `docs/DECISIONS.md` D-007.
+- Impact: **do not change BLUEPRINT.md until the human signs it off.** Keep BL-003 running.
+
 ## D-002 Fresh project, no reuse of rustility-printer
 - Date: 2026-12-16 | By: human | Status: ACTIVE
 - Context: the earlier `rustility-printer` (IPP/IPPS bridge for driverless clients) is abandoned and is a different design.

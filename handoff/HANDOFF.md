@@ -3,7 +3,7 @@
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
 - Last updated: 2026-12-16 17:40 by Hermes Agent
-- Branch: `main` | Last commit: `aa00b05` (fix(spike): the IPP class driver needs the IPP port monitor, so repair the printing stack and use an Internet Port, BL-003)
+- Branch: `main` | Last commit: see `git log -1` (the spike fix for the IPP port monitor, BL-003)
 - Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (12 suites green) and `cargo build --release --target x86_64-pc-windows-gnu -p rusty-client --bin spike` all pass
 
 ## In progress
@@ -46,7 +46,19 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
    - The decision between (a) advertise PDF, (b) convert (S02b) and (c) Plan B/C of §5.7 waits
      for those answers.
    - Repeat on Windows 10 **and** Windows 11.
-2. BL-004 (S03) stays `PROPOSED` until the human approves it and until S02 passes.
+2. **The human has to sign off `docs/DECISIONS.md` D-007.** Plan C is the leading candidate for the
+   client intake path, because Plan A needs the optional Windows feature *Internet Printing Client*
+   (`ippmon.dll`) and that file was missing on the machine of run 6. The three questions of the
+   human (custom printer in Devices and Printers, the file overwrite race, the lost per-job duplex)
+   and the must-fix list **M1–M6** are written down in D-007.
+   - The duplex answer is cheap: a checkbox in the client tray, read by the client service, sent in
+     the `X-Options` header. §5.1 and §5.4 already carry `sides` and the SumatraPDF `duplex`
+     mapping, so the server needs no change.
+   - **Until the human signs it off, BLUEPRINT.md is unchanged** and BL-003 keeps running.
+3. **BL-014 (S02b — the Plan C spike)** is `PROPOSED` and waits for that sign-off. It proves M1 (two
+   jobs in a row both survive), M3 (copies > 1 does not destroy a document) and M6 (Windows 10 and
+   Windows 11). If the human keeps Plan A, the item is dropped.
+4. BL-004 (S03) stays `PROPOSED` until the human approves it and until S02 passes.
 
 ## Easily missed context
 
@@ -74,6 +86,12 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
 - **A feature can say "Enabled" while its payload is broken.** On the machine of run 6,
   `Printing-Foundation-InternetPrinting-Client` was Enabled while `ippmon.dll` was not on
   the disk. Check the file, not the state of the feature.
+- **"Windows talked to the listener" is not "a job can be sent".** That mistake cost six runs.
+  The proof that matters is a `Print-Job` (0x0002) whose user agent is not `WindowsPowerShell`.
+- **Plan C needs no optional Windows feature**, so it survives a Windows update that removes the
+  Internet Printing Client. Its duplex answer costs nothing on the server, because §5.1 and §5.4
+  already carry `sides` and the SumatraPDF `duplex` mapping. The price is the file overwrite race
+  (must-fix M1) and the paper/colour that is baked into the client PDF (must-fix M4).
 - The S02 spike advertises one format by default (`application/pdf`). `--formats a,b` changes the
   advertised `document-format-supported`; the **first** format is the default. A `Print-Job` that
   names no format uses that default. A format that is not advertised is refused with 0x0408 and
@@ -126,10 +144,17 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
 - S02 needs the human to run the package on Windows 10 and Windows 11 and send back
   `result.zip`. Until then the questions of `docs/SPIKE-RESULTS.md` that are still open stay
   unanswered, and no Windows result may be written down.
+- **The human has to sign off `docs/DECISIONS.md` D-007** (Plan C as the leading candidate for the
+  client intake path). Until that happens BLUEPRINT.md stays as it is and BL-003 keeps running.
 
 ## Anomalies
 
-- none
+- The commit hash was written into the header of this file before, and four commits existed only to
+  refresh it (`docs(handoff): record the S02 run N commit hash`). A commit cannot contain its own
+  hash, so that hash was always stale by one commit. The header now points at `git log -1` instead.
+  Those four commits are history and are not rewritten.
+
+- none (other than the commit-hash line above)
 
 ## Recent handoffs (last 5)
 
