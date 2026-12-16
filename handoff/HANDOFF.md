@@ -101,6 +101,9 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
   DEVMODE of the printer it installed (M8), and `X-Options` is validated strictly (M9).
 - **Port 47633 changed meaning.** The client loopback IPP port is gone; 47633 is now the client
   control API. The IPP codec (`crates/rusty-ipp`, 33 tests) is **parked**, not deleted.
+- **One client printer per profile, with its own folder and its own file port**
+  (`<spool>\<profile_id>\out.pdf`). The user picks the destination by picking the printer. Two
+  profiles never share a file; only two jobs for the same profile collide.
 - The S02 spike advertises one format by default (`application/pdf`). `--formats a,b` changes the
   advertised `document-format-supported`; the **first** format is the default. A `Print-Job` that
   names no format uses that default. A format that is not advertised is refused with 0x0408 and

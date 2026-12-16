@@ -3,6 +3,16 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-16 Hermes Agent
+- [BL-014] docs: one client printer per profile, each with its own folder and its own file port.
+  - The human asked whether the profiles can be separate printers on the client. **They already are
+    the design** (BLUEPRINT §2), and Plan C keeps it with one adjustment: the file port is per
+    profile (`<spool>\<profile_id>\out.pdf`), so two profiles never share a file and the watcher
+    always knows the profile of a document.
+  - Two jobs for **different** profiles can never collide; two jobs for the **same** profile still
+    do, and §5.5 serialises them.
+  - New must-fix item **M10**. New test matrix row 14.
+
+## 2026-12-16 Hermes Agent
 - [BL-014] **D-007 is ACTIVE: the client intake path is Plan C.** The human signed it off
   ("kakak putuskan untuk tinggalkan IPP, dan beralih ke Plan C yang lebih futureproof").
   - **BLUEPRINT.md rewritten:** §1 (why), §3.1 (diagram), §3.2 (`rusty-ipp` parked), §3.3 (job

@@ -57,7 +57,7 @@ Both apps stay running in the background with a tray icon.
 - **Per-profile queue.** Each profile has its own FIFO queue and its own worker; one job at a time per profile. Jobs on printer A never block printer B.
 - **Pairing:** the admin sets a PIN on the server (6 digits recommended). The PIN is asked **only when a client pairs**. A successful pairing returns a long random **token** that the client stores. Afterwards no PIN is needed.
 - **One client can pair with several servers**; the client config is a list of servers from day one.
-- **Local printer on the client:** one Windows printer per installed profile, named by the user (default `rusty-printer <profile name>`).
+- **Local printer on the client:** one Windows printer per installed profile, named by the user (default `rusty-printer <profile name>`). The user picks the destination by picking the printer. Every profile gets its **own folder and its own file port** (`<spool>\<profile_id>\out.pdf`), so two profiles never share a file.
 - **Queue lives in rusty-printer**, not in the Windows spooler. The server hands the real spooler one job at a time, so the Windows spooler is almost always empty.
 
 ---
@@ -99,10 +99,10 @@ Both apps stay running in the background with a tray icon.
 
 1. User prints from any app to the local printer `rusty-printer Kasir`.
 2. Windows renders the document with the *Microsoft Print To PDF* driver into a PDF file at the
-   fixed path of the local port (`<spool>\<local_id>.pdf`). The document is now a **picture of the
-   page**, so the print options are no longer inside it — they travel beside it (§5.5).
-3. The client service picks the file up safely (§5.5), moves it to `spool\job-<id>.pdf` and starts
-   the upload.
+   fixed path of the local port (`<spool>\<profile_id>\out.pdf`). The document is now a **picture
+   of the page**, so the print options are no longer inside it — they travel beside it (§5.5).
+3. The client service picks the file up safely (§5.5), moves it to
+   `spool\<profile_id>\job-<id>.pdf` and starts the upload.
 4. Upload: `POST /api/v1/profiles/<profile_id>/jobs` (HTTPS, bearer token) with the options in the
    `X-Options` header (§5.1). The server stores the file, creates a job `queued`, replies with
    `job_id`, the queue position and the settings it will actually use (`X-Applied-Options`).
@@ -269,12 +269,19 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
 > proof (`docs/SPIKE-RESULTS.md`). The file drop needs no optional feature.
 
 - The client service watches the client spool folder. Every installed profile has **one local
-  printer** with **one file port**: a local port whose name is the path `<spool>\<local_id>.pdf`.
-  Windows renders the job there with the *Microsoft Print To PDF* driver.
+  printer** with **one file port**: a local port whose name is the path
+  `<spool>\<profile_id>\out.pdf`. Windows renders the job there with the *Microsoft Print To PDF*
+  driver.
+- **One printer per profile, so the client can choose the destination.** A server with two printers
+  has two profiles, and a client that installs both gets **two local printers** with two different
+  names (default `rusty-printer <profile name>`, editable by the user). The user prints to
+  whichever printer they want; each one writes into its own folder, so the watcher always knows
+  which profile the document belongs to. The profile decides the physical printer, the paper, the
+  colour and the duplex on the server.
 - **Picking the file up safely.** The port is one fixed path, so a second job overwrites the first
   one. The service must never lose a document (§5.4). The rules:
-  1. The service moves the file to `spool\job-<id>.pdf` as soon as it is complete, and only then
-     is the port free for the next job.
+  1. The service moves the file to `spool\<profile_id>\job-<id>.pdf` as soon as it is complete,
+     and only then is the port free for the next job.
   2. "The file is complete" is decided by opening it **exclusively** (`FileShare.None`): the
      spooler holds a handle while it writes, so the open fails with an IOException until the write
      is done. A second lock: the size did not change for N milliseconds.
@@ -283,6 +290,8 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
      the next job. **Which pattern the driver uses is [VERIFY] in S02b.**
   4. The fallback when neither is enough: N file ports (`out0.pdf`…`outN-1.pdf`) rotated. That puts
      N entries in Devices and Printers, so it is the fallback, not the default.
+  5. Two jobs **for different profiles** never collide, because each profile has its own folder.
+     Only two jobs for the *same* profile collide, and the rules above serialise them.
 - **The print options travel next to the document**, in the `X-Options` header (§5.1). They cannot
   travel inside it: a PDF written by the driver is a picture of the page, so the paper, the
   orientation and the colour are baked into it and the duplex is gone. The client service sends
@@ -326,12 +335,18 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
 >   renderer talks to it, but **no job ever arrives**, because that driver sends through the IPP
 >   port monitor (`ippmon.dll`), an optional feature. Six runs proved it (`docs/SPIKE-RESULTS.md`).
 
-Done by the service (elevated), never by the tray. Strict validation: the printer name must be non-empty and free of control characters; the port path must be inside the client spool folder and must end in `.pdf`; the name of the driver must be exactly `Microsoft Print To PDF`; no other command is accepted.
+**One local printer per profile.** A server with several printers has one profile per printer, and
+the client installs one Windows printer per profile. The name defaults to `rusty-printer <profile
+name>` and the user may change it in the tray; the name must stay unique on the client, because
+Windows refuses two printers with the same name. The **port path is per profile**
+(`<spool>\<profile_id>\out.pdf`), so two profiles never share a file and the watcher always knows
+which profile a document belongs to.
 
-**The DEVMODE of the installed printer is locked** by the service: paper, orientation, colour and
-**copies = 1**. The paper and the colour have to match the server printer, and copies are made by
-the server (§5.4), never by the driver — a driver that writes two copies to one path overwrites the
-file and loses the document.
+**The DEVMODE of each installed printer is locked** by the service, to the capabilities of that
+profile: paper, orientation, colour and **copies = 1**. Two printers that both point at the same
+server profile must not fight over one file.
+
+Done by the service (elevated), never by the tray. Strict validation: the printer name must be non-empty and free of control characters; the port path must be inside the client spool folder, must match `<spool>\<profile_id>\out.pdf` for a profile the client installed, and must end in `.pdf`; the name of the driver must be exactly `Microsoft Print To PDF`; no other command is accepted.
 
 Removal: `Remove-Printer` by the exact name the service created and `Remove-PrinterPort` by the
 exact path (both kept in `client.json`).
@@ -489,8 +504,11 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 #### S07 — Client service: the spool watcher + printer install
 - **Read:** §5.5, §5.6, `docs/SPIKE-C-RESULTS.md`, `docs/DECISIONS.md` D-007.
 - **Write:** `crates/rusty-client/src/{spool_watcher.rs,installer.rs,uploader.rs,service.rs}`.
-- **Specification:** implement exactly what S02b proved: the installer creates the file port and the *Microsoft Print To PDF* printer and locks the DEVMODE; the watcher picks the file up safely (§5.5, exclusive open + stable size, or rename) and moves it to `spool\job-<id>.pdf`; the uploader sends the PDF with the `X-Options` header and retries with backoff; Windows Service mode (`service install|uninstall|run`) plus a console mode. CLI: `install-profile <server> <profile> --name "..."`, `remove-profile`.
-- **Acceptance:** after `install-profile`, the printer appears in Devices and Printers; printing from Word and a browser on Win10 and Win11 produces a PDF on the server, with the options the client asked for.
+- **One printer per profile:** the client installs one Windows printer per profile, each with its
+  own folder `<spool>\<profile_id>\` and its own file port, so the user chooses the destination by
+  choosing the printer and the watcher always knows the profile of a document.
+- **Specification:** implement exactly what S02b proved: the installer creates the file port and the *Microsoft Print To PDF* printer and locks the DEVMODE; the watcher picks the file up safely (§5.5, exclusive open + stable size, or rename) and moves it to `spool\<profile_id>\job-<id>.pdf`; the uploader sends the PDF with the `X-Options` header and retries with backoff; Windows Service mode (`service install|uninstall|run`) plus a console mode. CLI: `install-profile <server> <profile> --name "..."`, `remove-profile`.
+- **Acceptance:** after `install-profile`, the printer appears in Devices and Printers; printing from Word and a browser on Win10 and Win11 produces a PDF on the server, with the options the client asked for. With two profiles installed, the two printers write into two different folders and each document reaches the right profile.
 - **Verify:** unit tests for validation + manual E2E on Win10 and Win11.
 - **Do not:** build a UI; do not accept any helper command outside §5.6.
 
@@ -556,7 +574,8 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 | 11 | Server restart with queued jobs | ☐ | ☐ |
 | 12 | Server unreachable while printing (client retry) | ☐ | ☐ |
 | 13 | Two profiles on one server, 2+ clients | ☐ | ☐ |
-| 14 | Upgrade keeps config/DB/token | ☐ | ☐ |
+| 14 | Two profiles installed on one client: each printer writes into its own folder and reaches its own profile | ☐ | ☐ |
+| 15 | Upgrade keeps config/DB/token | ☐ | ☐ |
 
 ---
 

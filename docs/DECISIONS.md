@@ -110,6 +110,22 @@ and the **feedback loop**:
   themselves. The server can guess a zoom, but the choice is gone. That is the only permanent loss
   besides the duplex that the tray checkbox now carries.
 
+### One printer per profile (the human asked whether the profiles can be separate printers)
+
+**Yes, and it already was the design.** A profile is one physical printer on the server, and a
+client installs **one Windows printer per profile**. Two printers on the server means two profiles,
+and a client that installs both gets two printers it can choose between.
+
+The Plan C intake keeps that promise, and it needs one adjustment: the file port is **per profile**,
+`<spool>\<profile_id>\out.pdf`, not one shared file. So:
+
+- two profiles never share a file, and the watcher always knows which profile a document belongs to;
+- two jobs for **different** profiles can never collide;
+- two jobs for the **same** profile still collide, and §5.5 serialises them (M1);
+- the name of each local printer defaults to `rusty-printer <profile name>` and the user may change
+  it; it has to stay unique on the client, because Windows refuses two printers with one name;
+- the DEVMODE of each installed printer is locked to the capabilities of **that** profile (M8).
+
 ### Must-fix list (the human asked for these to be fixed, not just noted)
 
 | # | Item | How it is proven |
@@ -123,6 +139,7 @@ and the **feedback loop**:
 | M7 | The server returns the settings it really used (`X-Applied-Options`) | The client shows the final paper, colour and duplex, so the print dialog never lies |
 | M8 | The client service locks the DEVMODE of the printer it installed | The PDF the driver writes matches the server printer by default |
 | M9 | `X-Options` is validated strictly (enums only, positive counts, a size limit) | BLUEPRINT §0.11: network input is untrusted |
+| M10 | One client printer per profile, each with its own folder and its own file port | The user picks the destination by picking the printer; two profiles must never share a file |
 
 ### What Plan C does not change
 
