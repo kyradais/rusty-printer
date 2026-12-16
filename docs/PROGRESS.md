@@ -8,7 +8,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 ## Milestone M0 — Foundation & proof (GATE)
 
 - [x] **S00** — Workspace scaffold. `cargo build --workspace` green, CI configured.
-- [ ] **S01** — `rusty-ipp`: minimal IPP codec (RFC 8010), golden bytes.
+- [x] **S01** — `rusty-ipp`: minimal IPP codec (RFC 8010), golden bytes. 33 tests green.
 - [ ] **S02** — Loopback spike (GATE). Nothing else starts before this passes.
   - [ ] Spike IPP listener on `127.0.0.1:47633`
   - [ ] PowerShell install-method scripts (§5.6)
@@ -43,7 +43,12 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 ## Deviations
 
-(None yet.)
+- **S01** — `proptest` was added as a dev-dependency of `rusty-ipp`. It is the fuzz tool
+  that BLUEPRINT S01 asks for ("a short proptest/fuzz run"), and the alternative was a
+  hand-written random-byte generator with a much weaker guarantee.
+- **S01** — the `[workspace.dependencies]` block was removed again. No crate uses a path
+  dependency yet, and Cargo warns about every unused entry. It comes back in S04, when
+  `rusty-server` starts to use `rusty-proto`.
 
 ## Open issues
 

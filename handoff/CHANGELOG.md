@@ -3,6 +3,31 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-16 Hermes Agent
+- [BL-002] feat(ipp): the minimal IPP codec (S01) is done.
+  - Added `crates/rusty-ipp/src/`: `tag.rs` (group and value tags of RFC 8010 §3.5),
+    `value.rs` (all 21 value syntaxes plus `DateTime`, `Resolution`, `RangeOfInteger`,
+    `LocalizedText`, `Member`), `message.rs` (`IppMessage`, `Request`, `Response`,
+    `AttributeGroup`, `Attribute`), `encode.rs`, `parse.rs`, `response.rs` (`ok_response`,
+    `error_response`), `error.rs`, `limits.rs`.
+  - The public API follows BLUEPRINT S01: `parse(bytes) -> Result<(IppMessage, &[u8])>`,
+    `encode(&IppMessage) -> Vec<u8>`, plus `parse_request`/`parse_response` for the callers
+    that know their own role, and the response helpers.
+  - The codec is pure: it does no I/O and pulls in no networking or async dependency.
+  - Hard limits in `limits.rs`: 64 groups, 1024 attributes per group, 256 values per
+    attribute, 256-octet names, 1 MiB values, collection depth 8, 256 members per collection.
+  - Tests: 6 golden (5 fixture files under `tests/golden/`), 5 proptest, 4 regression,
+    17 robustness, 1 doctest = 33 green. `cargo check --workspace --target
+    x86_64-pc-windows-msvc` is green too.
+  - Two defects were found by the property tests and are now pinned by `tests/regression.rs`:
+    the encoder wrote the member name once per value, and the parser merged a member only
+    with the member right before it. RFC 8011 §5.3.2 says a member name appears once in a
+    collection and RFC 8010 §3.1.5 says the further values are additional values.
+  - `proptest` is the only new dependency (dev-dependency of `rusty-ipp`); the reason is in
+    `docs/PROGRESS.md` under "Deviations".
+  - The proptest seed file `tests/property.proptest-regressions` is committed, so the case
+    that found the collection defect keeps running.
+
+## 2026-12-16 Hermes Agent
 - [BL-001] docs: recorded the human's answers to the BLUEPRINT open decisions.
   - D1 Rust (ACTIVE), D2 Apache-2.0 (ACTIVE) + full `LICENSE` text, D3 ports 47631/47632/47633
     (ACTIVE), D4 the server is a tray app with autostart in v1 (ACTIVE).

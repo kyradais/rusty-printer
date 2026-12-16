@@ -7,7 +7,7 @@ Priority: P0 (critical) P1 P2 P3
 | ID | Type | Prio | Title | Step | Status | Owner | Updated |
 |---|---|---|---|---|---|---|---|
 | BL-001 | FEATURE | P1 | Workspace scaffold | S00 | DONE | Hermes Agent | 2026-12-16 |
-| BL-002 | FEATURE | P1 | `rusty-ipp`: minimal IPP codec | S01 | READY | - | 2026-12-16 |
+| BL-002 | FEATURE | P1 | `rusty-ipp`: minimal IPP codec | S01 | DONE | Hermes Agent | 2026-12-16 |
 | BL-003 | FEATURE | P0 | Loopback IPP spike (GATE) | S02 | READY | - | 2026-12-16 |
 | BL-004 | FEATURE | P1 | PrintBackend, printer list, SumatraPDF printing | S03 | PROPOSED | - | 2026-12-16 |
 | BL-005 | FEATURE | P1 | Server core: config, DB, TLS, pairing | S04 | PROPOSED | - | 2026-12-16 |
@@ -32,7 +32,18 @@ Priority: P0 (critical) P1 P2 P3
 - Description: `parse(bytes) -> Result<(IppMessage, &[u8])>` and `encode(&IppMessage) -> Vec<u8>`; all value tags listed in BLUEPRINT S01; hard limits on attribute count, collection depth, value length.
 - Done criteria: golden round-trip for Get-Printer-Attributes and Print-Job; truncated/random input returns `Err`, never panics; `cargo test -p rusty-ipp` plus a short fuzz/proptest run green.
 - Related files: `crates/rusty-ipp/**`, `crates/rusty-ipp/tests/golden/`
-- Status history: 2026-12-16: READY
+- Status history: 2026-12-16: READY → IN_PROGRESS (Hermes Agent) → DONE (Hermes Agent). 33 tests green: 6 golden, 5 proptest, 4 regression, 17 robustness, 1 doctest.
+
+**What was built** (`crates/rusty-ipp/src/`): `tag.rs` (group and value tags), `value.rs` (all 21 value syntaxes plus `DateTime`, `Resolution`, `RangeOfInteger`, `LocalizedText`, `Member`), `message.rs` (`IppMessage`, `Request`, `Response`, `AttributeGroup`, `Attribute`), `encode.rs`, `parse.rs`, `response.rs` (`ok_response`, `error_response`), `error.rs`, `limits.rs`.
+
+**Two defects the property tests found and that are now pinned by `tests/regression.rs`:**
+1. The encoder wrote the member name again for every value of a member. RFC 8011 §5.3.2 says
+   a member name appears once in a collection, and RFC 8010 §3.1.5 says the further values
+   are additional values (value tag plus a zero name-length). The encoder now writes the
+   name once and the values follow it.
+2. The parser merged a member only with the member right before it, so two members with the
+   same name that were not neighbours were kept apart. The parser now merges by name over
+   the whole collection.
 
 ### BL-003 Loopback IPP spike (S02) — GATE
 - Description: tiny IPP listener on `127.0.0.1:47633` (Get-Printer-Attributes, Validate-Job, Print-Job), PowerShell scripts for every install method in §5.6, document-format experiments.

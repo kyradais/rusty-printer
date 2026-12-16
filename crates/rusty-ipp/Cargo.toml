@@ -9,3 +9,6 @@ authors.workspace = true
 description = "Minimal IPP (RFC 8010) encode/decode for the rusty-printer loopback endpoint."
 
 [dependencies]
+
+[dev-dependencies]
+proptest = "1"
