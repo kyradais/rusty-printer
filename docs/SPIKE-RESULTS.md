@@ -3,10 +3,11 @@
 The results of the S02 loopback spike (BLUEPRINT §6, S02). This file answers the six questions
 of the step.
 
-**Status: RUN 1 DONE, RUN 2 WAITING.** The spike ran on a real Windows 10 (build 19045,
-PowerShell 5.1) on 2026-12-16. The install worked, but the port was a Standard TCP/IP port
-in RAW mode, so the job from the Windows spooler never reached the listener. The cause is
-known and the fix is in. See *Run 1* below.
+**Status: RUN 2 DONE, RUN 3 WAITING.** Two runs on a real Windows 10 (build 19045,
+PowerShell 5.1) on 2026-12-16. Run 2 found the cause of the RAW port. Run 3 was needed,
+because run 2 had a defect of its own: the arguments of the install scripts were passed
+in a way that never bound them, so no install script actually ran. See *Run 1* and *Run 2*
+below.
 
 Last updated: 2026-12-16 by Hermes Agent
 
@@ -66,13 +67,68 @@ So the check that matters is not "does the printer exist" but "is the port monit
 port `Internet Port`". `run-spike.ps1` now checks that, and `install-method5-ipp-port.ps1`
 does the install this way.
 
-**Open for run 2**
+---
 
-- the spike must answer `Get-Printer-Attributes` with the `printer-uri` of the request, or
-  Windows compares the two and refuses the printer;
-- the spike must accept the formats the Windows drivers produce (`application/urf`,
-  `application/pcl`, `application/postscript`), not only `application/pdf`;
-- `uri-security-supported` has to be in the answer.
+## Run 2 — 2026-12-16, the same machine
+
+**What worked**
+
+- the listener came up, the job of `send-test-job.ps1` arrived and was saved
+  (`job-1.bin`, 226 bytes), the status was `0x0000`;
+- the printer of the earlier run was still there, with the driver *Microsoft IPP Class
+  Driver*, on the port `rusty-spike-47633`.
+
+**What did not work, and why — a defect of the script, not of Windows**
+
+`report.txt` showed the same five lines for all five install methods, and the output of
+the install scripts themselves was nowhere in the report:
+
+```
+--- method5 the Internet Port ---
+  the printer is on the port 'rusty-spike-47633' (monitor: )
+  that is not an IPP port, so the spooler cannot reach the listener
+```
+
+Two bugs of `run-spike.ps1` were behind it:
+
+1. **The arguments were passed with an array splat.** `$output = & $scriptPath @args`
+   with `$args = @("-Port", $Port)` does not bind `-Port` to the parameter `Port`. It
+   tries to convert the text `"-Port"` to an `Int32` and fails, so **no install script
+   ran at all** and their output was swallowed by the error. The fix is a hashtable
+   splat, `$params = @{ Port = $Port }`, which binds by name. This was found with pwsh
+   on Linux:
+
+   ```
+   Cannot process argument transformation on parameter 'Port'. Cannot convert value
+   "-Port" to type "System.Int32".
+   ```
+
+2. **The printer of the earlier run was picked up by every method.** The check looked
+   for any printer whose name starts with `rusty-spike` or `rusty-printer spike`, so the
+   printer that method 2 had left behind was found during method 5 and the loop stopped
+   there. Now the printers of the earlier runs are removed before the loop starts, and
+   the port of the candidate is read through CIM, because PowerShell 5.1 leaves
+   `PortMonitor` empty.
+
+So run 2 never tested the Internet Port at all. The fix for the RAW port is still
+unproven on Windows.
+
+**Also fixed in the spike**
+
+- `Get-Printer-Attributes` answers with the `printer-uri` of the request, so Windows does
+  not compare two different uris and refuse the printer;
+- the answer has `printer-uri-supported`, `ipp-versions-supported`, `charset-configured`,
+  `charset-supported`, `media-supported`, `media-default`, `print-quality-supported`,
+  `print-quality-default`, `orientation-requested-supported` and `sides-supported`;
+- the spike accepts `application/urf`, `application/pcl` and `application/postscript`, not
+  only `application/pdf`;
+- `install-method5-ipp-port.ps1` checks that the port really exists after it was made, and
+  tries `Add-Printer -IppURL` as a fourth way.
+
+**Open for run 3**
+
+- does the Internet Port really speak IPP to the listener, so the job of the Windows
+  spooler arrives?
 
 ---
 

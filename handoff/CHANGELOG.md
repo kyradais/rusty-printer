@@ -28,6 +28,24 @@ Newest first. One entry per meaningful change.
     that found the collection defect keeps running.
 
 ## 2026-12-16 Hermes Agent
+- [BL-003] fix(spike): the install scripts never ran, because the arguments were passed wrong.
+  The second run on Windows showed the same five lines for all five methods and none of the
+  output of the install scripts. The cause was the array splat:
+  - `& $scriptPath @args` with `$args = @("-Port", $Port)` does not bind `-Port` to the
+    parameter `Port`; PowerShell tries to read the text `"-Port"` as an `Int32` and fails, so
+    the script never ran and its error was all that was left. The fix is a hashtable splat,
+    `$params = @{ Port = $Port }`, which binds by name.
+  - The printer of an earlier run was found by the check of every method, so the loop stopped
+    at the wrong one. The printers of the earlier runs are now removed before the loop, and the
+    port of the candidate is read through CIM, because PowerShell 5.1 leaves `PortMonitor` empty.
+  - `install-method5-ipp-port.ps1` checks that the port really exists after it was made, and
+    tries `Add-Printer -IppURL` as a fourth way.
+  - The spike answers `Get-Printer-Attributes` with `printer-uri-supported`,
+    `ipp-versions-supported`, `charset-configured`, `charset-supported`, `media-supported`,
+    `media-default`, `print-quality-supported`, `print-quality-default`,
+    `orientation-requested-supported` and `sides-supported`.
+
+## 2026-12-16 Hermes Agent
 - [BL-003] fix(spike): the printer was created on a RAW port, so nothing reached the listener.
   The first run on a real Windows 10 (build 19045, PowerShell 5.1) proved that:
   - `Add-Printer -ConnectionName` only takes a UNC share name, never a url, so it always fails.

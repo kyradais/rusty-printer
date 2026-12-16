@@ -141,6 +141,21 @@ $printerName = "rusty-spike"
 $installed = $false
 $installedBy = ""
 
+# The printers of the earlier runs stay behind, and then the check below finds
+# one of them and stops the loop. They all go first.
+Write-Note "removing the printers of the earlier runs"
+Get-Printer -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like "rusty-spike*" -or $_.Name -like "rusty-printer spike*" } |
+    ForEach-Object {
+        Write-Note "removing $($_.Name)"
+        Remove-Printer -Name $_.Name -ErrorAction SilentlyContinue
+    }
+Get-PrinterPort -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like "rusty-spike*" } |
+    ForEach-Object {
+        Remove-PrinterPort -Name $_.Name -ErrorAction SilentlyContinue
+    }
+
 # The order matters. Method 5 is the only one that creates a real IPP port:
 # method 1 makes a UNC connection, method 2 makes a RAW port, method 4 is the
 # same as method 2 with other host names, and method 3 is the last resort.
@@ -156,27 +171,53 @@ foreach ($method in $methods) {
     $scriptPath = Join-Path $here $method.Script
     if (-not (Test-Path $scriptPath)) { continue }
     Write-Note "trying $($method.Name)"
-    # Method 5 uses the path /ipp/print, the others use /p/1.
-    $args = @("-Port", $Port)
+
+    # The arguments must be bound by name. Splatting an array would pass the
+    # text "-Port" as the value of the first parameter, so the script would run
+    # with the wrong values and print its error instead of doing its work.
+    $params = @{ Port = $Port }
     if ($method.Script -eq "install-method5-ipp-port.ps1") {
-        $args += @("-Path", "/ipp/print")
+        $params.Path = "/ipp/print"
     }
-    $output = & $scriptPath @args 2>&1 | Out-String
+    $output = & $scriptPath @params 2>&1 | Out-String
     Add-Report ""
     Add-Report "--- $($method.Name) ---"
     $output.TrimEnd() -split "`r?`n" | ForEach-Object { Add-Report "  $_" }
 
+    # Only the printer of this method counts. An older printer with a similar
+    # name from an earlier method must not stop the loop.
     $candidate = Get-Printer -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -like "rusty-spike*" -or $_.Name -like "rusty-printer spike*" } |
+        Where-Object { $_.Name -like "rusty-printer spike*" -or $_.Name -like "rusty-spike*" } |
+        Sort-Object -Property Name |
         Select-Object -First 1
     if (-not $candidate) { continue }
 
     # A printer on a RAW port is useless: the spooler sends raw bytes while the
     # listener speaks HTTP, so nothing ever arrives. Only an IPP port counts.
+    #
+    # PowerShell 5.1 does not fill PortMonitor for every port, so the check
+    # looks at the protocol and at the name of the port as well. An Internet
+    # Port is named after its url.
     $port = Get-PrinterPort -Name $candidate.PortName -ErrorAction SilentlyContinue
-    $monitor = if ($port) { $port.PortMonitor } else { "<unknown>" }
-    Add-Report "  the printer is on the port '$($candidate.PortName)' (monitor: $monitor)"
-    if ($monitor -ne "Internet Port") {
+    $monitor = if ($port -and $port.PortMonitor) { $port.PortMonitor } else { "" }
+    if (-not $monitor) {
+        # PowerShell 5.1 leaves the property empty, so the port is read through
+        # CIM, which always has it.
+        try {
+            $cimPort = Get-CimInstance -Namespace ROOT/StandardCimv2 -ClassName MSFT_PrinterPort `
+                -Filter "Name = '$($candidate.PortName)'" -ErrorAction Stop
+            if ($cimPort) { $monitor = $cimPort.PortMonitor }
+        } catch {
+            $monitor = ""
+        }
+    }
+    if (-not $monitor) { $monitor = "<not filled in>" }
+    $protocol = if ($port -and $port.Protocol) { $port.Protocol } else { "<not filled in>" }
+    $portName = $candidate.PortName
+    $isIpp = ($monitor -eq "Internet Port") -or
+             ($portName -like "http://*" -or $portName -like "https://*")
+    Add-Report "  the printer is on the port '$portName' (monitor: $monitor, protocol: $protocol)"
+    if (-not $isIpp) {
         Add-Report "  that is not an IPP port, so the spooler cannot reach the listener"
         continue
     }

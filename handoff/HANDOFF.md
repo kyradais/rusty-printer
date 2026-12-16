@@ -57,6 +57,10 @@ scripts in `tools/spike/`, and `docs/SPIKE-RESULTS.md` with the six questions la
 - `rusty-client` now depends on `axum` 0.8.9 and `tokio` 1.53.4 (BLUEPRINT §4). The spike uses
   axum's `Method`/`Uri` extractors, not the `:method`/`:path` pseudo-headers: those only exist in
   HTTP/2 and always read as `<unknown>` over HTTP/1.1.
+- **Pass the arguments of a PowerShell script in a hashtable, never in an array.** An array
+  splat (`@args`) does not bind `-Port` to the parameter `Port`; PowerShell reads the text
+  `"-Port"` as the value and fails. The symptom is silent: the script never runs and only its
+  error is left. A hashtable splat (`@{ Port = $Port }`) binds by name.
 - **The check that matters for a printer is the port monitor, not the printer.** A printer on a
   Standard TCP/IP port in RAW mode looks perfect in `Get-Printer` and never receives anything,
   because the spooler writes raw bytes while the listener speaks HTTP. Only a port whose monitor

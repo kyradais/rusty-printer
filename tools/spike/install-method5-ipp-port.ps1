@@ -96,13 +96,24 @@ if (-not $installed) {
 
     $portCreated = $false
     try {
+        # The full url is the name of the port, and the monitor "Internet Port"
+        # is the one that speaks IPP over HTTP.
         $portClass = Get-CimClass -Namespace ROOT/StandardCimv2 -ClassName MSFT_PrinterPort
         New-CimInstance -CimClass $portClass -Property @{
             Name        = $url
             PortMonitor = "Internet Port"
         } -ErrorAction Stop | Out-Null
         Write-Output "RESULT: the port was created"
-        $portCreated = $true
+
+        # The port must really be there, otherwise the printer would fall back
+        # to some other port.
+        $check = Get-PrinterPort -Name $url -ErrorAction SilentlyContinue
+        if (-not $check) {
+            Write-Output "RESULT: the port is not there after it was created"
+        } else {
+            Write-Output "the monitor of the port: '$($check.PortMonitor)'"
+            $portCreated = $true
+        }
     } catch {
         Write-Output "RESULT: the port could not be created"
         Write-Output "  message: $($_.Exception.Message)"
@@ -115,6 +126,26 @@ if (-not $installed) {
             $installed = $true
         } catch {
             Write-Output "RESULT: FAILED to create the printer"
+            Write-Output "  message: $($_.Exception.Message)"
+        }
+    }
+}
+
+# --------------------------------------------- try 4: Add-Printer -IppURL
+if (-not $installed) {
+    Write-Section "try 4: Add-Printer -IppURL"
+    # The parameter does not exist in every PowerShell version, so it is looked
+    # up first.
+    $hasIppUrl = (Get-Command Add-Printer).Parameters.ContainsKey("IppURL")
+    if (-not $hasIppUrl) {
+        Write-Output "RESULT: this PowerShell has no -IppURL parameter, so it is skipped"
+    } else {
+        try {
+            Add-Printer -IppURL $url -Name $PrinterName -ErrorAction Stop
+            Write-Output "RESULT: OK"
+            $installed = $true
+        } catch {
+            Write-Output "RESULT: FAILED"
             Write-Output "  message: $($_.Exception.Message)"
         }
     }

@@ -352,6 +352,49 @@ fn printer_attributes(state: &AppState, requested_uri: Option<&str>) -> Vec<Attr
                         Value::Enum(OP_GET_PRINTER_ATTRIBUTES as i32),
                     ],
                 ),
+                Attribute::new("printer-uri-supported", Value::Uri(uri.clone())),
+                Attribute::many(
+                    "ipp-versions-supported",
+                    vec![
+                        Value::Keyword("1.0".into()),
+                        Value::Keyword("1.1".into()),
+                        Value::Keyword("2.0".into()),
+                    ],
+                ),
+                Attribute::new("charset-configured", Value::Keyword("utf-8".into())),
+                Attribute::many(
+                    "charset-supported",
+                    vec![
+                        Value::Keyword("utf-8".into()),
+                        Value::Keyword("us-ascii".into()),
+                    ],
+                ),
+                Attribute::many(
+                    "media-supported",
+                    vec![
+                        Value::Keyword("na_letter".into()),
+                        Value::Keyword("na_a4".into()),
+                        Value::Keyword("iso_a4".into()),
+                    ],
+                ),
+                Attribute::new("media-default", Value::Keyword("na_letter".into())),
+                Attribute::many(
+                    "print-quality-supported",
+                    vec![
+                        Value::Keyword("default".into()),
+                        Value::Keyword("draft".into()),
+                        Value::Keyword("high".into()),
+                    ],
+                ),
+                Attribute::new("print-quality-default", Value::Keyword("default".into())),
+                Attribute::many(
+                    "orientation-requested-supported",
+                    vec![
+                        Value::Keyword("portrait".into()),
+                        Value::Keyword("landscape".into()),
+                    ],
+                ),
+                Attribute::new("sides-supported", Value::Keyword("one-sided".into())),
             ],
         ),
         AttributeGroup::new(
