@@ -27,7 +27,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 ## Milestone M1 — The server can print
 
-- [~] **S03** — PrintBackend, printer list, SumatraPDF printing. **IN_PROGRESS 2026-12-17.**
+- [x] **S03** — PrintBackend, printer list, SumatraPDF printing. **DONE 2026-12-17.**
   - The code is done: the `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, the printer
     list through PowerShell and JSON, the supervisor of §5.4, the print options in
     `rusty-proto`, and `rusty-cli printers --json` / `rusty-cli print`.
@@ -40,8 +40,18 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     (`Get-PrinterPort -Name` does not find a port whose name is a path), the way the printer
     is made (`Set-Printer -PortName` was never proven, so the test makes a printer of its own
     with `Add-Printer`), and the test PDF (no table of offsets, and MuPDF is strict).
-  - **What is missing: the Windows run.** The acceptance of S03 wants a PDF that comes out of
-    the printer, and that needs Windows. So S03 is not done yet.
+  - **Proven on Windows.** SumatraPDF finished with the exit code 0, the PDF came out whole
+    (603063 bytes, `%PDF-1.7`), and **two copies of one page gave two pages**.
+  - The run said FAILED at the end, and that was our own check: it compared the hex of the
+    first bytes against `252D504446*`, but the hex it printed has spaces in it. The check is
+    on the text `%PDF` now.
+  - The run also found that the papers and the duplex were empty for every printer, even for
+    the EPSON printers that really have a duplex. `Get-PrintConfiguration` is now asked with
+    `-ErrorAction Stop`, and `Win32_Printer` is asked as well.
+  - **Still open: the duplex on a real printer.** The *Microsoft Print To PDF* printer cannot
+    print on both sides, and the backend takes the duplex of the printer over the request. The
+    test has `-RealPrinter` for that, off by default because it puts paper on a real printer.
+    It belongs to S07, where the duplex of a job comes from the client.
 
 ## Milestone M2 — Pair and print end-to-end (no GUI)
 

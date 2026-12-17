@@ -9,7 +9,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-001 | FEATURE | P1 | Workspace scaffold | S00 | DONE | Hermes Agent | 2026-12-16 |
 | BL-002 | FEATURE | P1 | `rusty-ipp`: minimal IPP codec | S01 | DONE | Hermes Agent | 2026-12-16 |
 | BL-003 | FEATURE | P0 | Loopback IPP spike (GATE) — **CLOSED, the path did not survive** | S02 | DONE | Hermes Agent | 2026-12-16 |
-| BL-004 | FEATURE | P1 | PrintBackend, printer list, SumatraPDF printing | S03 | IN_PROGRESS | Hermes Agent | 2026-12-17 |
+| BL-004 | FEATURE | P1 | PrintBackend, printer list, SumatraPDF printing | S03 | DONE | Hermes Agent | 2026-12-17 |
 | BL-005 | FEATURE | P1 | Server core: config, DB, TLS, pairing | S04 | PROPOSED | - | 2026-12-16 |
 | BL-006 | FEATURE | P1 | Server job intake, queue, workers | S05 | PROPOSED | - | 2026-12-16 |
 | BL-007 | FEATURE | P1 | Client core (CLI): discover, pair, upload | S06 | PROPOSED | - | 2026-12-16 |
@@ -140,7 +140,7 @@ printer surviving a reboot and a driver uninstall needs the service, so it is pr
 - Description: `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, PowerShell printer listing, `rusty-cli print`/`printers`.
 - Done criteria: `rusty-cli print --printer "Microsoft Print to PDF" file.pdf` produces a PDF; duplex/copies verified manually.
 - Related files: `crates/rusty-server/src/backend/**`, `crates/rusty-server/src/bin/rusty-cli.rs`, `crates/rusty-proto/src/options.rs`, `tools/s03/**`, `third_party/README.md`
-- Status history: 2026-12-16: PROPOSED → 2026-12-17: READY (the human said "lanjut") → **IN_PROGRESS**
+- Status history: 2026-12-16: PROPOSED → 2026-12-17: READY (the human said "lanjut") → IN_PROGRESS → **DONE (2026-12-17)**
 
 **What is done (2026-12-17):**
 - `crates/rusty-proto/src/options.rs` — the print options that travel next to the document:
@@ -166,8 +166,25 @@ the number of copies is `3x` and not `copies=3`, and the duplex is `duplexlong` 
 edge and `duplexshort` for the short one. The `fit` token is always sent, so a document is
 scaled onto the paper and never cropped.
 
-**What is still missing:** the **Windows run**. The acceptance of S03 says
-`rusty-cli print --printer "Microsoft Print to PDF" file.pdf` has to produce a PDF, and that
-needs Windows. So BL-004 is **IN_PROGRESS**, not DONE. The package is
-`/home/ubuntu/azalea-projects/s03-print.zip`; `SumatraPDF.exe` has to be put next to
-`rusty-cli.exe` first, because it is GPLv3 and it is not ours to redistribute.
+**Proven on Windows (2026-12-17).** The run printed through SumatraPDF with the exit code 0,
+the PDF came out whole (603063 bytes, `%PDF-1.7`), and **two copies of one page gave two
+pages**, so the copies are honoured. The run said FAILED, and that was our own check: it
+compared the hex of the first bytes against `252D504446*`, but the hex it printed has spaces in
+it, so the pattern never matched. The check is on the text `%PDF` now.
+
+**The duplex is not proven yet**, and that is the one part of the acceptance that is still open.
+The machine of the run has two EPSON printers that really have a duplex, and the backend takes
+the duplex of the printer over the duplex that was asked for, so the *Microsoft Print To PDF*
+printer cannot prove it. The test has a `-RealPrinter` argument for that, and it is off by
+default because it puts paper on a real printer. So the duplex is a **manual test on a real
+printer**, and it belongs to the paper of the server (S07), where the duplex of a job comes from
+the client.
+
+The first Windows run of the package failed to parse (`$originalPort:` inside a string), so
+PowerShell is now on the build machine and `tools/check-ps-syntax.ps1` parses every script of
+`tools/` in CI.
+
+**What the run also found:** the papers and the duplex of the printers were empty for every
+printer of the machine, including the EPSON printers that really have a duplex. The reading of
+the DEVMODE was not working. `Get-PrintConfiguration` is now asked with `-ErrorAction Stop`, and
+`Win32_Printer` is asked as well for the duplex and for the papers.

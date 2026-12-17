@@ -79,6 +79,7 @@ the result is: PASSED
 | `the printer could not be made` | the printer could not be made | run as administrator, and look at the message |
 | `NO PDF came out` | the print did not work | look at the line of the command line in the report |
 | `the PDF does not start with %PDF` | something else was written | the same |
+| `the file is not a PDF` and the report shows another magic | the file port wrote something else | look at the file by hand |
 
 The number of pages is an **observation**, not the pass mark. The copies go into the DEVMODE
 of the printer, so it is the driver that decides whether they come out. A run that gives one
@@ -87,7 +88,18 @@ separate test.
 
 ## The duplex
 
-The duplex is not tested here, because the *Microsoft Print to PDF* printer cannot print on both
-sides, and the backend takes the duplex of the printer over the duplex that was asked for. So a
-real printer with duplex is needed for that. What the test does say is that the token was built
-correctly, in the report of the command line.
+The duplex is not tested here, because the *Microsoft Print To PDF* printer cannot print on both
+sides, and the backend takes the duplex of the printer over the duplex that was asked for.
+
+To try it on a printer that really has it, give the name of the printer:
+
+```text
+run-s03.cmd -RealPrinter "EPSON L3210 Series"
+```
+
+This puts **real paper** on the printer, so it is off by default. The print is sent with
+`--sides duplexlong`; look at the paper that comes out and write the answer in the report:
+
+```text
+  DUPLEX-RESULT: printed on both sides
+```

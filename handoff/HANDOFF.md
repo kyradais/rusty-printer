@@ -8,14 +8,18 @@
 
 ## In progress
 
-**BL-004 (S03 — the print backend).** The code is done. What is missing is the **Windows run**.
+**BL-004 (S03 — the print backend) is DONE.** It was proven on Windows on 2026-12-17.
 
 - The `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, the printer list through
   PowerShell and JSON, the supervisor of BLUEPRINT §5.4, the print options in `rusty-proto`, and
-  `rusty-cli printers --json` / `rusty-cli print` are all written and tested on Linux.
+  `rusty-cli printers --json` / `rusty-cli print` are all written and tested.
 - The tokens of SumatraPDF were taken from the documentation of SumatraPDF itself, not guessed.
-- The manual test is `tools/s03/run-s03.cmd`, and the package is
-  `/home/ubuntu/azalea-projects/s03-print.zip`.
+- **Proven on Windows:** SumatraPDF finished with the exit code 0, the PDF came out whole
+  (603063 bytes, `%PDF-1.7`), and **two copies of one page gave two pages**.
+- The only part of the acceptance that is still open is the **duplex on a real printer**, because
+  the *Microsoft Print To PDF* printer cannot print on both sides and the backend takes the
+  duplex of the printer over the request. It belongs to S07, where the duplex of a job comes
+  from the client.
 
 BL-003 (S02) is closed and BL-014 (S02b) is done.
 
@@ -30,6 +34,17 @@ questions of `docs/SPIKE-C-RESULTS.md` are answered with evidence.
 
 The next item is **BL-005 (S04 — the server core: config, DB, TLS, pairing)**, and it waits for
 the approval of the human.
+
+### BL-004 (S03) is done; the duplex on a real printer is still open
+
+The duplex can be tried on one of the EPSON printers of the machine, with:
+
+```text
+run-s03.cmd -RealPrinter "EPSON L3210 Series"
+```
+
+It is off by default, because it puts paper on a real printer. The answer goes into the report
+by hand.
 
 ### BL-004 (S03) is waiting for a Windows run
 

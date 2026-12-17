@@ -29,10 +29,25 @@ const POWERSHELL: &str = "powershell";
 /// printer that cannot be asked about its settings is better than a printer that is not there.
 const SCRIPT: &str = r#"
 $ErrorActionPreference = 'SilentlyContinue'
+
+# The numbers of the papers, the same as the DMPAPER_* of wingdi.h. Only the papers that
+# the server offers are named, because a name that is not known cannot be sent to
+# SumatraPDF.
+$paperNames = @{
+    1 = 'Letter'; 3 = 'Tabloid'; 5 = 'Legal'; 6 = 'Statement'
+    8 = 'A3'; 9 = 'A4'; 11 = 'A5'; 66 = 'A2'; 70 = 'A6'
+}
+
+# Win32_Printer knows the duplex of a printer and the papers it has, and it works on every
+# Windows. Get-PrintConfiguration knows them too, but it needs the printer to answer, and
+# the printers that do not answer gave nothing at all on the first run of this script.
+$win32 = @{}
+foreach ($w in @(Get-CimInstance Win32_Printer)) { $win32[$w.Name] = $w }
+
 $result = @()
 foreach ($p in Get-Printer) {
     $config = $null
-    try { $config = Get-PrintConfiguration -PrinterName $p.Name } catch { $config = $null }
+    try { $config = Get-PrintConfiguration -PrinterName $p.Name -ErrorAction Stop } catch { $config = $null }
 
     $paper = @()
     $duplex = $false
@@ -41,19 +56,41 @@ foreach ($p in Get-Printer) {
         if ($config.PSObject.Properties.Name -contains 'PaperSize' -and $config.PaperSize) {
             $paper = @($config.PaperSize)
         }
-        if ($config.PSObject.Properties.Name -contains 'Duplexing') {
-            $duplex = ($config.Duplexing -ne 'None' -and $config.Duplexing -ne $null)
+        if ($config.PSObject.Properties.Name -contains 'Duplexing' -and $config.Duplexing) {
+            $duplex = ($config.Duplexing -ne 'None')
         }
         if ($config.PSObject.Properties.Name -contains 'Color' -and $config.Color -ne $null) {
             $color = [bool]$config.Color
         }
     }
+
+    # The state of the printer: WorkOffline and PrinterStatus are the two things that say
+    # whether the printer takes a job. Get-Printer has PrinterStatus, Win32_Printer has
+    # WorkOffline, so both are asked.
+    $online = $true
+    $w = $win32[$p.Name]
+    if ($w) {
+        if (-not $duplex) { $duplex = [bool]$w.Duplex }
+        if ($paper.Count -eq 0 -and $w.PaperSizes) {
+            foreach ($number in @($w.PaperSizes)) {
+                $name = $paperNames[[int]$number]
+                if ($name) { $paper += $name }
+            }
+        }
+        if ($w.WorkOffline) { $online = $false }
+    }
+    # Only the states that really mean the printer takes no job are counted as offline.
+    # A printer that reports a state that is not 'Normal' is not automatically broken: a
+    # printer on a file port has no state at all, and it works.
+    $offlineStates = @('Offline', 'Error', 'PaperOut', 'Paused', 'NoMedia', 'DoorOpen', 'NotReady')
+    if ($p.PrinterStatus -and ($offlineStates -contains [string]$p.PrinterStatus)) { $online = $false }
+
     $result += [pscustomobject]@{
         Name      = $p.Name
         Driver    = $p.DriverName
         Port      = $p.PortName
-        Online    = ($p.PrinterStatus -eq 'Normal' -or $p.WorkOffline -eq $false)
-        Paper     = $paper
+        Online    = $online
+        Paper     = @($paper)
         Duplex    = $duplex
         Color     = $color
     }
@@ -184,6 +221,8 @@ impl super::sumatra::PrinterLister for PowerShellPrinterLister {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::PrinterInfo;
+    use rusty_proto::options::PrintMedia;
 
     #[test]
     fn one_printer_is_read_from_a_single_object() {
@@ -219,6 +258,53 @@ mod tests {
         let printers = parse_printers(json).expect("the JSON is read");
         assert_eq!(printers.len(), 1);
         assert_eq!(printers[0].name, "Good");
+    }
+
+    #[test]
+    fn the_list_of_a_real_machine_is_read() {
+        // The shape of the answer of a real Windows 10 machine: a printer on a file port, a
+        // printer on a USB port and a printer on a network port.
+        let json = r#"{"printers":[
+          {"driver":"Microsoft Print To PDF","duplex_supported":false,"name":"rusty-printer kasir",
+           "online":true,"paper_sizes":[],"port":"C:\\ProgramData\\RustyPrinter\\client\\spool\\kasir\\out.pdf"},
+          {"driver":"EPSON L3210 Series","duplex_supported":true,"name":"EPSON L3210 Series",
+           "online":true,"paper_sizes":["A4","Letter"],"port":"USB002"},
+          {"driver":"Microsoft XPS Document Writer v4","duplex_supported":false,"name":"Microsoft XPS Document Writer",
+           "online":true,"paper_sizes":[],"port":"PORTPROMPT:"}]}"#;
+        let printers = parse_printers(json).expect("the JSON is read");
+        assert_eq!(printers.len(), 3);
+
+        assert_eq!(printers[0].name, "rusty-printer kasir");
+        assert!(printers[0].paper_sizes.is_empty());
+        assert!(!printers[0].duplex_supported);
+
+        assert_eq!(printers[1].name, "EPSON L3210 Series");
+        assert!(printers[1].duplex_supported, "the EPSON has a duplex");
+        assert_eq!(printers[1].paper_sizes, vec!["A4", "Letter"]);
+        assert!(printers[1].supports_media(PrintMedia::A4));
+
+        assert_eq!(printers[2].port, "PORTPROMPT:");
+    }
+
+    #[test]
+    fn a_printer_that_is_offline_is_taken_as_offline() {
+        let json = r#"[{"Name":"A","Online":false,"Paper":[],"Duplex":false}]"#;
+        let printers = parse_printers(json).expect("the JSON is read");
+        assert!(!printers[0].online);
+    }
+
+    #[test]
+    fn a_printer_with_a_duplex_is_found_by_its_paper() {
+        let printer = PrinterInfo {
+            name: "EPSON".to_string(),
+            driver: "EPSON".to_string(),
+            port: "USB002".to_string(),
+            online: true,
+            paper_sizes: vec!["A4".to_string(), "Letter".to_string()],
+            duplex_supported: true,
+        };
+        assert!(printer.supports_media(PrintMedia::Letter));
+        assert!(!printer.supports_media(PrintMedia::A3));
     }
 
     #[test]

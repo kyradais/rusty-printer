@@ -18,7 +18,10 @@ param(
     # then on the PATH.
     [string]$Sumatra = "",
     # The file to print. When it is empty a small PDF is made.
-    [string]$Document = ""
+    [string]$Document = "",
+    # The name of a real printer to print to as well, to prove the duplex on a printer that
+    # really has it. When it is empty this part is skipped.
+    [string]$RealPrinter = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -71,7 +74,17 @@ try {
     $names = @()
     try {
         $parsed = $printersRaw | ConvertFrom-Json
-        if ($parsed.printers) { $names = @($parsed.printers | ForEach-Object { $_.name }) }
+        if ($parsed.printers) {
+            foreach ($pr in $parsed.printers) {
+                $names += $pr.name
+                $paper = @($pr.paper_sizes) -join ", "
+                if (-not $paper) { $paper = "(none reported)" }
+                $duplex = "no"
+                if ($pr.duplex_supported) { $duplex = "yes" }
+                Say ("  printer: {0} | driver: {1} | paper: {2} | duplex: {3} | port: {4}" -f `
+                    $pr.name, $pr.driver, $paper, $duplex, $pr.port)
+            }
+        }
     } catch {
         Say "the list of the printers could not be read: $($_.Exception.Message)"
     }
@@ -228,11 +241,16 @@ try {
     if (Test-Path $outFile) {
         $bytes = [System.IO.File]::ReadAllBytes($outFile)
         $head = $bytes[0..([Math]::Min(7, $bytes.Length - 1))]
+        # The magic is shown in hex and in text. The check is on the text, because the hex has
+        # spaces in it and a pattern without spaces never matches.
         $magic = ($head | ForEach-Object { '{0:X2}' -f $_ }) -join ' '
-        Say "the PDF that came out: $($bytes.Length) bytes, first bytes: $magic"
-        if ($magic -notlike "252D504446*") {
+        $magicText = [System.Text.Encoding]::GetEncoding(28591).GetString($head[0..3])
+        Say "the PDF that came out: $($bytes.Length) bytes, first bytes: $magic ($magicText)"
+        if ($magicText -ne "%PDF") {
             Say "the file does not start with %PDF, so it is not a PDF."
             $ok = $false
+        } else {
+            Say "the file is a PDF."
         }
 
         # The number of pages, to see whether the two copies were made. This is an
@@ -252,6 +270,24 @@ try {
 
     $jobs = @(Get-Printer -Name $Printer -ErrorAction SilentlyContinue | Get-PrintJob -ErrorAction SilentlyContinue)
     Say "there are $($jobs.Count) jobs in the spooler of the printer"
+
+    # ---- the duplex on a printer that really has it --------------------------
+    # This part is optional and off by default, because it puts paper on a real printer.
+    if ($RealPrinter) {
+        Say "the duplex is tried on the real printer: $RealPrinter"
+        $realOut = & $cli print --printer $RealPrinter --copies 1 --sides duplexlong --color color --media A4 $Document 2>&1
+        Add-Content -Path $report -Value ($realOut | Out-String)
+        $realOut | ForEach-Object { Say "  $_" }
+        if ($LASTEXITCODE -ne 0) {
+            Say "the print on the real printer failed with the exit code $LASTEXITCODE"
+        } else {
+            Say "the print on the real printer was sent. The paper that comes out of it says"
+            Say "whether it is printed on both sides. Look at it and write the answer here:"
+            Say "  DUPLEX-RESULT: (filled in by hand)"
+        }
+    } else {
+        Say "the duplex was not tried on a real printer. Give -RealPrinter with the name of a printer to try it."
+    }
 
     Say "the result is: $(if ($ok) { 'PASSED' } else { 'FAILED' })"
 } catch {

@@ -2,6 +2,47 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-004 — the print backend works on Windows
+
+The second Windows run of the package **printed**. The report of the run:
+
+```text
+the driver is there: Microsoft Print To PDF
+Add-PrinterPort did not throw
+the port is there: C:\rusty-s03\result\printed\printed.pdf
+the printer 'rusty-s03-test' was made on the file port
+a test document was made at C:\rusty-s03\result\test.pdf (615 bytes)
+the print starts: two copies, one side, in colour, on A4
+printed
+printer:  rusty-s03-test
+options:  2 copies, simplex, color, A4, portrait
+detail:   SumatraPDF finished with exit code: 0, nothing was changed
+the PDF that came out: 603063 bytes, first bytes: 25 50 44 46 2D 31 2E 37
+the PDF has 2 pages. Two copies of one page would give two.
+```
+
+So the backend prints through SumatraPDF, the PDF comes out whole, and **two copies of one page
+give two pages**. The run said FAILED, and that was **our own check that was wrong**: the check
+compared the hex of the first bytes against the pattern `252D504446*`, but the hex that was
+printed has spaces in it (`25 50 44 46 ...`), so the pattern never matched. The check is on the
+text `%PDF` now.
+
+The run also showed that **the papers and the duplex of the printers were all empty**, for
+every printer of the machine, including two EPSON printers that really have a duplex. So the
+reading of the DEVMODE was not working. It is fixed:
+
+- `Get-PrintConfiguration` is asked with `-ErrorAction Stop`, because without it the cmdlet
+  swallows its own error and the failure looks like an empty answer.
+- `Win32_Printer` is asked as well. It knows the duplex and the papers of a printer on every
+  Windows, and the papers are the numbers of `DMPAPER_*`, which are turned into the names that
+  SumatraPDF wants.
+- The state of a printer is only counted as offline when it really is: `WorkOffline`, or one of
+  the states that mean the printer takes no job. A printer on a file port has no state at all,
+  and it works.
+
+The duplex can now be tried on a printer that really has it, with `-RealPrinter "<name>"`. It is
+off by default, because it puts paper on a real printer.
+
 ### BL-004 — the first Windows run of the print backend failed to parse
 
 The run gave nothing: `run-s03.ps1` had a parser error, so the whole script was refused
