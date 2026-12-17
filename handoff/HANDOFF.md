@@ -8,8 +8,8 @@
 
 ## In progress
 
-**BL-006 (S05 — the jobs of the server, the queue and the workers) is DONE in the code and
-proven on Linux.**
+**BL-006 (S05 — the jobs of the server, the queue and the workers) is DONE, and the run on
+a real Windows PASSED** (Windows 10.0.19045, the fourth run of the package, 2026-12-17).
 
 - `queue.rs` (one line per profile, the spool, the wait between two tries, the cleaning of the
   old documents), `worker.rs` (one worker per profile, one job at a time), the three job routes
@@ -22,12 +22,20 @@ proven on Linux.**
   waiting job was cancelled; a job of another client was `403`; a body that is not a PDF was
   `415`; an option that is not known was `400`.
 - 14 integration tests in `crates/rusty-server/tests/api_s05.rs`.
-- **Still open: the run on a real Windows**, where the backend is SumatraPDF and not the fake one
-  that writes the document into a folder. The package is ready:
+- **The run on a real Windows PASSED.** The PDF came out of the *Microsoft Print To PDF*
+  printer with 602723 bytes and `%PDF` at the start, and `pdfinfo` says that it has 2 pages of
+  A4, which is the two copies of one page. The two jobs came out in the order they came in;
+  the printer that is not there kept its job in the line and it could be cancelled; the
+  certificate was kept over the restart and the job of before the restart was still there; a
+  client that is not the owner of a job got `403`; and `415`, `400` and `401` all failed the
+  way they should. The report of the run says `the result is: PASSED`.
+- The package of that run:
   `/home/ubuntu/azalea-projects/s05-print.zip` (3245837 bytes, sha256
   `afbaf57c3814afcd2acf3f8c89e8dcefaa11c5f53d1702f70bf9eab5bbe09a7d`), with `run-s05.cmd` for
   the automatic run and `README-WINDOWS.md` for the manual one. The commit of the package is
-  `d6cb135`.
+  `d6cb135`, and it is built by `tools/s05/make-package.sh`.
+- **Still open: a CI that runs the package on Windows.** The four faults of the runs on
+  Windows would have been found there, and not by the hand of a person.
 - **The third run on Windows got as far as the print.** The PDF came out (602723 bytes), the
   two jobs came out in the order they came in, the certificate was kept over the restart,
   and `415`, `400` and `401` all failed the way they should. The one fault was in the test:

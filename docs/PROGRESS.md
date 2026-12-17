@@ -164,7 +164,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   - The cross build for `x86_64-pc-windows-gnu` is green (`rusty-server.exe`, 5728256 bytes).
   - **Still open:** the run on a real Windows. Only the folder of the data
     (`%ProgramData%`) and the certificate of the server on a real machine need Windows.
-- [~] **S05** — Server job intake, queue, workers. **The code is done and proven on Linux.**
+- [x] **S05** — Server job intake, queue, workers. **DONE: proven on Linux and on a real Windows.**
   See the section at the end of this file.
 - [ ] **S06** — Client core (CLI): discover, pair, upload.
 - [ ] **S07** — Client service: loopback IPP + printer install.
@@ -231,7 +231,52 @@ in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)
 
 ## S05 — Server job intake, queue, workers (2026-12-17)
 
-**The code is done and proven on Linux. The run on a real Windows is still open.**
+**DONE. The run on a real Windows PASSED** (Windows 10.0.19045, the fourth run of the
+package, 2026-12-17): the PDF came out of the *Microsoft Print To PDF* printer, and every
+check of the run was green.
+
+### What the run on Windows proved
+
+| what | how it came out |
+|---|---|
+| the printer on a file port | made on `C:\rusty-s05\result\printed\printed.pdf`, no printer of Windows was touched |
+| the trust of the certificate | the fingerprint of the file and the one of the answer are the same, so the pinning works |
+| the pairing | `201` and a token |
+| the first job | `202` with `{"job_id":1,"position":1}` and `X-Applied-Options: {"copies":2,"sides":"simplex","color":"color","media":"a4","orientation":"portrait"}` |
+| the second job | `202`, and the two jobs came out in the order they came in (07:24:29 and 07:24:31) |
+| **the print** | the PDF came out with 602723 bytes and `%PDF` at the start; `pdfinfo` says the producer is *Microsoft: Print To PDF*, that it has **2 pages** of A4, which is the two copies of one page |
+| a printer that is not there | the job stayed `queued` and it was not lost, and it could be cancelled (`200`, state `canceled`) |
+| the restart | the certificate was kept, so the clients keep trusting the server; the job of before the restart was still there and read with the token of the client that sent it (`200`) |
+| the rights of a client | a client that is not the owner of the job gets `403`, and that is the right answer |
+| the faults that have to fail | a body that is not a PDF → `415`, an option that is not known → `400`, a call without a token → `401` |
+
+The errors of the server and of the command line were empty, and the printer and the port of
+the test were removed at the end.
+
+### The faults that the runs on Windows found
+
+Four runs, and every run taught something that no test on this machine could have shown:
+
+1. **The transport of the client was `System.Net.Http`**, and it takes the proxy of the
+   machine, so a call to `127.0.0.1` went out to the proxy and came back as *"An error
+   occurred while sending the request"*. The transport is `curl.exe` now, which comes with
+   Windows 10, with the proxy switched off for the host of the server.
+2. **The star in an argument of a program of the machine is a list of the files of the
+   folder**, so `--noproxy "*"` gave curl 136 names to resolve and the call failed with
+   *"Could not resolve host: docs"*. The host is given and not the star now.
+3. **Windows PowerShell 5.1 takes the marks out of an argument of a program of the machine**,
+   so `{"copies":2}` came to the server as `{copies:2}` and the server said *"key must be a
+   string"*. The headers go into a file and curl reads them from there (`-H "@file"`), and the
+   body of the pairing goes into a file for the same reason. The newer PowerShell does not do
+   that, so this fault only shows up on Windows.
+4. **The check of the restart was wrong and not the server.** The test paired again after the
+   restart, got a new client, and read the job of before the restart with the token of that
+   new client. The server said `403`, and that is the right answer: a job belongs to the
+   client that sent it. The job was never gone, and it was proven on this machine too: the
+   old token reads the job with `200` after the restart, and the new token gets `403`.
+
+The first four faults were found before the package went to Windows, by running the helpers
+of the client against the real server on this machine:
 
 ### What was built
 
@@ -335,7 +380,7 @@ job, the header `X-Applied-Options` and the state of the job.
 
 ### Still open
 
-- **The run on a real Windows** with the *Microsoft Print to PDF*: the backend is the SumatraPDF
-  one there, and the fake backend that was used on Linux writes the document into a folder.
-  The package is ready, but nothing has run on Windows yet, so S05 stays `[~]`.
-- The duplex on a real printer is still open from S03.
+- The duplex on a real printer is still open from S03. It belongs to S07, where the duplex of
+  a job comes from the client.
+- A CI that runs the package on Windows on every commit. The four faults of the runs on
+  Windows would have been found there, and not by the hand of a person.

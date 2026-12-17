@@ -2,6 +2,26 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-006 — S05 is DONE, the run on a real Windows PASSED
+
+The fourth run of the package on Windows (10.0.19045) says `the result is: PASSED`.
+
+- The PDF came out of the *Microsoft Print To PDF* printer: 602723 bytes, `%PDF` at the
+  start, and `pdfinfo` says the producer is *Microsoft: Print To PDF*, that it has 2 pages of
+  A4, which is the two copies of one page.
+- The two jobs came out in the order they came in (07:24:29 and 07:24:31).
+- The printer that is not there kept its job in the line, and it could be cancelled.
+- The certificate was kept over the restart, and the job of before the restart was still
+  there and was read with the token of the client that sent it.
+- A client that is not the owner of a job got `403`, and that is the right answer.
+- A body that is not a PDF → `415`, an option that is not known → `400`, a call without a
+  token → `401`.
+- The errors of the server and of the command line were empty, and the printer and the port
+  of the test were removed at the end.
+
+**S05 is DONE.** The four runs on Windows found four faults that no test on this machine
+could have shown, and they are all fixed.
+
 ### BL-006 — the job of before the restart is read with the token of its own client
 
 The third run on Windows got as far as the print: the PDF came out (602723 bytes, a real
