@@ -70,6 +70,41 @@ Three things were read out of the source of SumatraPDF 3.6.1, and they are in th
 
 The numbers of the capabilities were checked against `wingdi.h` of the mingw-w64 headers.
 
+### BL-004 — S03 is done
+
+The run passed, and everything that was open is now closed except one thing that cannot be
+closed without paper and a pair of hands.
+
+**The list of the printers works.** All ten printers of the machine are there, and every one
+of them has its papers, taken from the names that the driver uses:
+
+- `EPSON L3210 Series`: 28 papers, the first is `A4 210 x 297 mm`
+- `\\19.77.27.237\\EPSON L360 Series`: 22 papers
+- `\\19.77.27.40\\EPSON L3210 Series`: 28 papers
+- `Microsoft Print to PDF`: 10 papers
+- `Microsoft XPS Document Writer`: 107 papers
+- `Fax`: 69 papers
+- `OneNote (Desktop)`: 10, `OneNote for Windows 10`: 2
+- `rusty-printer kasir`: 10, `rusty-printer struk`: 10
+
+`abilities_error` is `null` for every one of them, and `counts_agree` is `true` for every one
+of them, so SumatraPDF will not give up on any of them.
+
+**The print works.** SumatraPDF left with the code 0, the PDF came out whole with 603063 bytes
+and `%PDF-1.7`, and `pdfinfo` says it has two pages and that the page is A4 (595.32 x 841.92
+points). Two copies of one page made two pages, so the copies are honoured. The producer of
+the PDF is `Microsoft: Print To PDF`.
+
+**The duplex is still not proven, and the software cannot prove it.** Every printer of the
+machine answers 0 for the duplex, and the `Fax` answers -1. What that says is that the driver
+of those printers reports one way of printing. Whether the printer can print on both sides on
+its own is a fact about the printer, and not about the driver, and it is not known here. It
+has to be answered by a real print and a real sheet.
+
+So the server will never send a duplex that the driver does not report, and a job that asks
+for a duplex on a printer that does not report one is printed on one side, with a note about
+it. That is the safe thing to do, and it is what the supervisor already does.
+
 ### BL-004 — a check for the variables of the scripts
 
 The run of the package failed before it did anything:

@@ -173,12 +173,30 @@ compared the hex of the first bytes against `252D504446*`, but the hex it printe
 it, so the pattern never matched. The check is on the text `%PDF` now.
 
 **The duplex is not proven yet**, and that is the one part of the acceptance that is still open.
-The machine of the run has two EPSON printers that really have a duplex, and the backend takes
-the duplex of the printer over the duplex that was asked for, so the *Microsoft Print To PDF*
-printer cannot prove it. The test has a `-RealPrinter` argument for that, and it is off by
-default because it puts paper on a real printer. So the duplex is a **manual test on a real
-printer**, and it belongs to the paper of the server (S07), where the duplex of a job comes from
-the client.
+Every printer of the machine answers 0 for the duplex, and the `Fax` answers -1. What that
+says is that the driver of those printers reports one way of printing. Whether the printer can
+print on both sides on its own is a fact about the printer, and not about the driver, and it is
+not known here: it has to be answered by a real print and a real sheet. The test has a
+`-RealPrinter` argument for that, and it is off by default because it puts paper on a real
+printer. So the duplex is a **manual test on a real printer**, and it belongs to the paper of
+the server (S07), where the duplex of a job comes from the client.
+
+**The final run passed (2026-12-17).** The list of the printers gives all ten printers of the
+machine, and every one of them has its papers, taken from the names that the driver uses:
+`EPSON L3210 Series` 28, `EPSON L360 Series` 22, `EPSON L3210 Series` (network) 28,
+`Microsoft Print to PDF` 10, `Microsoft XPS Document Writer` 107, `Fax` 69,
+`OneNote (Desktop)` 10, `OneNote for Windows 10` 2, `rusty-printer kasir` 10,
+`rusty-printer struk` 10. `abilities_error` is `null` for every one of them and
+`counts_agree` is `true` for every one of them. The print works: SumatraPDF left with the
+code 0, the PDF came out whole with 603063 bytes and `%PDF-1.7`, `pdfinfo` says two pages and
+A4 (595.32 x 841.92 points), and two copies of one page made two pages.
+
+**What the runs found and that is now fixed:** the papers and the duplex were empty for every
+printer, because the abilities of a printer are read with `DeviceCapabilities` and not with
+the DEVMODE; the script that asks the print system is run with `-File` and not with
+`-Command`; the property of the configuration is `DuplexingMode` and not `Duplexing`; the
+size of a paper is eight bytes and not four, and the wrong size killed the process; a variable
+of a script was used before it was given a value, and there is a check for that now.
 
 The first Windows run of the package failed to parse (`$originalPort:` inside a string), so
 PowerShell is now on the build machine and `tools/check-ps-syntax.ps1` parses every script of

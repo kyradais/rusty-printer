@@ -81,6 +81,21 @@ print system itself. Use it before guessing again.
 **The Windows run of the package passed.** SumatraPDF left with the code 0, the PDF came out
 whole with 603063 bytes and `%PDF-1.7`, and two copies of one page made two pages.
 
+**The run PASSED, and S03 is done.** The list of the printers works: all ten printers of the
+machine are there, and every one of them has its papers, taken from the names that the driver
+uses. `abilities_error` is `null` for every one of them and `counts_agree` is `true` for every
+one of them, so SumatraPDF will not give up on any of them. The print works: SumatraPDF left
+with the code 0, the PDF came out whole with 603063 bytes and `%PDF-1.7`, and `pdfinfo` says it
+has two pages and that the page is A4 (595.32 x 841.92 points). Two copies of one page made
+two pages.
+
+The duplex is still not proven, and the software cannot prove it: every printer of the machine
+answers 0 for the duplex, and the `Fax` answers -1. What that says is that the driver reports
+one way of printing. Whether the printer can print on both sides on its own is a fact about
+the printer, and not about the driver, and it is not known here. The server never sends a
+duplex that the driver does not report, and a job that asks for one is printed on one side
+with a note about it.
+
 **The run of the package failed before it did anything.** The variable `$outDir` was used on
 line 128 of `run-s03.ps1` and was never given a value; the name of the folder of the result
 in that script is `$ResultFolder`. It was a fault of ours, and it cost a run of the human.

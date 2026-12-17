@@ -89,6 +89,26 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     every variable that is used before it is given a value. The parser of the scripts was
     not enough for that, because a script that parses can still use a variable that was
     never given a value. It was tested against the fault itself, and the check is in the CI.
+  - **The run PASSED, and S03 is done.**
+    - **The list of the printers works.** All ten printers of the machine are there, and every
+      one of them has its papers, taken from the names that the driver uses. `abilities_error`
+      is `null` for every one of them and `counts_agree` is `true` for every one of them, so
+      SumatraPDF will not give up on any of them.
+      - `EPSON L3210 Series`: 28 papers, the first is `A4 210 x 297 mm`
+      - `\\19.77.27.237\\EPSON L360 Series`: 22 papers
+      - `\\19.77.27.40\\EPSON L3210 Series`: 28 papers
+      - `Microsoft Print to PDF`: 10, `Microsoft XPS Document Writer`: 107, `Fax`: 69
+      - `OneNote (Desktop)`: 10, `OneNote for Windows 10`: 2
+      - `rusty-printer kasir`: 10, `rusty-printer struk`: 10
+    - **The print works.** SumatraPDF left with the code 0, the PDF came out whole with 603063
+      bytes and `%PDF-1.7`, and `pdfinfo` says it has two pages and that the page is A4
+      (595.32 x 841.92 points). Two copies of one page made two pages.
+    - **The duplex is still not proven, and the software cannot prove it.** Every printer of
+      the machine answers 0 for the duplex, and the `Fax` answers -1. What that says is that
+      the driver reports one way of printing. Whether the printer can print on both sides on
+      its own is a fact about the printer, and not about the driver. The server never sends a
+      duplex that the driver does not report, and a job that asks for one is printed on one
+      side with a note about it.
   - **The package is rebuilt:** `/home/ubuntu/azalea-projects/s03-print.zip`, 267811 bytes,
     sha256 `26f3186dd7a5e8614a02c3aad07a117624673df0e2ba2c8e3244230eb2bb1127`.
   - `diagnose-printers.cmd` was added: it only reads, and writes down what the machine says
