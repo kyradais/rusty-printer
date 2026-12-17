@@ -2,11 +2,25 @@
 
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
-- Last updated: 2026-12-16 17:40 by Hermes Agent
-- Branch: `main` | Last commit: see `git log -1` (the spike fix for the IPP port monitor, BL-003)
-- Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (12 suites green) and `cargo build --release --target x86_64-pc-windows-gnu -p rusty-client --bin spike` all pass
+- Last updated: 2026-12-17 by Hermes Agent
+- Branch: `main` | Last commit: see `git log -1`
+- Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (19 suites green), and the cross build for `x86_64-pc-windows-gnu` of `rusty-cli` and `rusty-server`
 
 ## In progress
+
+**BL-005 (S04 — the core of the server) is DONE in the code and proven on Linux.** The run on
+a real Windows is still open, and only two things need it: the folder of the data
+(`%ProgramData%\rusty-printer`) and the certificate of the server on a real machine.
+
+- `config.rs`, `db.rs` (SQLite, built into the program, WAL), `tls.rs` (the certificate of the
+  server and its fingerprint), `auth.rs` (Argon2id for the PIN, the tokens, the book of the
+  wrong PINs), `api.rs`, `server.rs` and `main.rs` (the command line) are written.
+- **Proven by a real run with `curl` over HTTPS:** `GET /info` 200 · `POST /pair` with a wrong
+  PIN 401 · with the right PIN 201 and a token · `GET /profiles` with the token 200 · without
+  the token 401 · a token that was taken away 401 · six wrong PINs from one address gave
+  `401 401 401 401 429 429`, and the right PIN while it was locked out was still 429.
+- 10 integration tests in `crates/rusty-server/tests/api_s04.rs`. They run everywhere, because
+  they do not need the print system and they do not need a network.
 
 **BL-004 (S03 — the print backend) is DONE.** It was proven on Windows on 2026-12-17.
 

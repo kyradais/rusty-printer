@@ -508,6 +508,15 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 - **Acceptance:** with `curl`/a test client: wrong PIN → 401 and lockout after 5 tries; correct PIN → token; token works on `/profiles`; revoked token → 401.
 - **Verify:** integration tests with the fake backend (cross-platform).
 - **Do not:** implement jobs or UI.
+- **Status (2026-12-17): the acceptance is met and proven on Linux.** The server stood up and
+  answered over HTTPS with `curl`: `GET /info` 200, a wrong PIN 401, the right PIN 201 and a
+  token, `/profiles` with the token 200 and without the token 401, a token that was taken away
+  401, and six wrong PINs from one address gave `401 401 401 401 429 429` with the right PIN
+  still 429 while the address was locked out. The command line of the server has the
+  subcommands of the specification. The cross build for `x86_64-pc-windows-gnu` is green.
+  **Still open: the run on a real Windows**, where only the folder of the data
+  (`%ProgramData%\rusty-printer`) and the certificate of the server on a real machine are
+  different from what was proven.
 
 #### S05 — Server job intake, queue, workers
 - **Read:** §5.1 (jobs), §5.3, §5.4.

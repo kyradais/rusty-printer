@@ -1,5 +1,317 @@
-//! rusty-printer server binary.
+//! The server binary.
+//!
+//! ```text
+//! rusty-server serve
+//! rusty-server profile add --name "Kasir" --printer "EPSON L3210 Series"
+//! rusty-server profile list
+//! rusty-server profile remove <id>
+//! rusty-server pin set 123456
+//! rusty-server pin clear
+//! rusty-server client list
+//! rusty-server client revoke <id>
+//! ```
+//!
+//! The command line is here so that the server can be run without the tray and without the
+//! admin page. The tray and the page come later and use the same code underneath.
 
-fn main() {
-    println!("rusty-server");
+use std::process::ExitCode;
+
+use rusty_proto::options::PrintOptions;
+
+use rusty_server::api;
+use rusty_server::auth;
+use rusty_server::config::{self, Config};
+use rusty_server::db::{self, Profile};
+use rusty_server::server;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The text of the help.
+const HELP: &str = "\
+rusty-server — the server of rusty-printer
+
+usage:
+  rusty-server serve
+  rusty-server profile add --name <name> --printer <windows printer> [--id <id>]
+  rusty-server profile list
+  rusty-server profile remove <id>
+  rusty-server pin set <pin>
+  rusty-server pin clear
+  rusty-server client list
+  rusty-server client revoke <id>
+  rusty-server info
+
+the options:
+  --data-dir <folder>   the folder of the server. It is %ProgramData%\\rusty-printer
+                        on Windows, and ~/.local/share/rusty-printer everywhere else.
+";
+
+/// Run the command line.
+fn run(args: &[String]) -> Result<(), String> {
+    let Some(command) = args.first() else {
+        print!("{HELP}");
+        return Ok(());
+    };
+
+    let rest = &args[1..];
+    match command.as_str() {
+        "serve" => serve(rest),
+        "profile" => profile(rest),
+        "pin" => pin(rest),
+        "client" => client(rest),
+        "info" => info(rest),
+        "help" | "--help" | "-h" => {
+            print!("{HELP}");
+            Ok(())
+        }
+        other => Err(format!("'{other}' is not a command of the server")),
+    }
+}
+
+/// The configuration of the server, with the folder that was given on the command line.
+fn config_of(args: &[String]) -> Result<Config, String> {
+    let mut config = Config::default();
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--data-dir" {
+            index += 1;
+            let folder = args
+                .get(index)
+                .ok_or_else(|| "--data-dir wants a folder".to_string())?;
+            config.data_dir = std::path::PathBuf::from(folder);
+        }
+        index += 1;
+    }
+    config::load(&mut config)?;
+    Ok(config)
+}
+
+/// The value of a named option of the command line.
+fn option(args: &[String], name: &str) -> Option<String> {
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == name {
+            return args.get(index + 1).cloned();
+        }
+        index += 1;
+    }
+    None
+}
+
+/// The first argument that is not an option.
+///
+/// The caller gives the arguments without the subcommand, so the value is the first one.
+fn positional(args: &[String]) -> Option<String> {
+    let mut index = 0;
+    while index < args.len() {
+        if args[index].starts_with("--") {
+            index += 2;
+            continue;
+        }
+        return Some(args[index].clone());
+    }
+    None
+}
+
+/// Start the server and listen.
+fn serve(args: &[String]) -> Result<(), String> {
+    let config = config_of(args)?;
+
+    let runtime = tokio::runtime::Runtime::new()
+        .map_err(|e| format!("the runtime of the server cannot be made: {e}"))?;
+
+    runtime.block_on(async move {
+        let server = server::build(&config)?;
+        println!("the server listens on {}", server.address);
+        println!("the certificate: {}", server.tls.fingerprint_plain());
+        println!("the data folder: {}", config.data_dir.display());
+        let address = server::listen(server)
+            .await
+            .map_err(|e| format!("the server cannot listen: {e}"))?;
+        println!("the server is listening on {address}");
+        tokio::signal::ctrl_c()
+            .await
+            .map_err(|e| format!("the server cannot stop: {e}"))?;
+        Ok(())
+    })
+}
+
+/// The commands of the profiles.
+fn profile(args: &[String]) -> Result<(), String> {
+    let what = args.first().map(String::as_str).unwrap_or("");
+    let config = config_of(args)?;
+    let connection = db::open(&config.database_path()).map_err(|e| e.to_string())?;
+
+    match what {
+        "add" => {
+            let name =
+                option(args, "--name").ok_or_else(|| "profile add wants a --name".to_string())?;
+            let printer = option(args, "--printer")
+                .ok_or_else(|| "profile add wants a --printer".to_string())?;
+            let id = option(args, "--id").unwrap_or_else(api::new_id);
+            let profile = Profile {
+                id: id.clone(),
+                name,
+                windows_printer: printer.clone(),
+                enabled: true,
+                defaults: PrintOptions::default(),
+                created_at: api::now(),
+            };
+            db::insert_profile(&connection, &profile).map_err(|e| e.to_string())?;
+            db::audit(
+                &connection,
+                &api::now(),
+                "admin",
+                "profile.add",
+                &format!("the profile '{id}' for '{printer}'"),
+            )
+            .map_err(|e| e.to_string())?;
+            println!("the profile '{id}' is added for the printer '{printer}'");
+            Ok(())
+        }
+        "list" => {
+            let profiles = db::list_profiles(&connection).map_err(|e| e.to_string())?;
+            if profiles.is_empty() {
+                println!("there is no profile yet");
+            }
+            for p in profiles {
+                println!(
+                    "{}\t{}\t{}\t{}",
+                    p.id,
+                    if p.enabled { "on" } else { "off" },
+                    p.name,
+                    p.windows_printer
+                );
+            }
+            Ok(())
+        }
+        "remove" => {
+            let id = positional(&args[1..])
+                .ok_or_else(|| "profile remove wants the id of the profile".to_string())?;
+            db::delete_profile(&connection, &id).map_err(|e| e.to_string())?;
+            db::audit(
+                &connection,
+                &api::now(),
+                "admin",
+                "profile.remove",
+                &format!("the profile '{id}'"),
+            )
+            .map_err(|e| e.to_string())?;
+            println!("the profile '{id}' is removed");
+            Ok(())
+        }
+        other => Err(format!("'profile {other}' is not a command")),
+    }
+}
+
+/// The commands of the PIN.
+fn pin(args: &[String]) -> Result<(), String> {
+    let what = args.first().map(String::as_str).unwrap_or("");
+    let config = config_of(args)?;
+    let connection = db::open(&config.database_path()).map_err(|e| e.to_string())?;
+
+    match what {
+        "set" => {
+            let value =
+                positional(&args[1..]).ok_or_else(|| "pin set wants the PIN".to_string())?;
+            if value.len() < 4 || !value.chars().all(|c| c.is_ascii_digit()) {
+                return Err("the PIN must be at least four digits".to_string());
+            }
+            let hash = auth::hash_pin(&value)?;
+            db::set_setting(&connection, auth::PIN_SETTING_KEY, &hash)
+                .map_err(|e| e.to_string())?;
+            db::audit(
+                &connection,
+                &api::now(),
+                "admin",
+                "pin.set",
+                "the PIN of the server was set",
+            )
+            .map_err(|e| e.to_string())?;
+            println!("the PIN is set");
+            Ok(())
+        }
+        "clear" => {
+            db::delete_setting(&connection, auth::PIN_SETTING_KEY).map_err(|e| e.to_string())?;
+            db::audit(
+                &connection,
+                &api::now(),
+                "admin",
+                "pin.clear",
+                "the PIN of the server was cleared",
+            )
+            .map_err(|e| e.to_string())?;
+            println!("the PIN is cleared, so nobody can pair");
+            Ok(())
+        }
+        other => Err(format!("'pin {other}' is not a command")),
+    }
+}
+
+/// The commands of the clients.
+fn client(args: &[String]) -> Result<(), String> {
+    let what = args.first().map(String::as_str).unwrap_or("");
+    let config = config_of(args)?;
+    let connection = db::open(&config.database_path()).map_err(|e| e.to_string())?;
+
+    match what {
+        "list" => {
+            let clients = db::list_clients(&connection).map_err(|e| e.to_string())?;
+            if clients.is_empty() {
+                println!("no client has paired yet");
+            }
+            for c in clients {
+                println!(
+                    "{}\t{}\t{}\t{}",
+                    c.id,
+                    if c.revoked { "revoked" } else { "ok" },
+                    c.name,
+                    c.last_seen.unwrap_or_else(|| "never".to_string())
+                );
+            }
+            Ok(())
+        }
+        "revoke" => {
+            let id = positional(&args[1..])
+                .ok_or_else(|| "client revoke wants the id of the client".to_string())?;
+            db::revoke_client(&connection, &id).map_err(|e| e.to_string())?;
+            db::audit(
+                &connection,
+                &api::now(),
+                "admin",
+                "client.revoke",
+                &format!("the client '{id}'"),
+            )
+            .map_err(|e| e.to_string())?;
+            println!("the token of the client '{id}' does not work any more");
+            Ok(())
+        }
+        other => Err(format!("'client {other}' is not a command")),
+    }
+}
+
+/// Say what the server is.
+fn info(args: &[String]) -> Result<(), String> {
+    let config = config_of(args)?;
+    let connection = db::open(&config.database_path()).map_err(|e| e.to_string())?;
+    let server_id = db::get_setting(&connection, "server_id")
+        .map_err(|e| e.to_string())?
+        .unwrap_or_else(|| "not made yet".to_string());
+    let pin = db::get_setting(&connection, auth::PIN_SETTING_KEY)
+        .map_err(|e| e.to_string())?
+        .is_some();
+    println!("the identity of the server: {server_id}");
+    println!("the name of the server: {}", config.name);
+    println!("the data folder: {}", config.data_dir.display());
+    println!("a client can pair: {}", if pin { "yes" } else { "no" });
+    Ok(())
 }

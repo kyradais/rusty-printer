@@ -1,5 +1,6 @@
 //! Shared types for rusty-printer: API DTOs, job states, error codes, constants.
 
+pub mod api;
 pub mod options;
 
 pub const DEFAULT_API_PORT: u16 = 47631;

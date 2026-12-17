@@ -10,7 +10,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-002 | FEATURE | P1 | `rusty-ipp`: minimal IPP codec | S01 | DONE | Hermes Agent | 2026-12-16 |
 | BL-003 | FEATURE | P0 | Loopback IPP spike (GATE) — **CLOSED, the path did not survive** | S02 | DONE | Hermes Agent | 2026-12-16 |
 | BL-004 | FEATURE | P1 | PrintBackend, printer list, SumatraPDF printing | S03 | DONE | Hermes Agent | 2026-12-17 |
-| BL-005 | FEATURE | P1 | Server core: config, DB, TLS, pairing | S04 | PROPOSED | - | 2026-12-16 |
+| BL-005 | FEATURE | P1 | Server core: config, DB, TLS, pairing | S04 | DONE | Hermes Agent | 2026-12-17 |
 | BL-006 | FEATURE | P1 | Server job intake, queue, workers | S05 | PROPOSED | - | 2026-12-16 |
 | BL-007 | FEATURE | P1 | Client core (CLI): discover, pair, upload | S06 | PROPOSED | - | 2026-12-16 |
 | BL-008 | FEATURE | P1 | Client service: loopback IPP + printer install | S07 | PROPOSED | - | 2026-12-16 |
@@ -206,3 +206,52 @@ PowerShell is now on the build machine and `tools/check-ps-syntax.ps1` parses ev
 printer of the machine, including the EPSON printers that really have a duplex. The reading of
 the DEVMODE was not working. `Get-PrintConfiguration` is now asked with `-ErrorAction Stop`, and
 `Win32_Printer` is asked as well for the duplex and for the papers.
+### BL-005 Server core: config, DB, TLS, pairing (S04)
+- Description: the settings of the server, the database, the certificate of the server, the PIN, the tokens, and the API of the pairing.
+- Done criteria: the server stands up and serves HTTPS; the wrong PIN is 401 and the right PIN gives a token; five wrong PINs lock the address out; the token reads the profiles and a token that was taken away does not work.
+- Related files: `crates/rusty-server/src/{config,db,tls,auth,api,server,main}.rs`, `crates/rusty-server/tests/api_s04.rs`
+- Status history: 2026-12-16: PROPOSED → 2026-12-17: READY → IN_PROGRESS → **DONE (2026-12-17)**
+
+**What is done (2026-12-17):**
+- `config.rs` — the settings of the server, the folder of the data (`%ProgramData%\rusty-printer` on
+  Windows, `~/.local/share/rusty-printer` everywhere else), the paths of the database, the
+  certificate and the spool.
+- `db.rs` — the database is SQLite and it is built into the program, so nothing has to be
+  installed on the machine of the server. It runs in the WAL mode. The tables are `profiles`,
+  `clients`, `jobs`, `settings` and `audit`. The identity of the server is made once and is
+  kept in `settings`.
+- `tls.rs` — the certificate of the server is made by the server itself with `rcgen` when it
+  is not there yet, and it is kept afterwards, because the clients pin its fingerprint. The
+  fingerprint is the SHA-256 of the bytes of the certificate.
+- `auth.rs` — the PIN is hashed with Argon2id and only the hash is kept. The token is 32
+  random bytes and only its SHA-256 is kept. The book of the wrong PINs is in memory and it
+  locks an address out for five minutes after five wrong PINs.
+- `api.rs` — `GET /api/v1/info`, `POST /api/v1/pair`, `GET /api/v1/profiles`. The token goes
+  in the `Authorization` header as `Bearer`.
+- `server.rs` — the bootstrap and the listener, HTTPS with `axum-server` and rustls. The
+  address of the client comes from `ConnectInfo<SocketAddr>`, so the lockout is per address.
+- `main.rs` — the command line: `serve`, `profile add|list|remove`, `pin set|clear`,
+  `client list|revoke`, `info`.
+
+**The proof (2026-12-17), the server was run for real and the answers came from `curl`:**
+
+```
+GET  /api/v1/info             200  {"server_id":"93636fe1…","pairing_enabled":true,…}
+POST /api/v1/pair (wrong PIN) 401
+POST /api/v1/pair (right PIN) 201  {"client_id":"…","token":"…"}
+GET  /api/v1/profiles (token) 200  {"profiles":[{"id":"…","name":"Kasir",…}]}
+GET  /api/v1/profiles (none)  401
+```
+
+The lockout was measured with six wrong PINs from one address: `401 401 401 401 429 429`,
+and the right PIN while it was locked out was still 429.
+
+**The tests:** 10 integration tests in `crates/rusty-server/tests/api_s04.rs`. They run
+everywhere, because they do not need the print system and they do not need a network: the
+router is called directly with the address of the client written in by hand.
+
+**What is still open for S04:** the run on a real Windows machine. The parts that need
+Windows are the folder of the data (`%ProgramData%`) and the certificate of the server on a
+real machine. Nothing else of S04 needs Windows, and the cross build for
+`x86_64-pc-windows-gnu` is green.
+

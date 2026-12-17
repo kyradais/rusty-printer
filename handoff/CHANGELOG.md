@@ -2,6 +2,102 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-005 — the core of the server: config, database, certificate and pairing
+
+S04 is done in the code, and it is proven by a run on this machine. The server stands up,
+it serves HTTPS with its own certificate, it gives a token for the right PIN, it refuses the
+wrong one, and it locks an address out after five wrong PINs.
+
+**What was built** (`crates/rusty-server/src/`):
+
+| file | what it is |
+|---|---|
+| `config.rs` | the settings of the server, the folder of the data, the paths |
+| `db.rs` | the database: the profiles, the clients, the jobs, the settings, the audit |
+| `tls.rs` | the certificate of the server and the fingerprint of it |
+| `auth.rs` | the hash of the PIN, the tokens, the book of the wrong PINs |
+| `api.rs` | the routes of the API |
+| `server.rs` | the bootstrap, the listener and the TLS |
+| `main.rs` | the command line of the server |
+
+The database is SQLite and it is built into the program, so there is nothing to install on
+the machine of the server. It runs in the WAL mode, so a read does not stop a write.
+
+The certificate is made by the server itself when it is not there yet, and it is kept
+afterwards. The clients pin its fingerprint when they pair, so a new certificate would look
+like another server. The fingerprint is the SHA-256 of the bytes of the certificate, and it
+is written with a colon between every byte.
+
+The PIN is hashed with Argon2id, and only the hash is kept. The token of a client is 32
+random bytes, and only the SHA-256 of it is kept, so the database never holds a token that
+could be used.
+
+**The API that is there now:**
+
+| route | what it does |
+|---|---|
+| `GET /api/v1/info` | it says that the server is there. It is open to everybody. |
+| `POST /api/v1/pair` | it takes the PIN and gives a token. |
+| `GET /api/v1/profiles` | it gives the profiles. The token has to be in the header. |
+
+**The lockout.** Five wrong PINs from one address lock that address out for five minutes, and
+the right PIN does not open it while it is locked. The book of the wrong PINs is in memory,
+and it is gone when the server stops, so a restart gives every address a clean sheet.
+
+**The proof.** The server was run for real, on this machine, and the answers came from
+`curl` over HTTPS with the certificate of the server:
+
+```
+the server listens on 0.0.0.0:47631
+the certificate: 4b023c1dba239f03c393e73d4821234776b98b687df0daf99518398bec2c8300
+```
+
+```
+GET  /api/v1/info             200  {"server_id":"93636fe1…","pairing_enabled":true,…}
+POST /api/v1/pair (wrong PIN) 401
+POST /api/v1/pair (right PIN) 201  {"client_id":"…","token":"…"}
+GET  /api/v1/profiles (token) 200  {"profiles":[{"id":"…","name":"Kasir",…}]}
+GET  /api/v1/profiles (none)  401
+```
+
+The lockout was measured with six wrong PINs from one address:
+`401 401 401 401 429 429`, and the right PIN while it was locked out was still 429.
+
+**The command line of the server:**
+
+```
+rusty-server serve
+rusty-server profile add --name "Kasir" --printer "EPSON L3210 Series"
+rusty-server profile list
+rusty-server profile remove <id>
+rusty-server pin set 123456
+rusty-server pin clear
+rusty-server client list
+rusty-server client revoke <id>
+rusty-server info
+```
+
+**Seven faults of ours were found by the tests and are fixed:**
+
+1. `SocketAddr::from` is not a constant function, so it could not be used for the address of
+   the client in the tests.
+2. Two tests that ran at the same time used the same folder of the database, and one of them
+   took the PIN of the other away. Every test has a number of its own now.
+3. The year in the test of the date was one year too early, and the test of the leap day was
+   right. The date is right now, and it is checked against the answer of the system.
+4. The fingerprint was written with two bytes in every group, and it came out with 79
+   characters. It is one byte in every group now, and it comes out with 95.
+5. The name of the machine was looked for in the text of the certificate, and it is in the
+   bytes of it. The bytes are looked at now.
+6. The subcommand of the command line was not left out, so `pin set 123456` was read as the
+   command `pin 123456`.
+7. The identity of the server was made when the server was built and not when the database
+   was opened, so the `info` command said that the identity was not made yet.
+
+**The tests:** 10 integration tests in `crates/rusty-server/tests/api_s04.rs` that run
+everywhere, because they do not need the print system and they do not need a network. 19
+suites are green.
+
 ### BL-004 — the print system was asked through the wrong door
 
 The Windows run of the package **passed**: SumatraPDF left with the code 0, the PDF came out

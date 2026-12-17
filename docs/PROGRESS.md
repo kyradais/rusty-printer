@@ -147,7 +147,23 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 ## Milestone M2 — Pair and print end-to-end (no GUI)
 
-- [ ] **S04** — Server core: config, DB, TLS, pairing.
+- [~] **S04** — Server core: config, DB, TLS, pairing. **The code is done and proven on
+  Linux (2026-12-17); the run on a real Windows is still open.**
+  - `config.rs`, `db.rs` (SQLite, built in, WAL), `tls.rs` (the certificate of the server and
+    its fingerprint), `auth.rs` (Argon2id for the PIN, tokens, the book of the wrong PINs),
+    `api.rs`, `server.rs`, `main.rs` (the command line).
+  - The database is built into the program, so nothing has to be installed on the machine of
+    the server.
+  - **Proven by a real run with `curl` over HTTPS:**
+    `GET /info` 200 · `POST /pair` with a wrong PIN 401 · with the right PIN 201 and a token ·
+    `GET /profiles` with the token 200 · without the token 401 · a token that was taken away
+    401 · six wrong PINs from one address gave `401 401 401 401 429 429`, and the right PIN
+    while it was locked out was still 429.
+  - 10 integration tests in `crates/rusty-server/tests/api_s04.rs` that run everywhere,
+    because they do not need the print system and they do not need a network.
+  - The cross build for `x86_64-pc-windows-gnu` is green (`rusty-server.exe`, 5728256 bytes).
+  - **Still open:** the run on a real Windows. Only the folder of the data
+    (`%ProgramData%`) and the certificate of the server on a real machine need Windows.
 - [ ] **S05** — Server job intake, queue, workers.
 - [ ] **S06** — Client core (CLI): discover, pair, upload.
 - [ ] **S07** — Client service: loopback IPP + printer install.
