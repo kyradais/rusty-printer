@@ -5,6 +5,7 @@
 //! (BLUEPRINT §4: "every Windows-facing trait has a cross-platform fake").
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::Mutex;
 
 use rusty_proto::options::PrintOptions;
@@ -19,6 +20,8 @@ pub struct FakePrintBackend {
     printers: Vec<PrinterInfo>,
     /// What the last print did, so a test can look at it.
     last: Mutex<Option<(String, PrintOptions)>>,
+    /// How many documents were written, so two prints do not write to the same file.
+    count: AtomicU64,
 }
 
 impl FakePrintBackend {
@@ -35,6 +38,7 @@ impl FakePrintBackend {
                 duplex_supported: true,
             }],
             last: Mutex::new(None),
+            count: AtomicU64::new(0),
         }
     }
 
@@ -75,8 +79,14 @@ impl PrintBackend for FakePrintBackend {
             .map_err(|e| PrintError::Failed(format!("the output folder could not be made: {e}")))?;
 
         // The name is a number and not the name of the document, so nothing that comes from
-        // outside can end up in a path.
-        let name = format!("printed-{}.pdf", std::process::id());
+        // outside can end up in a path. The number is counted up, because two prints that
+        // happen at the same time would otherwise write to the same file.
+        let name = format!(
+            "printed-{}-{}.pdf",
+            std::process::id(),
+            self.count
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        );
         let target = self.output.join(name);
         std::fs::copy(document, &target)
             .map_err(|e| PrintError::Failed(format!("the document could not be copied: {e}")))?;
@@ -112,7 +122,12 @@ mod tests {
 
     #[test]
     fn the_document_ends_up_in_the_output_folder() {
-        let dir = std::env::temp_dir().join(format!("rusty-fake-{}", std::process::id()));
+        // The name of the folder has the name of the test in it, because the tests of this
+        // file run at the same time and they would take each other's folder away.
+        let dir = std::env::temp_dir().join(format!(
+            "rusty-fake-{}-in-the-output-folder",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         let source = dir.join("source.pdf");
         std::fs::create_dir_all(&dir).expect("the folder is made");
@@ -135,7 +150,8 @@ mod tests {
 
     #[test]
     fn a_printer_that_is_not_there_is_refused() {
-        let dir = std::env::temp_dir().join(format!("rusty-fake-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rusty-fake-{}-no-such-printer", std::process::id()));
         std::fs::create_dir_all(&dir).expect("the folder is made");
         let source = dir.join("source.pdf");
         std::fs::write(&source, b"%PDF-1.4").expect("the file is written");

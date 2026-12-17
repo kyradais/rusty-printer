@@ -50,8 +50,11 @@ public static class RustyPrint {
 '@ -ErrorAction SilentlyContinue
 
 # The numbers of the capability, from wingdi.h.
+#
+# DC_DUPLEX is 7. The number 6 is DC_BINS, which is the number of the paper trays, and
+# asking for that gives the number of the trays and not the answer about the duplex.
 $DC_PAPERS = 2
-$DC_DUPLEX = 6
+$DC_DUPLEX = 7
 
 # Asks the printer what it can do.
 #
@@ -82,11 +85,15 @@ function Get-PrinterAbilities([string]$Name) {
                 [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)
             }
         }
-        # The duplex: one way of printing means no both sides.
+        # The duplex. The documentation of Windows says the return value is 1 when the
+        # printer can print on both sides and 0 when it cannot. SumatraPDF asks the same
+        # question and takes anything above 0 as a yes, so the same is done here: the
+        # supervisor must not say that a printer cannot print on both sides while SumatraPDF
+        # is willing to do it.
         $duplexWays = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_DUPLEX, [IntPtr]::Zero, [IntPtr]::Zero)
         return [pscustomobject]@{
             Papers = $papers
-            Duplex = ($duplexWays -gt 1)
+            Duplex = ($duplexWays -gt 0)
         }
     } finally {
         [void][RustyPrint]::ClosePrinter($handle)
@@ -238,16 +245,16 @@ pub fn parse_printers(text: &str) -> Result<Vec<PrinterInfo>, PrintError> {
             continue;
         }
 
-        let paper_sizes = object
-            .get("Paper")
-            .and_then(|v| v.as_array())
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
+        // The papers are a list, but PowerShell writes a list of one as a plain string, so
+        // both shapes are taken here.
+        let paper_sizes = match object.get("Paper") {
+            Some(serde_json::Value::Array(items)) => items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect(),
+            Some(serde_json::Value::String(one)) => vec![one.clone()],
+            _ => Vec::new(),
+        };
 
         printers.push(PrinterInfo {
             name,
@@ -350,13 +357,13 @@ mod tests {
     fn the_list_of_a_real_machine_is_read() {
         // The shape of the answer of a real Windows 10 machine: a printer on a file port, a
         // printer on a USB port and a printer on a network port.
-        let json = r#"{"printers":[
-          {"driver":"Microsoft Print To PDF","duplex_supported":false,"name":"rusty-printer kasir",
-           "online":true,"paper_sizes":[],"port":"C:\\ProgramData\\RustyPrinter\\client\\spool\\kasir\\out.pdf"},
-          {"driver":"EPSON L3210 Series","duplex_supported":true,"name":"EPSON L3210 Series",
-           "online":true,"paper_sizes":["A4","Letter"],"port":"USB002"},
-          {"driver":"Microsoft XPS Document Writer v4","duplex_supported":false,"name":"Microsoft XPS Document Writer",
-           "online":true,"paper_sizes":[],"port":"PORTPROMPT:"}]}"#;
+        let json = r#"[
+          {"Driver":"Microsoft Print To PDF","Duplex":false,"Name":"rusty-printer kasir",
+           "Online":true,"Paper":[],"Port":"C:\\ProgramData\\RustyPrinter\\client\\spool\\kasir\\out.pdf"},
+          {"Driver":"EPSON L3210 Series","Duplex":true,"Name":"EPSON L3210 Series",
+           "Online":true,"Paper":["A4","Letter"],"Port":"USB002"},
+          {"Driver":"Microsoft XPS Document Writer v4","Duplex":false,"Name":"Microsoft XPS Document Writer",
+           "Online":true,"Paper":[],"Port":"PORTPROMPT:"}]"#;
         let printers = parse_printers(json).expect("the JSON is read");
         assert_eq!(printers.len(), 3);
 

@@ -110,6 +110,27 @@ impl PrintMedia {
         }
     }
 
+    /// The number of the paper in the `DMPAPER_*` list of Windows, when it is one.
+    ///
+    /// This is the number that SumatraPDF wants for `paperkind=`. It is the better way to name
+    /// a paper, because the name of a driver is not the same on every machine: a driver can
+    /// call the A4 "A4 210 x 297 mm", and SumatraPDF only matches a name that is exactly the
+    /// name of the driver. The number is the same everywhere.
+    pub fn paper_kind(self) -> Option<u16> {
+        match self {
+            PrintMedia::Letter => Some(1),    // DMPAPER_LETTER
+            PrintMedia::Tabloid => Some(3),   // DMPAPER_TABLOID
+            PrintMedia::Legal => Some(5),     // DMPAPER_LEGAL
+            PrintMedia::Statement => Some(6), // DMPAPER_STATEMENT
+            PrintMedia::A3 => Some(8),        // DMPAPER_A3
+            PrintMedia::A4 => Some(9),        // DMPAPER_A4
+            PrintMedia::A5 => Some(11),       // DMPAPER_A5
+            PrintMedia::A2 => Some(66),       // DMPAPER_A2
+            PrintMedia::A6 => Some(70),       // DMPAPER_A6
+            PrintMedia::Auto => None,
+        }
+    }
+
     /// The size in points (1/72 inch), when it is known.
     ///
     /// The points are the same as the ones a PDF uses for its page box, so they can be compared

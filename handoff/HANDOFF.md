@@ -67,8 +67,8 @@ a duplex. The reading was wrong in two places:
   `PaperSizeSupported`, a list of the `DMPAPER_*` numbers.
 - The DEVMODE says what the setting of the printer is **now**, not what the printer can
   **do**. For the capabilities the call that answers it is `DeviceCapabilities`: `DC_PAPERS`
-  (2) gives the papers the printer has, `DC_DUPLEX` (6) gives the number of the ways of
-  printing, and more than one way means it can print on both sides.
+  (2) gives the papers the printer has, `DC_DUPLEX` (7) says whether it can print on both
+  sides.
 
 The lister asks the printer itself now, for every printer. The answer of WMI is still used for
 the duplex and for the state of the printer, because WMI knows the printer that is on a
@@ -77,6 +77,21 @@ network and knows whether the printer is offline.
 `tools/s03/diagnose-printers.cmd` only reads, and writes `printer-info.txt` in the result
 folder: the printers from `Get-Printer`, `Get-PrintConfiguration`, `Win32_Printer` and the
 print system itself. Use it before guessing again.
+
+**Two wrong numbers were found in the code by reading the source of SumatraPDF, and the
+documentation of Windows.** Both are fixed now:
+
+- `DC_DUPLEX` is **7**, not 6. The number 6 is `DC_BINS`, the number of the paper trays, so
+  the old code was asking the printer for its trays and reading the answer as its duplex.
+- SumatraPDF matches the **name** of a paper against the names that the driver of the
+  printer uses, and takes it only when it is exactly the name of the driver. A driver that
+  calls the A4 "A4 210 x 297 mm" makes `paper=A4` be ignored, and the paper of the printer
+  wins. The number of the paper in the `DMPAPER_*` list is the same everywhere, so the
+  server now sends `paperkind=9` as well, **after** the name, because SumatraPDF reads the
+  list from left to right and the last one wins.
+
+The token `ignore-pdf-print-settings` is not sent: it belongs to SumatraPDF 3.7, and the
+program that is used is 3.6.1.
 
 ## Next steps (ordered, concrete)
 

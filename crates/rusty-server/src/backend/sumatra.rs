@@ -19,15 +19,29 @@
 //! | one side | `simplex` |
 //! | colour | `color` |
 //! | grey | `monochrome` |
-//! | paper | `paper=A4` |
+//! | paper | `paper=A4` and `paperkind=9` |
 //! | orientation | `portrait` / `landscape` |
 //! | fit on the paper | `fit` |
+//!
+//! Two things about these tokens were checked against the source of SumatraPDF 3.6.1 and not
+//! only against its documentation:
+//!
+//! - The paper is named twice. SumatraPDF matches the name of the paper against the names
+//!   that the driver of the printer uses, and only a name that is exactly the name of the
+//!   driver is taken. A driver can call the A4 "A4 210 x 297 mm", and then `paper=A4` is
+//!   ignored and the paper of the printer wins. The number of the paper in the `DMPAPER_*`
+//!   list of Windows is the same on every machine, so `paperkind=9` goes as well.
+//! - The list is read from left to right and the last one wins, so the number of the paper
+//!   goes after the name of the paper.
+//!
+//! The token `ignore-pdf-print-settings` is not sent. It is a token of SumatraPDF 3.7, and
+//! the program that is used here is 3.6.1, which does not know it.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use rusty_proto::options::PrintOptions;
+use rusty_proto::options::{PrintMedia, PrintOptions};
 
 use super::{supervise, PrintBackend, PrintError, PrintResult, PrinterInfo};
 
@@ -51,7 +65,27 @@ pub fn build_settings(options: &PrintOptions) -> String {
 
     tokens.push(options.sides.as_sumatra().to_string());
     tokens.push(options.color.as_sumatra().to_string());
-    tokens.push(format!("paper={}", options.media.as_sumatra()));
+
+    // The paper is named twice, and the number is the one that counts.
+    //
+    // SumatraPDF matches the name of the paper against the names that the driver of the
+    // printer uses, and only a name that is exactly the name of the driver is taken. A driver
+    // can call the A4 "A4 210 x 297 mm", and then "paper=A4" is ignored and the paper of the
+    // printer wins. The number of the paper in the DMPAPER_* list of Windows is the same
+    // everywhere, so "paperkind=9" is sent as well, and it is sent after the name because
+    // SumatraPDF reads the list from left to right and the last one wins.
+    match options.media {
+        PrintMedia::Auto => {
+            tokens.push("paper=auto".to_string());
+        }
+        media => {
+            tokens.push(format!("paper={}", media.as_sumatra()));
+            if let Some(kind) = media.paper_kind() {
+                tokens.push(format!("paperkind={kind}"));
+            }
+        }
+    }
+
     tokens.push(options.orientation.as_sumatra().to_string());
 
     // The document is scaled onto the paper, so it is never cropped. Without this the paper of
@@ -233,7 +267,7 @@ mod tests {
     fn the_plain_options_are_one_copy_simplex_colour_a4_portrait() {
         assert_eq!(
             build_settings(&options()),
-            "simplex,color,paper=A4,portrait,fit"
+            "simplex,color,paper=A4,paperkind=9,portrait,fit"
         );
     }
 
@@ -245,7 +279,7 @@ mod tests {
         };
         assert_eq!(
             build_settings(&options),
-            "3x,simplex,color,paper=A4,portrait,fit"
+            "3x,simplex,color,paper=A4,paperkind=9,portrait,fit"
         );
     }
 
@@ -294,6 +328,48 @@ mod tests {
     }
 
     #[test]
+    fn the_paper_also_goes_as_the_number_of_windows() {
+        // SumatraPDF only takes a name of a paper when it is exactly the name that the
+        // driver of the printer uses, and a driver can call the A4 "A4 210 x 297 mm". The
+        // number is the same everywhere, so it goes as well.
+        let letter = PrintOptions {
+            media: PrintMedia::Letter,
+            ..options()
+        };
+        assert!(build_settings(&letter).contains("paperkind=1"));
+
+        let a4 = build_settings(&options());
+        assert!(a4.contains("paperkind=9"), "the settings were {a4}");
+    }
+
+    #[test]
+    fn the_number_of_the_paper_comes_after_the_name_of_the_paper() {
+        // SumatraPDF reads the list from left to right and the last one wins, so the number
+        // has to be the last of the two.
+        let settings = build_settings(&options());
+        let name = settings.find("paper=A4").expect("the name is there");
+        let kind = settings.find("paperkind=9").expect("the number is there");
+        assert!(name < kind, "the settings were {settings}");
+    }
+
+    #[test]
+    fn the_paper_of_the_pages_has_no_number() {
+        let auto = PrintOptions {
+            media: PrintMedia::Auto,
+            ..options()
+        };
+        let settings = build_settings(&auto);
+        assert!(
+            settings.contains("paper=auto"),
+            "the settings were {settings}"
+        );
+        assert!(
+            !settings.contains("paperkind="),
+            "the settings were {settings}"
+        );
+    }
+
+    #[test]
     fn the_orientation_is_a_token_of_its_own() {
         let landscape = PrintOptions {
             orientation: PrintOrientation::Landscape,
@@ -328,7 +404,7 @@ mod tests {
                 "-print-to",
                 "Office Printer",
                 "-print-settings",
-                "2x,simplex,color,paper=A4,portrait,fit",
+                "2x,simplex,color,paper=A4,paperkind=9,portrait,fit",
                 "-silent",
                 "doc.pdf",
             ]

@@ -2,6 +2,48 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-004 — two wrong numbers, found in the source of SumatraPDF
+
+The tokens of SumatraPDF were checked against the source of SumatraPDF 3.6.1 and against the
+documentation of Windows, and not only against the documentation of SumatraPDF. Two things
+were wrong.
+
+**`DC_DUPLEX` was 6.** The number 6 is `DC_BINS`, the number of the paper trays. The lister
+was asking every printer for its trays and reading the answer as its duplex. `DC_DUPLEX` is
+7. The answer is now read the way SumatraPDF reads it, so the supervisor never says that a
+printer cannot print on both sides while SumatraPDF is willing to do it.
+
+**The paper was named, and the name can be ignored.** SumatraPDF matches the name of a
+paper against the names that the driver of the printer uses, and takes it only when it is
+exactly the name of the driver:
+
+```cpp
+// src/Print.cpp of SumatraPDF 3.6.1
+for (int i = 0; i < n; i++) {
+    char* paperName = printer->paperNames[i];
+    if (str::EqIS(wantedName, paperName)) {
+        return printer->papers[i];
+    }
+}
+// not found: the paper of the printer wins
+return devMode->dmPaperSize;
+```
+
+A driver that calls the A4 "A4 210 x 297 mm" makes `paper=A4` be ignored, and the paper of
+the printer wins. The number of the paper in the `DMPAPER_*` list of Windows is the same on
+every machine, so the server now sends `paperkind=9` as well. The number goes **after** the
+name, because SumatraPDF reads the list from left to right and the last one wins.
+
+The token `ignore-pdf-print-settings` is not sent. It belongs to SumatraPDF 3.7, and the
+program that is used is 3.6.1, which does not know it. The source of 3.6.1 was searched for
+it and for the reading of the preferences of the PDF, and neither is in it.
+
+Two tests were broken and are fixed. The test of the lister used a shape of JSON that the
+script does not write, so it had been failing since the shape of the script changed. The two
+tests of the fake backend used the same folder, and the tests run at the same time, so they
+took each other's folder away; the names of the folders and of the written files have the
+name of the test in them now.
+
 ### BL-004 — the printers of the machine are asked, not guessed
 
 The next Windows run of the package failed for two reasons, and they are apart from each

@@ -56,6 +56,15 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     the DEVMODE says what the setting of the printer is now, not what the printer can do.
     The lister asks the printer itself now, with `DeviceCapabilities`: `DC_PAPERS` for the
     papers, `DC_DUPLEX` for the sides.
+  - **Two wrong numbers were found by reading the source of SumatraPDF 3.6.1.** `DC_DUPLEX`
+    is 7 and not 6 (the 6 is `DC_BINS`, the number of the paper trays), and the name of a
+    paper is only taken when it is exactly the name that the driver uses, so the paper goes
+    as the number of the `DMPAPER_*` list as well (`paperkind=9`), after the name.
+  - The token `ignore-pdf-print-settings` belongs to SumatraPDF 3.7 and is not sent; the
+    program that is used is 3.6.1.
+  - **The package is rebuilt:** `/home/ubuntu/azalea-projects/s03-print.zip`, 263187 bytes,
+    sha256 `897a2b5ab5facac73d0ec6ae3f54beea03db9af2b5a075b4fbc556b03dd2e4a5`. The next
+    Windows run has to show the papers of the EPSON printers and the duplex of them.
   - `diagnose-printers.cmd` was added: it only reads, and writes down what the machine says
     about its printers from four places, so the next run tells instead of guessing.
   - **Still open: the duplex on a real printer.** The *Microsoft Print To PDF* printer cannot

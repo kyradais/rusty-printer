@@ -255,7 +255,15 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
   - `color` -> `color` / `monochrome`
   - `orientation` -> `portrait` / `landscape`
   - `fit` is **always** sent, so the document is scaled onto the paper and never cropped.
+  - the paper goes **twice**: the name (`paper=A4`) and the number (`paperkind=9`, the number of
+    the paper in the `DMPAPER_*` list of Windows). SumatraPDF matches the name against the
+    names that the driver of the printer uses and takes it only when it is exactly the name
+    of the driver; a driver that calls the A4 "A4 210 x 297 mm" makes `paper=A4` be ignored.
+    The number is the same on every machine. The list is read from left to right and the last
+    one wins, so the number goes **after** the name.
   Timeout per job (configurable); kill the process on timeout.
+- The token `ignore-pdf-print-settings` is **not** sent. It is a token of SumatraPDF 3.7, and
+  the program that is used is 3.6.1, which does not know it.
 - `FakePrintBackend`: copies the file to an output folder (used on Linux/CI and for queue tests).
 - The document format is **always PDF**: the client sends what the *Microsoft Print To PDF* driver wrote. A body that is not a PDF is rejected with a clear reason, never converted on the server.
 - **The backend is the supervisor** (see §5.1). It knows what the real printer can do, so it overrides the request:
@@ -481,8 +489,9 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 - **Write:** `crates/rusty-server/src/backend/{mod.rs,sumatra.rs,fake.rs,powershell.rs}`, `crates/rusty-server/src/bin/rusty-cli.rs` (or a `cli` subcommand), `docs/SPIKE-RESULTS.md` (append), `third_party/README.md` (how to obtain SumatraPDF; do not commit the binary unless the human decides).
 - **Specification:** `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, printer listing via PowerShell JSON. CLI: `printers --json` and `print --printer "<name>" file.pdf --copies N --sides duplex|duplexshort|simplex --color color|monochrome --media A4`. Unit tests for the options -> Sumatra settings mapping (runnable on Linux).
 - **What was built (2026-12-17):** `crates/rusty-proto/src/options.rs` (the options that travel next to the document), `crates/rusty-server/src/backend/{mod,sumatra,fake,powershell}.rs`, `crates/rusty-server/src/bin/rusty-cli.rs`, `tools/s03/**`, `third_party/README.md`.
-- **The tokens of SumatraPDF were taken from its documentation, not guessed.** The number of copies is `3x` and not `copies=3`, and the duplex is `duplexlong` for the long edge and `duplexshort` for the short one. `fit` is always sent, so a document is scaled onto the paper and never cropped.
-- **Still missing: the Windows run.** The acceptance below needs Windows. The package is `/home/ubuntu/azalea-projects/s03-print.zip`.
+- **The tokens of SumatraPDF were checked against the source of SumatraPDF 3.6.1, not only against its documentation.** The number of copies is `3x` and not `copies=3`, the duplex is `duplexlong` for the long edge and `duplexshort` for the short one, and `fit` is always sent, so a document is scaled onto the paper and never cropped. The paper goes as the name **and** as the number (`paperkind=`), because the name only works when it is exactly the name of the driver.
+- **The Windows run happened and it printed.** SumatraPDF left with the code 0 and the PDF came out with 603063 bytes and the header `%PDF-1.7`. Two copies of one page made two pages.
+- **Still missing:** a run on a real printer for the duplex and the paper. The package is `/home/ubuntu/azalea-projects/s03-print.zip`.
 - **Acceptance:** `rusty-cli print --printer "Microsoft Print to PDF" file.pdf` produces a PDF; on a real printer, duplex and copies work (manual test).
 - **Verify:** unit tests + manual test; record results in PROGRESS.
 - **Do not:** add networking, database or UI.
