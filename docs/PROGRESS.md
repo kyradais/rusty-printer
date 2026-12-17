@@ -14,8 +14,6 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   - [x] PowerShell install-method scripts (§5.6) — 6 scripts in `tools/spike/`
   - [x] `docs/SPIKE-RESULTS.md` — 6 Windows runs; the *Microsoft IPP Class Driver* needs the IPP port monitor (`ippmon.dll`), an optional feature, so the spooler dropped every job
   - [x] The human ran it on Windows 10 → the printer installed, the dialog said success, the job was lost
-- [~] **S05** — Server job intake, queue, workers. **The code is done and proven on Linux.**
-  See the section at the end of this file.
 - [x] **S02b** — Plan C spike (GATE — the replacement for S02). **PASSED 2026-12-17** on Windows 10
   (build 19045) **and Windows 11** (build 26300). Seven Windows runs. All seven questions of the
   spike are answered with evidence in `docs/SPIKE-C-RESULTS.md`. BL-014 is DONE.
@@ -149,7 +147,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 ## Milestone M2 — Pair and print end-to-end (no GUI)
 
-- [~] **S04** — Server core: config, DB, TLS, pairing. **The code is done and proven on
+- [x] **S04** — Server core: config, DB, TLS, pairing. **The code is done and proven on
   Linux (2026-12-17); the run on a real Windows is still open.**
   - `config.rs`, `db.rs` (SQLite, built in, WAL), `tls.rs` (the certificate of the server and
     its fingerprint), `auth.rs` (Argon2id for the PIN, tokens, the book of the wrong PINs),
@@ -166,7 +164,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   - The cross build for `x86_64-pc-windows-gnu` is green (`rusty-server.exe`, 5728256 bytes).
   - **Still open:** the run on a real Windows. Only the folder of the data
     (`%ProgramData%`) and the certificate of the server on a real machine need Windows.
-- [ ] **S05** — Server job intake, queue, workers.
+- [~] **S05** — Server job intake, queue, workers. **The code is done and proven on Linux.**
+  See the section at the end of this file.
 - [ ] **S06** — Client core (CLI): discover, pair, upload.
 - [ ] **S07** — Client service: loopback IPP + printer install.
 
