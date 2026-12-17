@@ -70,6 +70,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             "paper_sizes": p.paper_sizes,
                             "duplex_supported": p.duplex_supported,
                             "abilities_error": p.abilities_error,
+                            "counts_agree": p.counts_agree,
                         }))
                         .collect::<Vec<_>>(),
                 });

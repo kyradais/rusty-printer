@@ -81,6 +81,21 @@ print system itself. Use it before guessing again.
 **The Windows run of the package passed.** SumatraPDF left with the code 0, the PDF came out
 whole with 603063 bytes and `%PDF-1.7`, and two copies of one page made two pages.
 
+**The papers are there now.** Every one of the ten printers of the machine has them, and
+`abilities_error` is `null` for all of them, so the print system answered every time. The
+real printers say A4, A6, A5, Letter, Legal, A3, A2.
+
+**The duplex is still `no` for every printer, and it is not measured yet.** The diagnostic
+only looked at one printer, and that one is the *Microsoft Print To PDF*, which cannot print
+on both sides. The diagnostic now measures every printer.
+
+**Three things were read out of the source of SumatraPDF 3.6.1.** SumatraPDF gives up on a
+printer when `DC_PAPERS`, `DC_PAPERNAMES` and `DC_PAPERSIZE` do not have the same count, and
+prints nothing without saying anything. So the counts are read here too, the printer has the
+field `counts_agree`, and the server refuses the job with the reason instead of losing it.
+The names of the papers come from `DC_PAPERNAMES`, because those are the names that
+SumatraPDF matches exactly. And `DC_PAPERSIZE` is 3, and not 17.
+
 **The list of the printers still said no papers and no duplex for every printer.** The report
 of `diagnose-printers.ps1` says what is really there:
 

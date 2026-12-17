@@ -144,6 +144,11 @@ try {
                 if ($pr.abilities_error) {
                     Say ("    the print system did not answer: {0}" -f $pr.abilities_error)
                 }
+                # SumatraPDF gives up on a printer when the print system does not give the same
+                # count for the papers, the names and the sizes. Nothing is printed then.
+                if ($pr.counts_agree -eq $false) {
+                    Say ("    SumatraPDF would print nothing for this printer: the counts of the papers, the names and the sizes are not the same")
+                }
             }
         }
     } catch {

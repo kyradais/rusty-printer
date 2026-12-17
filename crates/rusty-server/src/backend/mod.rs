@@ -30,6 +30,13 @@ pub struct PrinterInfo {
     /// An empty list of papers means that nobody answered the question. Without the reason
     /// there is only a guess about why, and a guess is not worth writing down.
     pub abilities_error: Option<String>,
+    /// Whether the print system gives the same count for the papers, the names of the papers
+    /// and the sizes of the papers.
+    ///
+    /// SumatraPDF gives up on a printer when the three counts are not the same, and then
+    /// nothing is printed at all. So a printer that does not pass this cannot be printed on,
+    /// and the server has to say so instead of taking the job and losing it.
+    pub counts_agree: bool,
 }
 
 impl PrinterInfo {
@@ -227,6 +234,7 @@ mod tests {
             paper_sizes: paper.iter().map(|s| s.to_string()).collect(),
             duplex_supported: duplex,
             abilities_error: None,
+            counts_agree: true,
         }
     }
 

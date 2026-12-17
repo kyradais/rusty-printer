@@ -37,6 +37,7 @@ impl FakePrintBackend {
                 paper_sizes: vec!["A4".to_string(), "Letter".to_string()],
                 duplex_supported: true,
                 abilities_error: None,
+                counts_agree: true,
             }],
             last: Mutex::new(None),
             count: AtomicU64::new(0),

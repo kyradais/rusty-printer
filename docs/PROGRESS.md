@@ -62,14 +62,29 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     as the number of the `DMPAPER_*` list as well (`paperkind=9`), after the name.
   - The token `ignore-pdf-print-settings` belongs to SumatraPDF 3.7 and is not sent; the
     program that is used is 3.6.1.
-  - **The package is rebuilt:** `/home/ubuntu/azalea-projects/s03-print.zip`, 265420 bytes,
-    sha256 `9596c0aafefe0689b45b436d137ac7768fbe208b8f1e73a3ddf60cf603da118f`. The next
-    Windows run has to show the papers of the EPSON printers and the duplex of them, or the
-    reason why nobody answered.
+  - **The package is rebuilt:** `/home/ubuntu/azalea-projects/s03-print.zip`, 267154 bytes,
+    sha256 `2a8b6b44e4cd99a259be9465152a040616c8d14d39f783637c00908647699703`. The next
+    Windows run has to show the duplex of the EPSON printers, and the names of the papers as
+    the driver writes them.
   - `diagnose-printers.cmd` was added: it only reads, and writes down what the machine says
     about its printers from four places, so the next run tells instead of guessing.
   - **The Windows run of the package PASSED.** SumatraPDF left with the code 0, the PDF came
     out whole with 603063 bytes and `%PDF-1.7`, and two copies of one page made two pages.
+  - **The papers are there now: every one of the ten printers has them, and
+    `abilities_error` is `null` for all of them.**
+    - `EPSON L3210 Series`: A4, A6, A5, Letter, Legal, A3, A2
+    - `\\19.77.27.237\\EPSON L360 Series`: the same
+    - `rusty-printer kasir` and `rusty-printer struk`: Letter, Tabloid, Legal, Statement, A3,
+      A4, A5
+  - **The duplex is still `no` for every printer, and it is not measured yet.** The diagnostic
+    only looked at one printer, and that one is the *Microsoft Print To PDF*, which cannot
+    print on both sides. The diagnostic now measures every printer.
+  - **Three things were read out of the source of SumatraPDF 3.6.1.** SumatraPDF gives up on
+    a printer when `DC_PAPERS`, `DC_PAPERNAMES` and `DC_PAPERSIZE` do not have the same
+    count, and prints nothing without saying anything, so the counts are read here too, the
+    printer has the field `counts_agree`, and the server refuses the job with the reason.
+    The names of the papers come from `DC_PAPERNAMES`, because those are the names that
+    SumatraPDF matches exactly. And `DC_PAPERSIZE` is 3, not 17.
   - **The papers and the duplex were still empty for every printer.** The report of
     `diagnose-printers.ps1` says why, and it says that `DeviceCapabilities` works (the printer
     `rusty-printer kasir` has ten papers: 1, 3, 5, 6, 7, 8, 9, 11, 12, 13) and that the

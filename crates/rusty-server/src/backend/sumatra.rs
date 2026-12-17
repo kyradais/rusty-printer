@@ -194,6 +194,19 @@ impl PrintBackend for SumatraBackend {
             .ok_or_else(|| PrintError::UnknownPrinter(printer.to_string()))?;
         let (applied, notes) = supervise(info, options, false);
 
+        // SumatraPDF gives up on a printer when the print system does not give the same count
+        // for the papers, the names of the papers and the sizes of the papers. It does not
+        // say anything when it does, and nothing is printed. So the job is refused here,
+        // with the reason, instead of being lost.
+        if !info.counts_agree {
+            return Err(PrintError::Failed(format!(
+                "the print system does not give the same count for the papers, the names of \
+                 the papers and the sizes of the papers, and SumatraPDF would print nothing \
+                 for '{}'",
+                info.name
+            )));
+        }
+
         if !self.program.exists() {
             return Err(PrintError::NotAvailable(format!(
                 "{} is not at {}",
@@ -261,6 +274,52 @@ mod tests {
 
     fn options() -> PrintOptions {
         PrintOptions::default()
+    }
+
+    /// A list of printers that is given, and not asked for.
+    struct FixedPrinters(Vec<PrinterInfo>);
+
+    impl PrinterLister for FixedPrinters {
+        fn list(&self) -> Result<Vec<PrinterInfo>, PrintError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn a_printer_that_sumatra_pdf_would_refuse_is_refused_here_too() {
+        // SumatraPDF gives up on a printer when the print system does not give the same count
+        // for the papers, the names and the sizes. It says nothing when it does, and the job
+        // is lost. So the job is refused here, with the reason.
+        let dir = std::env::temp_dir().join(format!("rusty-sumatra-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let document = dir.join("doc.pdf");
+        std::fs::write(&document, b"%PDF-1.7\n").unwrap();
+
+        let printer = PrinterInfo {
+            name: "Bad Printer".to_string(),
+            driver: "d".to_string(),
+            port: "p".to_string(),
+            online: true,
+            paper_sizes: vec![],
+            duplex_supported: false,
+            abilities_error: None,
+            counts_agree: false,
+        };
+        let backend = SumatraBackend::new(
+            dir.join("SumatraPDF.exe"),
+            Box::new(FixedPrinters(vec![printer])),
+        );
+        let options = PrintOptions::default();
+        let error = backend
+            .print("Bad Printer", &document, &options)
+            .expect_err("the printer is refused");
+        let text = error.to_string();
+        assert!(
+            text.contains("same count"),
+            "the reason is in the message: {text}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

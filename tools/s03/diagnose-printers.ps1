@@ -190,12 +190,18 @@ public static class DevMode {
 # printing, where more than one way means it can print on both sides.
 Say ""
 Say "=== DeviceCapabilities ==="
-foreach ($name in @($Printer)) {
+# Every printer is measured, and not only the one that was picked. The duplex of the real
+# printers of the machine was never measured before, because only one printer was looked at,
+# and that one is the Microsoft Print To PDF, which cannot print on both sides.
+$toMeasure = @()
+if ($Printer) { $toMeasure += $Printer }
+foreach ($one in $all) { if ($toMeasure -notcontains $one.Name) { $toMeasure += $one.Name } }
+
+foreach ($name in $toMeasure) {
     $handle = [IntPtr]::Zero
     if ([DevMode]::OpenPrinter($name, [ref]$handle, [IntPtr]::Zero)) {
         try {
             $count = [DevMode]::DeviceCapabilities($name, $null, 2, [IntPtr]::Zero, [IntPtr]::Zero)
-            Say "  DC_PAPERS count for '$name' is $count"
             if ($count -gt 0) {
                 $buf = [Runtime.InteropServices.Marshal]::AllocHGlobal($count * 2)
                 try {
@@ -204,18 +210,44 @@ foreach ($name in @($Printer)) {
                     for ($i = 0; $i -lt $got; $i++) {
                         $list += [Runtime.InteropServices.Marshal]::ReadInt16($buf, $i * 2)
                     }
-                    Say "  the papers are: $($list -join ', ')"
+                    Say ("  '{0}': papers {1}" -f $name, ($list -join ', '))
+                } finally {
+                    [Runtime.InteropServices.Marshal]::FreeHGlobal($buf)
+                }
+            } else {
+                Say ("  '{0}': no papers" -f $name)
+            }
+            # The names of the papers and their sizes. SumatraPDF needs the three counts to
+            # be the same, or it gives up on the printer and prints nothing.
+            $nameCount = [DevMode]::DeviceCapabilities($name, $null, 16, [IntPtr]::Zero, [IntPtr]::Zero)
+            $sizeCount = [DevMode]::DeviceCapabilities($name, $null, 3, [IntPtr]::Zero, [IntPtr]::Zero)
+            Say ("  '{0}': DC_PAPERNAMES is {1}, DC_PAPERSIZE is {2}, the counts agree: {3}" -f `
+                $name, $nameCount, $sizeCount, ($count -eq $nameCount -and $count -eq $sizeCount))
+
+            # The names of the papers, as the driver writes them.
+            if ($nameCount -gt 0) {
+                $buf = [Runtime.InteropServices.Marshal]::AllocHGlobal($nameCount * 64 * 2)
+                try {
+                    $got = [DevMode]::DeviceCapabilities($name, $null, 16, $buf, [IntPtr]::Zero)
+                    $list = @()
+                    for ($i = 0; $i -lt $got; $i++) {
+                        $at = $i * 64 * 2
+                        $list += [Runtime.InteropServices.Marshal]::PtrToStringUni([IntPtr]::Add($buf, $at)).Trim()
+                    }
+                    Say ("  '{0}': the names are {1}" -f $name, ($list -join ' | '))
                 } finally {
                     [Runtime.InteropServices.Marshal]::FreeHGlobal($buf)
                 }
             }
-            $duplexWays = [DevMode]::DeviceCapabilities($name, $null, 6, [IntPtr]::Zero, [IntPtr]::Zero)
-            Say "  DC_DUPLEX ways for '$name' is $duplexWays"
+
+            # DC_DUPLEX is 7. The number 6 is DC_BINS, the number of the paper trays.
+            $duplexWays = [DevMode]::DeviceCapabilities($name, $null, 7, [IntPtr]::Zero, [IntPtr]::Zero)
+            Say ("  '{0}': DC_DUPLEX is {1}" -f $name, $duplexWays)
         } finally {
             [void][DevMode]::ClosePrinter($handle)
         }
     } else {
-        Say "  '$name' could not be opened: the error is $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+        Say ("  '{0}' could not be opened: the error is {1}" -f $name, [System.Runtime.InteropServices.Marshal]::GetLastWin32Error())
     }
 }
 

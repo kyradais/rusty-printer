@@ -40,6 +40,36 @@ Three things were changed:
 The token `ignore-pdf-print-settings` is not sent. It is a token of SumatraPDF 3.7, and the
 program that is used is 3.6.1.
 
+### BL-004 — the papers are there now, and SumatraPDF is read closer
+
+The Windows run of the package passed again, and the list of the printers is now full: every
+one of the ten printers of the machine has its papers. `abilities_error` is `null` for all of
+them, so the print system answered every time.
+
+The papers of the real printers are:
+
+- `EPSON L3210 Series`: A4, A6, A5, Letter, Legal, A3, A2
+- `\\19.77.27.237\\EPSON L360 Series`: the same
+- `rusty-printer kasir` and `rusty-printer struk` (the *Microsoft Print To PDF*): Letter,
+  Tabloid, Legal, Statement, A3, A4, A5
+
+The duplex is still `no` for every printer. That is not measured yet: the diagnostic only
+looked at one printer, and that one is the *Microsoft Print To PDF*, which cannot print on
+both sides. The diagnostic now measures **every** printer.
+
+Three things were read out of the source of SumatraPDF 3.6.1, and they are in the code now:
+
+- SumatraPDF reads `DC_PAPERS`, `DC_PAPERNAMES` and `DC_PAPERSIZE`, and it **gives up on a
+  printer when the three counts are not the same**. It says nothing when it does, and nothing
+  is printed. So the three counts are read here too, the printer has the field
+  `counts_agree`, and the server **refuses the job with the reason** instead of losing it.
+- The names of the papers are read with `DC_PAPERNAMES`, and those are the names the driver
+  uses. SumatraPDF matches a paper name against those names exactly, so the names of the
+  driver are the ones that are kept.
+- `DC_PAPERSIZE` is 3, and not 17. The number 17 is `DC_ORIENTATION`.
+
+The numbers of the capabilities were checked against `wingdi.h` of the mingw-w64 headers.
+
 ### BL-004 — two wrong numbers, found in the source of SumatraPDF
 
 The tokens of SumatraPDF were checked against the source of SumatraPDF 3.6.1 and against the

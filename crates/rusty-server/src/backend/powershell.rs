@@ -60,7 +60,11 @@ if (-not $rustyPrintType) {
 #
 # DC_DUPLEX is 7. The number 6 is DC_BINS, which is the number of the paper trays, and
 # asking for that gives the number of the trays and not the answer about the duplex.
+# The numbers of the capabilities, from wingdi.h. DC_PAPERSIZE is 3, and not 17: the
+# number 17 is DC_ORIENTATION.
 $DC_PAPERS = 2
+$DC_PAPERSIZE = 3
+$DC_PAPERNAMES = 16
 $DC_DUPLEX = 7
 
 # Asks the printer what it can do.
@@ -92,6 +96,48 @@ function Get-PrinterAbilities([string]$Name) {
                 [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)
             }
         }
+        # The names of the papers, as the driver writes them, and the size of every paper.
+        #
+        # SumatraPDF reads these two as well, and it refuses a printer when the three counts
+        # are not the same. So they are read here too, and the count is checked, because a
+        # printer that SumatraPDF refuses is a printer that cannot be printed on at all.
+        $names = @()
+        $nameCount = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_PAPERNAMES, [IntPtr]::Zero, [IntPtr]::Zero)
+        $sizeCount = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_PAPERSIZE, [IntPtr]::Zero, [IntPtr]::Zero)
+        if ($nameCount -gt 0 -and $nameCount -eq $count) {
+            # Every name has a room of 64 characters. The names come one after the other.
+            $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal($nameCount * 64 * 2)
+            try {
+                $got = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_PAPERNAMES, $buffer, [IntPtr]::Zero)
+                if ($got -gt 0) {
+                    for ($i = 0; $i -lt $got; $i++) {
+                        $at = $i * 64 * 2
+                        $names += [Runtime.InteropServices.Marshal]::PtrToStringUni([IntPtr]::Add($buffer, $at)).Trim()
+                    }
+                }
+            } finally {
+                [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)
+            }
+        }
+        # The size of every paper, in tenths of a millimeter, as a pair of numbers.
+        $sizes = @()
+        if ($sizeCount -gt 0 -and $sizeCount -eq $count) {
+            $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal($sizeCount * 4)
+            try {
+                $got = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_PAPERSIZE, $buffer, [IntPtr]::Zero)
+                if ($got -gt 0) {
+                    for ($i = 0; $i -lt $got; $i++) {
+                        $at = $i * 4
+                        $w = [Runtime.InteropServices.Marshal]::ReadInt16($buffer, $at)
+                        $h = [Runtime.InteropServices.Marshal]::ReadInt16($buffer, $at + 2)
+                        $sizes += ("{0}x{1}" -f $w, $h)
+                    }
+                }
+            } finally {
+                [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)
+            }
+        }
+
         # The duplex. The documentation of Windows says the return value is 1 when the
         # printer can print on both sides and 0 when it cannot. SumatraPDF asks the same
         # question and takes anything above 0 as a yes, so the same is done here: the
@@ -100,6 +146,11 @@ function Get-PrinterAbilities([string]$Name) {
         $duplexWays = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_DUPLEX, [IntPtr]::Zero, [IntPtr]::Zero)
         return [pscustomobject]@{
             Papers = $papers
+            PaperNames = $names
+            PaperSizes = $sizes
+            # SumatraPDF gives up on a printer when the three counts differ, and then
+            # nothing is printed at all. This is the sign of that.
+            CountsAgree = ($count -eq $nameCount -and $count -eq $sizeCount)
             Duplex = ($duplexWays -gt 0)
         }
     } finally {
@@ -173,9 +224,18 @@ foreach ($p in Get-Printer) {
     $paper = @()
     $duplex = $false
     if ($abilities) {
-        foreach ($number in @($abilities.Papers)) {
-            $name = $paperNames[[int]$number]
-            if ($name) { $paper += $name }
+        # The names of the driver come first, because SumatraPDF takes a paper only when the
+        # name matches exactly, and the names of the driver are the names that SumatraPDF
+        # knows. The numbers are the second choice, for the drivers that do not give names.
+        $driverNames = @($abilities.PaperNames)
+        foreach ($driverName in $driverNames) {
+            if ($driverName) { $paper += $driverName }
+        }
+        if ($paper.Count -eq 0) {
+            foreach ($number in @($abilities.Papers)) {
+                $name = $paperNames[[int]$number]
+                if ($name) { $paper += $name }
+            }
         }
         $duplex = [bool]$abilities.Duplex
     }
@@ -208,6 +268,9 @@ foreach ($p in Get-Printer) {
         Paper     = @($paper)
         Duplex    = $duplex
         Color     = $color
+        # The three counts of the print system have to be the same, or SumatraPDF gives up
+        # on the printer and nothing is printed at all.
+        CountsAgree = [bool]$abilities.CountsAgree
         # Why the papers are empty, when they are empty. Without this the reason is unknown
         # and only a guess is left.
         ConfigError   = $configError
@@ -345,6 +408,12 @@ pub fn parse_printers(text: &str) -> Result<Vec<PrinterInfo>, PrintError> {
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
                 .map(str::to_string),
+            // When the print system does not give the same count for the papers, the names
+            // and the sizes, SumatraPDF gives up on the printer.
+            counts_agree: object
+                .get("CountsAgree")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
         });
     }
 
@@ -477,6 +546,7 @@ mod tests {
             paper_sizes: vec!["A4".to_string(), "Letter".to_string()],
             duplex_supported: true,
             abilities_error: None,
+            counts_agree: true,
         };
         assert!(printer.supports_media(PrintMedia::Letter));
         assert!(!printer.supports_media(PrintMedia::A3));
