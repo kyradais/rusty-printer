@@ -53,6 +53,7 @@ Send back the `result` folder.
 | Run | Machine | What it showed | Status |
 |---|---|---|---|
 | 1 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **The file port WAS created**: `C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf` is in the list of the ports. So the answer to Q1 is promising: Windows accepted the full path of the file as a port name. But the script did not notice it, so the printer was never made and nothing was printed. Two script bugs, both fixed. | the transport is not proven yet |
+| 4 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **M1 IS PROVEN.** Two prints in a row, both documents arrived intact: `job-000001.pdf` and `job-000002.pdf`, both 51056 bytes, both PDF 1.7, both with a different md5, so they are two different documents. The port was free again afterwards. The **exclusive open worked too**: the report says `the file is LOCKED, so the spooler is still writing it`, so the authoritative signal of BLUEPRINT §5.5 is real on Windows. | **M1 proven, M7 proven** |
 | 3 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | Two printers installed side by side, each on its own file port (`kasir\out.pdf` and `struk\out.pdf`) — **Q7 is answered**. But no new document arrived: the print went through `ShellExecute`, and that call has no 6 argument overload in the COM binder of PowerShell, so it threw, and the fallback (explorer) does nothing. The DEVMODE was still not written: `OpenPrinter` failed with the error 87, because the handle was not an out parameter. **The 5818 byte document of run 2 was NOT the test file** (the test file is 414 bytes, PDF 1.4); it was PDF 1.7, so the browser had rendered it. | the transport is proven, the automatic print is broken |
 | 2 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **THE TRANSPORT WORKS.** The printer was made on the file port, and a document arrived: `job-000001.pdf`, **5818 bytes**, PDF 1.7, taken out of the port by the watcher. The port was free again afterwards. What is still open: only **one** document arrived out of two prints, the DEVMODE could not be written, and the output of the print script was lost. | the transport is proven, the race is not |
 
@@ -69,6 +70,28 @@ C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf  (5818 bytes, PDF 1.7)
 The printer `rusty-printer kasir` was created on the file port with the *Microsoft Print To PDF*
 driver, the document came out of the port, the watcher took it, and the port was free again.
 That is the whole premise of Plan C, and it holds on real Windows.
+
+### What run 4 proved
+
+**M1 is proven. Two jobs in a row, both intact.**
+
+```
+print 1  ->  out.pdf 51056 bytes  ->  job-000001.pdf  51056 bytes  md5 f7733c37...
+print 2  ->  out.pdf 51056 bytes  ->  job-000002.pdf  51056 bytes  md5 933fa8e5...
+```
+
+Both start with `%PDF-1.7`. Both are different documents, so nothing was lost and nothing was
+overwritten. The port was free again at the end.
+
+**The exclusive open works on Windows.** The report says `the file is LOCKED, so the spooler is
+still writing it`, and only later `the file settled at 51056 bytes`. So the authoritative signal
+of BLUEPRINT §5.5 is not a theory, it was seen on the machine.
+
+**And a bug of our own was found by it.** The job number started at 1 on every start of the
+watcher, and a rename on Windows overwrites the file that is already there. So the document of
+run 2 was destroyed by run 4: `job-000001.pdf` held 5818 bytes before and 51056 bytes after.
+Fixed in `spool.rs`: `next_job_id` looks at the folder and continues where it was left, and
+`take` never overwrites a name that is taken. Two tests keep that true.
 
 ### What run 3 taught us
 
@@ -92,7 +115,8 @@ Three things, all of them about the scripts and not about Plan C:
 |---|---|
 | Q1, does the driver write to the file path | **yes**, the document arrived. No "Save Print Output As" dialog appeared |
 | Q2, which pickup pattern | the **rename** works on Windows. The exclusive open was never reported as LOCKED, so the size check is what decided it |
-| Q3, two jobs in a row | **not proven.** Only one document arrived out of two prints |
+| Q3, two jobs in a row | **PROVEN in run 4.** Two prints in a row, two documents, both intact, different md5 |
+| Q3b, the exclusive open on Windows | **PROVEN in run 4.** The report saw the file as LOCKED while the spooler wrote it |
 | Q4, the DEVMODE | **not proven.** `Set-PrintConfiguration` failed on the `Collator` property and `PrinterSettings` said the printer was not valid. The settings were not written |
 | Q5, the paper and the colour in the PDF | not checked yet, the settings were never written |
 | Q7, two profiles | not tested yet |

@@ -3,6 +3,21 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-17 Hermes Agent
+- [BL-014] **M1 is proven** (run 4, `result_647`). Two prints in a row, both documents arrived
+  intact (51056 bytes each, PDF 1.7, different md5), and the port was free again.
+  - The **exclusive open works on Windows**: the report saw the port file as LOCKED while the
+    spooler was writing it. The authoritative signal of BLUEPRINT §5.5 is real.
+  - **A bug of our own, found by the run:** the job number started at 1 on every start of the
+    watcher, and a rename on Windows overwrites the file that is already there. So the document of
+    run 2 was destroyed by run 4. `spool::next_job_id` continues where the folder was left, and
+    `take` never overwrites a name that is taken. Two tests keep that true.
+  - **DEVMODE:** the size query of `DocumentProperties` has to use the mode 0, not `DM_OUT_BUFFER`
+    with no buffer. That is why every field read back as zero.
+  - **`[short]` is not a type of PowerShell**, it is `[int16]`.
+  - **Word `PrintOut` takes every argument by reference**, and PowerShell cannot pass a bool to
+    them. `PrintOut()` with no argument at all is used now.
+
+## 2026-12-17 Hermes Agent
 - [BL-014] fix(spike): three more script bugs, found by run 3 (`result_500`).
   - **`ShellExecute` has no 6 argument overload in the COM binder of PowerShell**, so the print
     threw every time and nothing arrived. The print now goes through `Word.Application` first

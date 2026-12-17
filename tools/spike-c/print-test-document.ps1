@@ -118,11 +118,17 @@ Say "--- method A: Word ---"
 try {
     $word = New-Object -ComObject Word.Application
     $word.Visible = $false
+    # The printer of the session is set on the application, so the print goes there
+    # without a dialog.
     $word.ActivePrinter = $PrinterName
+    # The print has to be synchronous, so the script can go on after it.
+    try { $word.Options.PrintBackground = $false } catch { }
     $doc = $word.Documents.Add()
     $doc.Content.Text = "rusty-printer S02b test $ProfileId"
-    $doc.PrintOut([ref]$false, [ref]$false, [ref]0, [ref]"", [ref]$false)
-    $doc.Close([ref]0)
+    # PrintOut with no argument at all. The arguments of Word are all by reference, and
+    # PowerShell cannot pass a bool to them, which is what failed before.
+    $doc.PrintOut()
+    $doc.Close(0)
     $word.Quit()
     Say "Word printed the document to '$PrinterName'"
     $printed = $true
@@ -233,8 +239,9 @@ while ((Get-Date) -lt $deadline) {
     }
 
     $jobsAfter = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
+    Say "the port file is free again: $(-not (Test-Path $portPath))"
     Say "the documents of the profile now: $($jobsAfter.Count) (it was $jobsBeforeCount before the print)"
-    foreach ($j in $jobsAfter) { Say "  $($j.Name)  $($j.Length) bytes" }
+    foreach ($j in $jobsAfter) { Say "  $($j.Name)  $($j.Length) bytes  $($j.LastWriteTime)" }
 
     $seen = $true
     break

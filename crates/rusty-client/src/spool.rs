@@ -118,14 +118,45 @@ impl Watcher {
     }
 }
 
+/// The number of the next job that is free in a profile folder.
+///
+/// The job number has to be unique over the whole life of the profile, not just over one run.
+/// A rename on Windows overwrites the file that is already there, so a number that was used
+/// before would destroy the document of that older job.
+pub fn next_job_id(profile_dir: &Path) -> u64 {
+    let mut highest = 0;
+    if let Ok(entries) = fs::read_dir(profile_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if let Some(rest) = name.strip_prefix("job-") {
+                if let Some(num) = rest.strip_suffix(".pdf") {
+                    if let Ok(n) = num.parse::<u64>() {
+                        highest = highest.max(n);
+                    }
+                }
+            }
+        }
+    }
+    highest + 1
+}
+
 /// Moves a finished document out of the port and into the profile folder.
 ///
 /// The move is a **rename**, so the document can never be read half-written and the port is
 /// free again at once. A copy is only used when the rename fails because the two paths are on
 /// different volumes, which cannot happen inside one spool, but is handled anyway.
+///
+/// A name that is already taken is never overwritten. The next free number is used instead,
+/// so an older document cannot be destroyed.
 pub fn take(port_path: &Path, profile_dir: &Path, job_id: u64) -> io::Result<PathBuf> {
     fs::create_dir_all(profile_dir)?;
-    let target = profile_dir.join(format!("job-{job_id:06}.pdf"));
+    let mut id = job_id;
+    let mut target = profile_dir.join(format!("job-{id:06}.pdf"));
+    while target.exists() {
+        id += 1;
+        target = profile_dir.join(format!("job-{id:06}.pdf"));
+    }
 
     match fs::rename(port_path, &target) {
         Ok(()) => Ok(target),
@@ -292,6 +323,45 @@ mod tests {
         let taken_b = take(&b, &profile_dir(&dir, "b"), 2).unwrap();
         assert_eq!(fs::read(&taken_a).unwrap(), b"a");
         assert_eq!(fs::read(&taken_b).unwrap(), b"b");
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_job_number_continues_where_the_folder_was_left() {
+        let dir = temp_dir("nextid");
+        let profile = dir.join("p1");
+        fs::create_dir_all(&profile).unwrap();
+
+        // A fresh folder starts at 1.
+        assert_eq!(next_job_id(&profile), 1);
+
+        // A restart of the client must not reuse a number. On Windows a rename overwrites
+        // the file that is already there, so reusing a number would destroy that document.
+        fs::write(profile.join("job-000001.pdf"), b"first").unwrap();
+        assert_eq!(next_job_id(&profile), 2);
+
+        // A gap does not matter, the highest number counts.
+        fs::write(profile.join("job-000007.pdf"), b"seventh").unwrap();
+        assert_eq!(next_job_id(&profile), 8);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_old_document_is_never_overwritten() {
+        let dir = temp_dir("nooverwrite");
+        let port = dir.join("out.pdf");
+        let profile = dir.join("p1");
+        fs::create_dir_all(&profile).unwrap();
+        fs::write(&port, b"%PDF-1.4\nnew").unwrap();
+        fs::write(profile.join("job-000001.pdf"), b"%PDF-1.4\nold").unwrap();
+
+        let taken = take(&port, &profile, 1).unwrap();
+        assert_eq!(taken, profile.join("job-000002.pdf"));
+        assert_eq!(
+            fs::read(profile.join("job-000001.pdf")).unwrap(),
+            b"%PDF-1.4\nold",
+            "the old document must still be there"
+        );
         fs::remove_dir_all(&dir).ok();
     }
 

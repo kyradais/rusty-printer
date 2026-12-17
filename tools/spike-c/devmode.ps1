@@ -50,6 +50,7 @@ public static class DevModeApi
         public short  dmYResolution;
         public short  dmTTOption;
         public short  dmCollate;
+        // the padding that the 32 bit members need, so the offsets stay right
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
         public ushort dmLogPixels;
         public uint   dmBitsPerPel;
@@ -109,18 +110,22 @@ function Get-PrinterDevMode {
         throw "the printer '$PrinterName' could not be opened: $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())"
     }
     try {
-        # the first call says how many bytes the DEVMODE of this driver has
+        # The first call says how many bytes the DEVMODE of this driver has. The mode here
+        # has to be 0, that is the size query. With DM_OUT_BUFFER and no buffer the call
+        # gives nothing, and the buffer stays empty, so the read shows all zeroes.
         $size = [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
-                                                [IntPtr]::Zero, [IntPtr]::Zero,
-                                                [DevModeApi]::DM_OUT_BUFFER)
+                                                [IntPtr]::Zero, [IntPtr]::Zero, 0)
         if ($size -le 0) {
             throw "the driver of '$PrinterName' gave no DEVMODE, the size is $size"
         }
         $buf = [System.Runtime.InteropServices.Marshal]::AllocHGlobal($size)
         try {
-            [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
+            $r = [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
                                             [IntPtr]::Zero, $buf,
-                                            [DevModeApi]::DM_OUT_BUFFER) | Out-Null
+                                            [DevModeApi]::DM_OUT_BUFFER)
+            if ($r -lt 0) {
+                throw "the DEVMODE of '$PrinterName' could not be read, the call gave $r"
+            }
             $dm = [System.Runtime.InteropServices.Marshal]::PtrToStructure($buf, [type][DevModeApi+DEVMODE])
             return [pscustomobject]@{
                 DeviceName    = $dm.dmDeviceName
@@ -169,15 +174,15 @@ function Set-PrinterDevMode {
     }
     try {
         $size = [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
-                                                [IntPtr]::Zero, [IntPtr]::Zero,
-                                                [DevModeApi]::DM_OUT_BUFFER)
+                                                [IntPtr]::Zero, [IntPtr]::Zero, 0)
         if ($size -le 0) { throw "the driver of '$PrinterName' gave no DEVMODE" }
 
         $buf = [System.Runtime.InteropServices.Marshal]::AllocHGlobal($size)
         try {
-            [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
+            $r = [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
                                             [IntPtr]::Zero, $buf,
-                                            [DevModeApi]::DM_OUT_BUFFER) | Out-Null
+                                            [DevModeApi]::DM_OUT_BUFFER)
+            if ($r -lt 0) { throw "the DEVMODE of '$PrinterName' could not be read, the call gave $r" }
             $dm = [System.Runtime.InteropServices.Marshal]::PtrToStructure($buf, [type][DevModeApi+DEVMODE])
 
             # DM_ORIENTATION 0x1, DM_PAPERSIZE 0x2, DM_COPIES 0x100, DM_COLOR 0x800, DM_DUPLEX 0x1000
@@ -185,27 +190,27 @@ function Set-PrinterDevMode {
 
             if ($PaperSize) {
                 $n = $script:PaperSizes[$PaperSize]
-                $dm.dmPaperSize = [short]$n
+                $dm.dmPaperSize = [int16]$n
                 $dm.dmFields = $fields -bor 0x2
                 $fields = $dm.dmFields
             }
             if ($Orientation) {
-                $dm.dmOrientation = [short]$(if ($Orientation -eq "landscape") { 2 } else { 1 })
+                $dm.dmOrientation = [int16]$(if ($Orientation -eq "landscape") { 2 } else { 1 })
                 $dm.dmFields = $fields -bor 0x1
                 $fields = $dm.dmFields
             }
             if ($Copies -gt 0) {
-                $dm.dmCopies = [short]$Copies
+                $dm.dmCopies = [int16]$Copies
                 $dm.dmFields = $fields -bor 0x100
                 $fields = $dm.dmFields
             }
             if ($ColorMode) {
-                $dm.dmColor = [short]$(if ($ColorMode -eq "monochrome") { 1 } else { 2 })
+                $dm.dmColor = [int16]$(if ($ColorMode -eq "monochrome") { 1 } else { 2 })
                 $dm.dmFields = $fields -bor 0x800
                 $fields = $dm.dmFields
             }
             if ($Duplex) {
-                $dm.dmDuplex = [short]$(switch ($Duplex) { "duplex" { 2 } "duplexshort" { 3 } default { 1 } })
+                $dm.dmDuplex = [int16]$(switch ($Duplex) { "duplex" { 2 } "duplexshort" { 3 } default { 1 } })
                 $dm.dmFields = $fields -bor 0x1000
                 $fields = $dm.dmFields
             }

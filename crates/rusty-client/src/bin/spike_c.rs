@@ -16,7 +16,7 @@
 //!
 //! Every line it writes goes to stdout and to `spike-c/spike-c.log`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -152,7 +152,17 @@ fn main() {
 
     let mut watcher = Watcher::new();
     let min_stable = Duration::from_millis(args.min_stable_ms);
-    let mut job_id: u64 = 0;
+    // The job number is per profile, and it continues where the folder was left. A restart
+    // of the client must not reuse a number, because the rename overwrites the file that is
+    // already there.
+    let mut job_ids: HashMap<String, u64> = args
+        .profiles
+        .iter()
+        .map(|p| {
+            let dir = spool::profile_dir(&args.spool, p);
+            (p.clone(), spool::next_job_id(&dir))
+        })
+        .collect();
     let mut taken: HashSet<PathBuf> = HashSet::new();
     let mut ports_seen: HashSet<String> = HashSet::new();
 
@@ -172,8 +182,13 @@ fn main() {
                 Ok(FileState::Missing) => {}
                 Ok(FileState::Growing) => {}
                 Ok(FileState::Complete) => {
-                    job_id += 1;
                     let dir = spool::profile_dir(&args.spool, profile);
+                    let job_id = {
+                        let slot = job_ids.entry(profile.clone()).or_insert(1);
+                        let id = *slot;
+                        *slot = id + 1;
+                        id
+                    };
                     let before = fs::metadata(&port).map(|m| m.len()).unwrap_or(0);
                     log.write(&format!(
                         "profile {profile}: the document is complete ({before} bytes), taking it"
