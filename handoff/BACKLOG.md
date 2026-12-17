@@ -19,7 +19,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-011 | FEATURE | P2 | Client tray UI | S10 | PROPOSED | - | 2026-12-16 |
 | BL-012 | FEATURE | P3 | Installers & autostart | S11 | PROPOSED | - | 2026-12-16 |
 | BL-013 | FEATURE | P3 | End-to-end test matrix & docs | S12 | PROPOSED | - | 2026-12-16 |
-| BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray | S02b | IN_PROGRESS | Hermes Agent | 2026-12-16 |
+| BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray | S02b | DONE | Hermes Agent | 2026-12-16 |
 
 ## Item details
 
@@ -99,7 +99,42 @@ codec stays in the workspace, parked.
   M1–M9 is in `docs/DECISIONS.md` D-007.
 - The DEVMODE of the installed printer must be locked by the client service (M8), and the options
   travel in the `X-Options` header with the server as the supervisor (M7, M9).
-- Status history: 2026-12-16: PROPOSED → READY (D-007 signed off)
+- Status history: 2026-12-16: PROPOSED → READY (D-007 signed off) → IN_PROGRESS → **DONE
+  (2026-12-17)**.
+
+**What was proven** (seven Windows runs, `docs/SPIKE-C-RESULTS.md`):
+
+| # | Question | Answer |
+|---|---|---|
+| Q1 | Does the *Microsoft Print To PDF* driver write to the path of a file port, with no dialog | **yes** |
+| Q2 | Which pickup pattern | the **rename** works, and the **exclusive open** was seen on the machine |
+| Q3 | Two jobs in a row, both intact and distinct | **yes**, proven twice (Out-Printer and Word) |
+| Q4 | The DEVMODE of the printer | **yes**, with `Set-PrintConfiguration`. The native `DocumentProperties` helper is removed |
+| Q5 | The paper of the PDF | it follows the **printer**. The paper of every document is measured from the MediaBox |
+| Q6 | Windows 10 **and** Windows 11 | **both**, with no change to the scripts or the binary |
+| Q7 | Two profiles on one client | **yes**, two printers, two file ports, no collision |
+
+**What was built:**
+- `crates/rusty-client/src/spool.rs` — the watcher: exclusive open plus stable size, atomic move,
+  and a job number that continues where the folder was left so an old document is never
+  overwritten.
+- `crates/rusty-client/src/bin/spike_c.rs` — the watcher binary, with `--log`.
+- `tools/spike-c/**` — the Windows scripts: install the file port and the printer, write and
+  check the settings, print through Word, print through the browser, print by hand, clean up,
+  and collect the result with the measured page size of every document.
+
+**Defects of our own that the runs found and that are now fixed:**
+1. The job number started at 1 on every start, and a rename on Windows overwrites. The
+   document of one run was destroyed by the next. Fixed by `spool::next_job_id` and by never
+   overwriting a name that is taken.
+2. The native DEVMODE helper was accepted by Windows three times in a row while writing
+   nothing: the read-back held the path of the registry of the driver instead of a DEVMODE. The
+   helper is deleted, and the write is now checked after it is made.
+3. The size of the port file started at -1, so the report said "settled at 0 bytes".
+
+**What is deferred to S07 and S03** (as the criteria say): **M2** the duplex per job and
+**M4** the paper and colour agreement need the server, so they are proven there. **M5** the
+printer surviving a reboot and a driver uninstall needs the service, so it is proven there.
 
 ### BL-004 PrintBackend, printer list, SumatraPDF printing (S03)
 - Description: `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, PowerShell printer listing, `rusty-cli print`/`printers`.

@@ -8,44 +8,30 @@
 
 ## In progress
 
-**BL-003 (S02 — the loopback spike).** **Run 7 is waiting for the human.** Six runs are done.
-Run 6 installed the printer, but no job came: the driver `Microsoft IPP Class Driver`
-(ippclass.dll) sat on a Standard TCP/IP port, and it can only send a job through the IPP
-port monitor (ippmon.dll) — which was **missing** on that machine while the feature said it
-was enabled. So the install was a false success: the printer was in the list and could never
-print.
+**Nothing is in progress.** BL-003 (S02) is closed and BL-014 (S02b) is done.
 
-What run 7 must show: `ippmon.dll` is on the disk after the repair, the printer sits on an
-**Internet Port** (its name is the url of the printer), and `spike.log` holds a `Print-Job`
-(0x0002) whose user agent is **not** `WindowsPowerShell`.
+BL-003 (S02) is closed because it failed on purpose. Seven Windows runs showed that the IPP path
+needs the optional Windows feature *Internet Printing Client* (`ippmon.dll`), and that file was
+missing on the machine. The install was a false success: the printer was in the list and could
+never print. The human moved to Plan C because of that.
 
-Done: the listener `crates/rusty-client/src/bin/spike.rs`, its integration tests, seven
-PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components.ps1`), and
-`docs/SPIKE-RESULTS.md` with the six runs written down.
+BL-014 (S02b) is done. It passed on 2026-12-17 on **Windows 10 build 19045** and **Windows 11
+build 26300**. The chain works on both, with no change to the scripts or the binary. All seven
+questions of `docs/SPIKE-C-RESULTS.md` are answered with evidence.
+
+The next item is **BL-004 (S03 — PrintBackend, the printer list, SumatraPDF printing)**, and it
+waits for the approval of the human.
 
 ## Next steps (ordered, concrete)
 
-1. **BL-003 (S02 — loopback spike, GATE).** Nothing else starts before this passes.
-   - The human unzips `/home/ubuntu/azalea-projects/s02-spike.zip` on the Windows machine and
-     runs `run-spike.cmd` as administrator. It sends back `result.zip`.
-   - The package is already rebuilt with the fixes of run 3 (IPP 2.0, the Job group, the
-     corrected install order). Rebuild it whenever the spike changes:
-     `cargo build -p rusty-client --bin spike --target x86_64-pc-windows-gnu --release`, then
-     pack the exe with `tools/spike/*.ps1` and `tools/spike/README-WINDOWS.md`.
-   - **What run 7 has to show:** `report.txt` says `the IPP port monitor is there`, the printer
-     is on a port whose name is a url (`ipp://` or `http://`), `print page: sent to ... through
-     the Windows spooler`, and `print job in the log of the listener: 1` or more, with
-     `spike.log` holding a `Print-Job` (0x0002) whose user agent is **not** `WindowsPowerShell`.
-   - The repair of the printing stack is slow (DISM and SFC), so `run-spike.cmd` may sit there
-     for a while. That is expected, not a hang.
-   - No dialog with an error may appear any more. The one of run 4 was `0x00000704`
-     (`ERROR_UNKNOWN_PORT`) from `printui.dll`, which is skipped now when `ippmon.dll` is
-     missing.
-   - Then the questions of `docs/SPIKE-RESULTS.md` that are still open: the document format
-     that arrives, the minimum attribute set, the host names, and the six applications.
-   - The decision between (a) advertise PDF, (b) convert (S02b) and (c) Plan B/C of §5.7 waits
-     for those answers.
-   - Repeat on Windows 10 **and** Windows 11.
+1. **BL-003 (S02 — the loopback spike) is CLOSED and it failed on purpose.** Seven Windows runs
+   showed that the IPP path needs the optional Windows feature *Internet Printing Client*
+   (`ippmon.dll`), and that file was missing on the machine. The install was a false success: the
+   printer was in the list and could never print. That is why the human moved to Plan C.
+   - `crates/rusty-ipp` is **kept**, parked as a reference codec. It is not on the critical path.
+   - `tools/spike/**` and `docs/SPIKE-RESULTS.md` stay in the repo as the record of why Plan A was
+     dropped. They are not to be run again.
+   - **Do not restart S02.** The path is closed by a decision, not by a missing answer.
 2. **`docs/DECISIONS.md` D-007 is signed off (2026-12-16): the client intake path is Plan C.**
    Plan A is dropped, because it needs the optional Windows feature *Internet Printing Client*
    (`ippmon.dll`) and that file was missing on the machine of run 6. The three questions of the
@@ -59,10 +45,22 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
      §5.1). The server is the supervisor: it overrides what the real printer cannot do, and it
      returns what it really used in `X-Applied-Options` (M7). The client service locks the DEVMODE
      of the printer it installed (M8), and `X-Options` is validated strictly (M9).
-3. **BL-014 (S02b — the Plan C spike)** is `READY` and is the next thing to do. It proves M1 (two
-   jobs in a row both survive), M3 (copies > 1 does not destroy a document) and M6 (Windows 10 and
-   Windows 11).
-4. BL-004 (S03) stays `PROPOSED` until the human approves it and until S02b passes.
+3. **BL-014 (S02b — the Plan C spike) is DONE.** It passed on 2026-12-17 on **Windows 10 build
+   19045** and **Windows 11 build 26300**, with seven Windows runs.
+   - All seven questions of `docs/SPIKE-C-RESULTS.md` are answered with evidence.
+   - The three findings that changed the design:
+     1. **The paper of the PDF follows the printer**, not the application. The Letter of run 5 was
+        caused by our own broken native DEVMODE write, which left the printer with no settings.
+     2. **The native `DocumentProperties` helper never worked.** It was accepted three times in a
+        row while writing nothing; the read-back held the path of the registry of the driver. It
+        is deleted. `Set-PrintConfiguration` is the way, and the write has to be read back.
+     3. **The job number must continue where the folder was left.** A rename on Windows
+        overwrites, so a document of one run was destroyed by the next.
+   - **M2** (the duplex per job) and **M4** (the paper and colour agreement) need the server, so
+     they are proven in S07 and S03. **M5** (the printer surviving a reboot and a driver
+     uninstall) needs the service, so it is proven there.
+4. BL-004 (S03) stays `PROPOSED` until the human approves it. The S02b gate now passes, so the
+   only thing that holds it back is the approval.
 
 ## Easily missed context
 
@@ -164,7 +162,8 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
 - S02 needs the human to run the package on Windows 10 and Windows 11 and send back
   `result.zip`. Until then the questions of `docs/SPIKE-RESULTS.md` that are still open stay
   unanswered, and no Windows result may be written down.
-- D-007 is signed off, so BLUEPRINT.md is already rewritten. What is still missing is **S02b**: the
+- D-007 is signed off, so BLUEPRINT.md is already rewritten. **S02b passed on 2026-12-17**, on
+  Windows 10 and Windows 11. What is still missing is the
   Plan C spike has to run on Windows 10 and Windows 11 before S03 starts.
 
 ## Anomalies

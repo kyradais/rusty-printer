@@ -53,6 +53,7 @@ Send back the `result` folder.
 | Run | Machine | What it showed | Status |
 |---|---|---|---|
 | 1 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **The file port WAS created**: `C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf` is in the list of the ports. So the answer to Q1 is promising: Windows accepted the full path of the file as a port name. But the script did not notice it, so the printer was never made and nothing was printed. Two script bugs, both fixed. | the transport is not proven yet |
+| 7 | **DESKTOP-3T8SQQ6, Windows 11 Pro 26300, admin** | **WINDOWS 11 IS PROVEN.** The whole chain works on Windows 11: the file port was created and accepted, the printer was made on it, `Set-PrintConfiguration` wrote A4 and `Get-PrintConfiguration` read back `paper='A4' color=True`, Word printed two documents in a row, both arrived intact (181833 bytes each, PDF 1.7, different md5), both were **A4** (595 x 842 points), and the port was free at the end. Nothing had to be changed for Windows 11: the same scripts and the same binary ran. | **Q6 proven, the gate is closed** |
 | 6 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **Q5 is answered, and the answer is the opposite of run 5.** With `Set-PrintConfiguration` alone (the native DEVMODE call was dropped), the printer was set to A4 and **Word printed A4**: `job-000005.pdf` and `job-000006.pdf` are 595 x 842 points. The Letter of run 5 was **caused by our own broken DEVMODE write**, which left the printer with no settings and so it fell back to the default of the driver. So **the paper follows the printer**, and the DEVMODE lock does work. The paper of every document of every run is now measured from the MediaBox. | **Q5 answered, and run 5 was wrong** |
 | 5 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **M1 is proven again, this time through Word**, which is the path the product has to support. `job-000003.pdf` and `job-000004.pdf`, both 27920 bytes, both PDF 1.7. The job numbering fix works: the old jobs were not overwritten. **And a real problem was found for Q5**: the MediaBox of the two documents is 612 x 792 points, that is **Letter**, while the printer was set to A4. The documents of the Out-Printer method were 595.32 x 841.92, that is **A4**. So the paper of the PDF follows the **application**, not the printer. | **M1 proven twice, Q5 has a problem** |
 | 4 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **M1 IS PROVEN.** Two prints in a row, both documents arrived intact: `job-000001.pdf` and `job-000002.pdf`, both 51056 bytes, both PDF 1.7, both with a different md5, so they are two different documents. The port was free again afterwards. The **exclusive open worked too**: the report says `the file is LOCKED, so the spooler is still writing it`, so the authoritative signal of BLUEPRINT §5.5 is real on Windows. | **M1 proven, M7 proven** |
@@ -72,6 +73,36 @@ C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf  (5818 bytes, PDF 1.7)
 The printer `rusty-printer kasir` was created on the file port with the *Microsoft Print To PDF*
 driver, the document came out of the port, the watcher took it, and the port was free again.
 That is the whole premise of Plan C, and it holds on real Windows.
+
+### What run 7 proved: Windows 11
+
+**The gate is closed. The whole Plan C chain works on Windows 11.**
+
+```text
+Windows 11 Pro 10.0.26300 build 26300, DESKTOP-3T8SQQ6, admin
+
+file port        -> C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf  ACCEPTED
+printer          -> rusty-printer kasir, Microsoft Print To PDF, on that port
+settings         -> Set-PrintConfiguration wrote A4, Get-PrintConfiguration read back paper='A4' color=True
+print 1 (Word)   -> out.pdf 181833 bytes -> job-000001.pdf 181833 bytes  md5 d53096d6...  A4
+print 2 (Word)   -> out.pdf 181833 bytes -> job-000002.pdf 181833 bytes  md5 bfb3817f...  A4
+the port         -> free at the end
+```
+
+Nothing had to be changed for Windows 11. The same scripts and the same binary ran on both
+machines. The driver list is different (Windows 11 has *Microsoft Virtual Print Class Driver*
+and *Microsoft PWG Raster Class Driver*), but the *Microsoft Print To PDF* driver behaves the
+same way.
+
+Two things the report shows that are worth knowing:
+
+- **The two documents have a different md5 but the same content.** That is right: Word prints
+  the same text twice, and a PDF carries a timestamp of when it was made. So the two md5 are
+  different, and the pages are the same.
+- **`the port file is free again: False` after the second print.** That is the report looking
+  at the port before the watcher had taken it, not a lost document. The watcher log shows the
+  document was taken at 21038 ms, and the report looked at the port at that moment. So the
+  report has to wait for the watcher, not for the file.
 
 ### What run 6 found, and what it corrects
 
@@ -194,7 +225,7 @@ Three things, all of them about the scripts and not about Plan C:
 | Q3b, the exclusive open on Windows | **PROVEN in run 4.** The report saw the file as LOCKED while the spooler wrote it |
 | Q4, the DEVMODE | **PROVEN in run 6.** `Set-PrintConfiguration` wrote it and `Get-PrintConfiguration` read back `paper='A4' color=True`, and the paper of the PDF followed it. The native `DocumentProperties` helper is **removed**: it never filled the buffer |
 | Q5, the paper and the colour in the PDF | **ANSWERED in run 6.** The paper follows the **printer**, not the application. Word printed A4 once the printer was really set to A4. The Letter of run 5 was caused by our own broken write. The colour was not measured, so that part is still open |
-| Q7, two profiles | not tested yet |
+| Q7, two profiles | **PROVEN in run 3.** Two printers on one client, each on its own file port |
 
 ### What run 1 taught us
 

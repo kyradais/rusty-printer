@@ -3,6 +3,17 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-17 Hermes Agent
+- [BL-014] **WINDOWS 11 IS PROVEN** (run 7, `result_569`). `DESKTOP-3T8SQQ6`, Windows 11 Pro
+  10.0.26300 build 26300, admin. The whole Plan C chain works on Windows 11 with no change at
+  all: the file port was accepted, the printer was made on it, `Set-PrintConfiguration` wrote A4
+  and it read back `paper='A4' color=True`, Word printed two documents in a row, both arrived
+  intact (181833 bytes each, PDF 1.7, different md5), both were A4 (595 x 842 points), and the
+  port was free at the end.
+  - The driver list of Windows 11 is different (it has *Microsoft Virtual Print Class Driver*
+    and *Microsoft PWG Raster Class Driver*), but the *Microsoft Print To PDF* driver behaves the
+    same way.
+
+## 2026-12-17 Hermes Agent
 - [BL-014] **Q5 is answered, and run 5 was wrong** (run 6, `result_093`).
   - With `Set-PrintConfiguration` alone the printer was set to A4 and **Word printed A4**
     (`job-000005.pdf`, `job-000006.pdf`, MediaBox 595 x 842). The Letter of run 5 was **caused by

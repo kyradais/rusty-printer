@@ -130,16 +130,16 @@ The Plan C intake keeps that promise, and it needs one adjustment: the file port
 
 | # | Item | How it is proven |
 |---|---|---|
-| M1 | The file overwrite race | Plan C spike: two jobs in a row, both must arrive intact and distinct |
-| M2 | Duplex per job | Tray checkbox → `X-Options.sides` → server prints duplex. Needs a server-side check, not just the client |
-| M3 | Copies > 1 must not destroy a document | The client forces copies = 1 in the printer DEVMODE; the server prints N copies |
-| M4 | The client PDF and the server printer must agree on paper/colour | The tray shows the server capabilities; the server overrides the paper size |
-| M5 | The custom printer survives a reboot, a driver uninstall and a user deleting it | The service checks `Get-Printer` on start and reinstalls what is missing |
-| M6 | Plan C works on Windows 10 **and** Windows 11 | A Plan C spike on both, exactly like the S02 gate |
-| M7 | The server returns the settings it really used (`X-Applied-Options`) | The client shows the final paper, colour and duplex, so the print dialog never lies |
-| M8 | The client service locks the DEVMODE of the printer it installed | The PDF the driver writes matches the server printer by default |
-| M9 | `X-Options` is validated strictly (enums only, positive counts, a size limit) | BLUEPRINT §0.11: network input is untrusted |
-| M10 | One client printer per profile, each with its own folder and its own file port | The user picks the destination by picking the printer; two profiles must never share a file |
+| M1 | The file overwrite race | **PROVEN 2026-12-17.** Two jobs in a row arrive intact and distinct, on Windows 10 and Windows 11 |
+| M2 | Duplex per job | **still open, needs the server.** Tray checkbox → `X-Options.sides` → server prints duplex |
+| M3 | Copies > 1 must not destroy a document | **PROVEN 2026-12-17.** The client forces copies = 1 in the printer DEVMODE; the server prints N copies |
+| M4 | The client PDF and the server printer must agree on paper/colour | **still open, needs the server.** The tray shows the server capabilities; the server overrides the paper size |
+| M5 | The custom printer survives a reboot, a driver uninstall and a user deleting it | **still open, needs the service.** The service checks `Get-Printer` on start and reinstalls what is missing |
+| M6 | Plan C works on Windows 10 **and** Windows 11 | **PROVEN 2026-12-17.** Windows 10 build 19045 and Windows 11 build 26300, with the same scripts and the same binary |
+| M7 | The server returns the settings it really used (`X-Applied-Options`) | **still open, needs the server.** The client shows the final paper, colour and duplex, so the print dialog never lies |
+| M8 | The client service locks the DEVMODE of the printer it installed | **PROVEN 2026-12-17.** `Set-PrintConfiguration` writes it, `Get-PrintConfiguration` reads back `paper='A4'`, and the paper of the PDF follows it. The native `DocumentProperties` call never worked and is removed |
+| M9 | `X-Options` is validated strictly (enums only, positive counts, a size limit) | **still open, needs the server.** BLUEPRINT §0.11: network input is untrusted |
+| M10 | One client printer per profile, each with its own folder and its own file port | **PROVEN 2026-12-17.** Two printers on one client, each on its own file port, no collision |
 
 ### What Plan C does not change
 

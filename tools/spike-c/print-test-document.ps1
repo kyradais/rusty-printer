@@ -257,6 +257,14 @@ while ((Get-Date) -lt $deadline) {
         }
     }
 
+    # The watcher takes the file out of the port, so waiting for the file to be free means
+    # waiting for the watcher. The watcher needs about a second, so it is waited for here.
+    $waitUntil = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $waitUntil) {
+        $jobsNow = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
+        if ($jobsNow.Count -gt $jobsBeforeCount -and -not (Test-Path $portPath)) { break }
+        Start-Sleep -Milliseconds 300
+    }
     $jobsAfter = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
     Say "the port file is free again: $(-not (Test-Path $portPath))"
     # The newest document is the one that came with this print.

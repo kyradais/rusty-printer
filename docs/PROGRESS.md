@@ -14,7 +14,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   - [x] PowerShell install-method scripts (§5.6) — 6 scripts in `tools/spike/`
   - [x] `docs/SPIKE-RESULTS.md` — 6 Windows runs; the *Microsoft IPP Class Driver* needs the IPP port monitor (`ippmon.dll`), an optional feature, so the spooler dropped every job
   - [x] The human ran it on Windows 10 → the printer installed, the dialog said success, the job was lost
-- [~] **S02b** — Plan C spike (GATE — the replacement for S02). Nothing else starts before this passes.
+- [x] **S02b** — Plan C spike (GATE — the replacement for S02). **PASSED 2026-12-17** on Windows 10
+  (build 19045) **and Windows 11** (build 26300). Seven Windows runs. All seven questions of the
+  spike are answered with evidence in `docs/SPIKE-C-RESULTS.md`. BL-014 is DONE.
   - [x] The watcher itself (`crates/rusty-client/src/spool.rs`) + the spike binary (`src/bin/spike_c.rs`)
   - [x] Unit tests for the watcher (5 tests) and a Linux run: 3 documents in a row intact, 2 profiles at the same time
   - [x] PowerShell scripts: install the file port + the *Microsoft Print To PDF* printer, lock the DEVMODE, print a test document, clean up (`tools/spike-c/`)

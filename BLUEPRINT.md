@@ -505,7 +505,7 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 
 ---
 
-#### S02b — Plan C spike (GATE — **the replacement for S02**)
+#### S02b — Plan C spike (GATE — **the replacement for S02**) — **PASSED 2026-12-17**
 - **Goal:** prove that a local printer with the *Microsoft Print To PDF* driver on a **file port**
   writes a PDF into the client spool, that the service can pick it up without losing it, and that
   the print options can travel next to it.
