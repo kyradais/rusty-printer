@@ -25,6 +25,11 @@ run on a real Windows is still open.**
 - **Still open: the run on a real Windows**, and it is the part that only a Windows shows: the
   discovery over UDP between two machines, the file of the configuration in `%ProgramData%`,
   and the certificate of a server on another machine.
+- **The package for that run is ready:**
+  `/home/ubuntu/azalea-projects/s06-client.zip` (4369503 bytes, sha256
+  `ca9272128bc990cc07455f0ce27605388e1379bd8af0a17b88e3a47a4ec9c21b`), with `run-s06.cmd` for
+  the automatic run and `README-WINDOWS.md` for the manual one. It is built by
+  `tools/s06/make-package.sh`.
 
 **BL-006 (S05 — the jobs of the server, the queue and the workers) is DONE, and the run on
 a real Windows PASSED** (Windows 10.0.19045, the fourth run of the package, 2026-12-17).

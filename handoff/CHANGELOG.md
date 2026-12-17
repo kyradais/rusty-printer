@@ -2,6 +2,26 @@
 
 Newest first. One entry per meaningful change.
 
+### S06 — the package for the Windows run is ready
+
+`/home/ubuntu/azalea-projects/s06-client.zip` (4369503 bytes, sha256
+`ca9272128bc990cc07455f0ce27605388e1379bd8af0a17b88e3a47a4ec9c21b`), built by
+`tools/s06/make-package.sh`.
+
+It has `rusty-server.exe`, `rusty-client.exe`, `rusty-cli.exe`, `run-s06.cmd`,
+`run-s06.ps1` and `README-WINDOWS.md`. SumatraPDF is not in it (GPLv3), and the run fetches
+it itself and checks the hash of the file.
+
+The run does the whole way of the client on a real Windows: the discovery finds the server,
+the pairing pins the fingerprint of the certificate, the profiles come back, a document that
+is not a PDF is refused before it goes out, a wrong PIN is refused, the document is sent and
+the PDF comes out of the printer of the test, the state of the job is `done`, a job of a
+printer that is not there is canceled, and **a server whose certificate is not the one that
+is pinned is refused**.
+
+The server got two options for this: `--port` and `--discovery-port`. Before this the port of
+the API was fixed, so the `-Port` of the script of S05 was a lie.
+
 ### S06 — the client core: discover, pair, upload
 
 The client of the product is written and it is proven against the real server code.

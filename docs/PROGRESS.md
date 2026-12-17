@@ -289,7 +289,29 @@ once.
 - **The run on a real Windows.** The client is the part that runs on the machine of the user,
   and the discovery over UDP, the file of the configuration in `%ProgramData%` and the
   certificate of a server on another machine are all things that only a real Windows shows.
-  The package of S05 has the helpers of the client already, so the run can reuse them.
+
+The package for that run is ready:
+`/home/ubuntu/azalea-projects/s06-client.zip` (4369503 bytes, sha256
+`ca9272128bc990cc07455f0ce27605388e1379bd8af0a17b88e3a47a4ec9c21b`), with `run-s06.cmd` for
+the automatic run and `README-WINDOWS.md` for the manual one. It is built by
+`tools/s06/make-package.sh`.
+
+The run does the whole way of the client on a real Windows:
+
+1. the client finds the server on the network with the datagram of the discovery,
+2. the client pairs with the PIN and the fingerprint of the certificate is written down in
+   the configuration of the client,
+3. the client reads the profiles,
+4. the client refuses a document that is not a PDF, before it goes out to the network,
+5. the client refuses a wrong PIN,
+6. the client sends the document, and the PDF comes out of the printer of the test,
+7. the client reads the state of the job, and it is `done`,
+8. the client cancels a job of a printer that is not there, and the job is `canceled`,
+9. and the client **refuses a server whose certificate is not the one that is pinned** — the
+   pinning is changed in the file of the configuration, and the call has to fail.
+
+The printers of Windows are never touched: the printer of the test is made on a file port,
+the same way the spike of Plan C and the tests of S03 and S05 worked.
 
 ---
 

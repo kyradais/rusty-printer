@@ -53,6 +53,7 @@ usage:
 the options:
   --data-dir <folder>   the folder of the server. It is %ProgramData%\\rusty-printer
                         on Windows, and ~/.local/share/rusty-printer everywhere else.
+  --port <port>         the port of the API. It is 47631 when it is not given.
 ";
 
 /// Run the command line.
@@ -88,6 +89,24 @@ fn config_of(args: &[String]) -> Result<Config, String> {
                 .get(index)
                 .ok_or_else(|| "--data-dir wants a folder".to_string())?;
             config.data_dir = std::path::PathBuf::from(folder);
+        }
+        if args[index] == "--discovery-port" {
+            index += 1;
+            let port = args
+                .get(index)
+                .ok_or_else(|| "--discovery-port wants a number".to_string())?
+                .parse::<u16>()
+                .map_err(|_| "--discovery-port wants a number".to_string())?;
+            config.discovery_port = port;
+        }
+        if args[index] == "--port" {
+            index += 1;
+            let port = args
+                .get(index)
+                .ok_or_else(|| "--port wants a number".to_string())?
+                .parse::<u16>()
+                .map_err(|_| "--port wants a number".to_string())?;
+            config.listen.set_port(port);
         }
         index += 1;
     }
