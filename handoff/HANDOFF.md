@@ -104,6 +104,9 @@ PowerShell scripts in `tools/spike/` (the new one is `repair-printing-components
 - **One client printer per profile, with its own folder and its own file port**
   (`<spool>\<profile_id>\out.pdf`). The user picks the destination by picking the printer. Two
   profiles never share a file; only two jobs for the same profile collide.
+- **The report of the spike is written as the run goes on.** The first package left an empty
+  result folder, because the report was written on the last line only. Never do that again: a
+  spike that dies halfway still has to say what it saw.
 - **The watcher is written and green** (`crates/rusty-client/src/spool.rs`). Two signals decide a
   file is complete: the writer let go of the handle (a sharing violation on an exclusive open,
   Windows only) and the size stopped changing. The document is **moved**, never copied. Proven on

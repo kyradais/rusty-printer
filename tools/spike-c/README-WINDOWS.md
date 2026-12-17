@@ -34,38 +34,49 @@ any app ──► "rusty-printer Kasir" (Microsoft Print To PDF)
 ## How to run it
 
 1. Unzip the package anywhere (for example `C:\spike-c`).
-2. Open **PowerShell as Administrator**.
+2. Open **Command Prompt as Administrator** (right click, "Run as administrator").
 3. Run:
-   ```powershell
-   cd C:\spike-c
-   .\run-spike-c.ps1 -ProfileId kasir
+   ```
+   cd \d C:\spike-c
+   run-spike-c.cmd
    ```
    With two printers on the server:
-   ```powershell
-   .\run-spike-c.ps1 -ProfileId kasir -SecondProfileId struk
+   ```
+   run-spike-c.cmd kasir struk
    ```
 4. When it is done, send back the folder `C:\spike-c\result` (zip it).
 
-## If PowerShell blocks the script
+**Use the .cmd file, not the .ps1.** The .cmd does not depend on the execution policy and it
+checks that the shell is an administrator one before it starts.
 
+The .ps1 can be run directly too, if the shell is already an administrator one:
 ```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+cd C:\spike-c
+.\run-spike-c.ps1 -ProfileId kasir
 ```
+
+**If the result folder is empty:** the report is written as the run goes on, so an empty folder
+means the script died before its first line. Run the .ps1 directly and read the error on the
+screen. If it still fails, send the text of the error.
 
 ## What to look at in the report
 
 | Line | What it means |
 |---|---|
 | `the driver 'Microsoft Print To PDF' is present: True` | good, go on |
-| `the file port was created` | the port exists |
-| `the file port does not exist after Add-PrinterPort` | **this is a failure**, report it as is |
-| `the port reads back as: Name=... PrinterHostAddress='' PortNumber=''` | normal for a file port |
+| `ACCEPTED. it reads back as: ...` | one form of a file port was accepted. **Which one?** A = the full file path, B = the folder, C = PORTPROMPT |
+| `REFUSED: ...` | that form was refused, the next one was tried |
+| `no form of a file port was accepted` | **a failure**, report the whole block as it is |
+| `the port reads back as: Name=... host='' number=''` | normal for a file port |
 | `NOTHING ARRIVED in 25 seconds` | **the driver did not write to the file port** — question 1 is "no" |
 | `the file is LOCKED, so the spooler is still writing it` | the exclusive open works, the watcher can use it |
+| `the watcher already moved the document out of the port` | it arrived, the watcher was faster than the script |
 | `it IS a PDF` | the driver wrote a PDF, the path works |
 | `it is NOT a PDF` | the driver wrote something else — report the bytes |
 | `the documents of profile kasir that the watcher took: 2` | **two jobs in a row, both intact** — M1 proven |
 | `the port file is still there: True` | the watcher did not take the last document, or the driver wrote after it |
+| `and there ARE windows waiting on the screen: ...` | the driver is asking the user where to save (the PORTPROMPT case) |
+| `the settings could not be written: ...` | the printer works but its paper and colour are the defaults |
 
 ## The questions this answers
 

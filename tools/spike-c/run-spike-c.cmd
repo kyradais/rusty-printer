@@ -1,0 +1,50 @@
+@echo off
+REM Runs the S02b spike. Use this file, not the .ps1, so nothing depends on the execution policy.
+REM
+REM   run-spike-c.cmd                      one profile
+REM   run-spike-c.cmd kasir struk          two profiles
+
+setlocal
+cd /d "%~dp0"
+
+set PROFILE1=kasir
+set PROFILE2=
+if not "%~1"=="" set PROFILE1=%~1
+if not "%~2"=="" set PROFILE2=%~2
+
+REM the watcher has to run as the same user as the print, so it is started here
+set SPOOL=%ProgramData%\RustyPrinter\client\spool
+
+echo.
+echo === rusty-printer S02b spike ===
+echo the profile: %PROFILE1%
+if not "%PROFILE2%"=="" echo the second profile: %PROFILE2%
+echo.
+
+REM Is this an administrator shell?  The printer install needs one.
+net session >nul 2>&1
+if errorlevel 1 (
+    echo.
+    echo THIS IS NOT AN ADMINISTRATOR SHELL.
+    echo The printer install needs one. Right click the Command Prompt and choose
+    echo "Run as administrator", then run this file again.
+    echo.
+    pause
+    exit /b 1
+)
+echo the shell is an administrator one.
+echo.
+
+if not exist "spike_c.exe" (
+    echo spike_c.exe is NOT HERE. Unzip the whole package.
+    pause
+    exit /b 1
+)
+
+powershell -NoProfile -ExecutionPolicy Bypass -File "run-spike-c.ps1" -ProfileId "%PROFILE1%" -SecondProfileId "%PROFILE2%" -SpoolRoot "%SPOOL%" -WatcherExe "%CD%\spike_c.exe"
+
+echo.
+echo the run is done. The result folder is:
+echo    %CD%\result
+echo.
+pause

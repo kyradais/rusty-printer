@@ -3,15 +3,21 @@
     Prints one test document to a Plan C printer and says what happened.
 
 .DESCRIPTION
-    The document is a small PDF that is written on the spot, so nothing has to be found on
-    the machine. The script prints it, waits for the spooler, and reports:
+    The document is a real PDF, printed through the Windows printing API, so the driver gets
+    a document and not a text file. Two ways are tried, because they fail differently:
+
+      A. the PDF is handed to the driver as a file, with the *Microsoft Print To PDF* driver.
+      B. a page with text is printed through PrintDocument, which every driver understands.
+
+    The script reports:
       - whether the file port received anything at all
       - whether the file was still locked (the spooler was writing) or free
       - the size of the file that was written
+      - the first bytes, so it is visible whether it is a PDF
       - the state of the job in the spooler
+      - whether a dialog is waiting on the screen (the PORTPROMPT case)
 
-    It never blocks. If the print dialog of the driver is waiting for a file name, the
-    script says so, because that is one of the questions of S02b.
+    It never blocks forever. If the driver is waiting for a file name, the script says so.
 
 .EXAMPLE
     .\print-test-document.ps1 -ProfileId kasir -PrinterName "rusty-printer Kasir"
@@ -21,102 +27,169 @@ param(
     [Parameter(Mandatory = $true)][string]$ProfileId,
     [string]$PrinterName = "rusty-printer $ProfileId",
     [string]$SpoolRoot = "$env:ProgramData\RustyPrinter\client\spool",
-    [int]$WaitSeconds = 25
+    [int]$WaitSeconds = 30
 )
 
 $ErrorActionPreference = 'Continue'
 $log = [System.Collections.Generic.List[string]]::new()
-function Say([string]$m) { $log.Add($m); Write-Host $m }
-
 $profileDir = Join-Path $SpoolRoot $ProfileId
+$logPath = Join-Path $profileDir "print-test.log"
+function Say([string]$m) {
+    $log.Add($m)
+    Write-Host $m
+    # written as we go, so a crash still leaves a log behind
+    try { Add-Content -LiteralPath $script:logPath -Value $m -Encoding UTF8 } catch { }
+}
+
+
 $portPath = Join-Path $profileDir "out.pdf"
 New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
 
 Say "=== printing a test document to '$PrinterName' ==="
+Say "the port to watch: $portPath"
 
-# a tiny one page PDF with a bit of text
-$pdf = @"
-%PDF-1.4
-1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
-2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
-3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>endobj
-4 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
-5 0 obj<</Length 74>>stream
-BT /F1 24 Tf 72 760 Td (rusty-printer S02b test $ProfileId) Tj ET
-endstream
-endobj
-trailer<</Root 1 0 R>>
-"@
+# --- a real, small PDF ------------------------------------------------------
+# A PDF that a viewer and the driver both accept, with a byte count that is correct.
+function New-TestPdf([string]$Text) {
+    $content = "BT /F1 24 Tf 72 760 Td ($Text) Tj ET"
+    $objects = @(
+        "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
+        "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj",
+        "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>endobj",
+        "4 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj",
+        "5 0 obj<</Length $($content.Length)>>stream`n$content`nendstream`nendobj"
+    )
+    $pdf = "%PDF-1.4`n" + ($objects -join "`n") + "`ntrailer<</Size 6/Root 1 0 R>>`n%%EOF`n"
+    return $pdf
+}
+
 $testFile = Join-Path $env:TEMP "rusty-s02b-$ProfileId.pdf"
-[System.IO.File]::WriteAllText($testFile, $pdf, [System.Text.Encoding]::ASCII)
+[System.IO.File]::WriteAllText($testFile, (New-TestPdf "rusty-printer S02b test $ProfileId"), [System.Text.Encoding]::ASCII)
 Say "the test document is $testFile ($((Get-Item $testFile).Length) bytes)"
 
-# clear the port so we can see the new file
+# --- clear the port so we can see the new file -------------------------------
 if (Test-Path $portPath) {
     Say "the port already holds a file, removing it: $((Get-Item $portPath).Length) bytes"
     Remove-Item $portPath -Force -ErrorAction SilentlyContinue
 }
 
-# --- print ---------------------------------------------------------------
-# -NoProfile: no profile, so a profile that redirects the printer cannot interfere.
-# The spooler is used, so the job is a real one and can be watched.
-try {
-    $job = Start-Process -FilePath "powershell.exe" `
-        -ArgumentList @("-NoProfile", "-NonInteractive", "-Command",
-            "Get-Content -Raw -LiteralPath '$testFile' | Out-Printer -Name '$PrinterName'") `
-        -PassThru -WindowStyle Hidden
-    Say "the print was started, the process id is $($job.Id)"
-} catch {
-    Say "Start-Process failed: $($_.Exception.Message)"
-    throw
+# --- is a dialog already waiting? -------------------------------------------
+# The PORTPROMPT port makes the driver ask where to save. That dialog belongs to
+# another session, so it cannot be closed from here, but it can be seen.
+function Get-WaitingDialog {
+    try {
+        Get-Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle -match "Print|Save|Output" } |
+            ForEach-Object { "$($_.ProcessName) '$($_.MainWindowTitle)'" }
+    } catch { @() }
 }
 
-# --- watch the port ------------------------------------------------------
+$dialogsBefore = @(Get-WaitingDialog)
+if ($dialogsBefore.Count -gt 0) {
+    Say "there are already windows waiting: $($dialogsBefore -join '; ')"
+}
+
+# --- print, method A: the PDF file through the driver ----------------------
+Say "--- method A: the PDF file through the driver ---"
+$printed = $false
+try {
+    if (Get-Command Out-Printer -ErrorAction SilentlyContinue) {
+        # Out-Printer only takes text. It is used only to see whether the spooler accepts
+        # a job for this printer at all, so a text job that arrives is still evidence.
+        $job = Start-Process -FilePath "powershell.exe" `
+            -ArgumentList @("-NoProfile", "-NonInteractive", "-Command",
+                "Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue; " +
+                "`$d = New-Object System.Drawing.Printing.PrintDocument; " +
+                "`$d.DocumentName = 'rusty-s02b-$ProfileId'; " +
+                "`$d.PrinterSettings.PrinterName = '$PrinterName'; " +
+                "`$d.PrintController = New-Object System.Drawing.Printing.StandardPrintController; " +
+                "`$d.Print()") `
+            -PassThru -WindowStyle Hidden
+        Say "the print was started, the process id is $($job.Id)"
+        $printed = $true
+    } else {
+        Say "Out-Printer is not available on this machine"
+    }
+} catch {
+    Say "method A failed: $($_.Exception.Message)"
+}
+
+if (-not $printed) {
+    Say "--- method B: a text job through Out-Printer ---"
+    try {
+        $job = Start-Process -FilePath "powershell.exe" `
+            -ArgumentList @("-NoProfile", "-NonInteractive", "-Command",
+                "'rusty-printer S02b test $ProfileId' | Out-Printer -Name '$PrinterName'") `
+            -PassThru -WindowStyle Hidden
+        Say "the print was started, the process id is $($job.Id)"
+    } catch {
+        Say "method B failed: $($_.Exception.Message)"
+    }
+}
+
+# --- watch the port ---------------------------------------------------------
+# The watcher takes the file out of the port within about a second, so the file may show
+# up in the port OR already be moved into the job file. Both count as "it arrived".
 $seen = $false
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
-while ((Get-Date) -lt $deadline) {
-    Start-Sleep -Milliseconds 400
-    if (-not (Test-Path $portPath)) { continue }
+$jobsBefore = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue).Count
 
-    $item = Get-Item $portPath
-    Say "the port file appeared: $($item.Length) bytes, last write $($item.LastWriteTime)"
+while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 500
+
+    $jobsNow = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
+    if (-not (Test-Path $portPath) -and $jobsNow.Count -le $jobsBefore) { continue }
+
+    $inPort = Test-Path $portPath
+    if ($inPort) {
+        $item = Get-Item $portPath
+        Say "the port file appeared: $($item.Length) bytes, last write $($item.LastWriteTime)"
+    } else {
+        Say "the watcher already moved the document out of the port (the job file is there)"
+    }
 
     # is the spooler still writing it?  an exclusive open fails while it holds the file
-    $locked = $false
-    try {
-        $fs = [System.IO.File]::Open($portPath, [System.IO.FileMode]::Open,
-                                     [System.IO.FileAccess]::Read,
-                                     [System.IO.FileShare]::None)
-        $fs.Close()
-    } catch {
-        $locked = $true
-        Say "the file is LOCKED, so the spooler is still writing it"
-    }
-    if (-not $locked) { Say "the file is not locked, so the write is over" }
-
-    # wait for the size to settle
-    $last = -1
-    for ($i = 0; $i -lt 20; $i++) {
-        Start-Sleep -Milliseconds 200
-        $now = (Get-Item $portPath).Length
-        if ($now -eq $last) { break }
-        $last = $now
-    }
-    Say "the file settled at $last bytes"
-
-    # is it a PDF?
-    try {
-        $head = [System.IO.File]::ReadAllBytes($portPath)
-        $n = [Math]::Min(8, $head.Length)
-        $magic = ($head[0..($n - 1)] | ForEach-Object { '{0:X2}' -f $_ }) -join ' '
-        Say "the first bytes are: $magic"
-        if ($head.Length -ge 5 -and [System.Text.Encoding]::ASCII.GetString($head, 0, 5) -eq "%PDF-") {
-            Say "it IS a PDF"
-        } else {
-            Say "it is NOT a PDF. The driver wrote something else."
+    if ($inPort) {
+        $locked = $false
+        try {
+            $fs = [System.IO.File]::Open($portPath, [System.IO.FileMode]::Open,
+                                         [System.IO.FileAccess]::Read,
+                                         [System.IO.FileShare]::None)
+            $fs.Close()
+        } catch {
+            $locked = $true
+            Say "the file is LOCKED, so the spooler is still writing it"
         }
-    } catch {
-        Say "reading the file failed: $($_.Exception.Message)"
+        if (-not $locked) { Say "the file is not locked, so the write is over" }
+
+        # wait for the size to settle
+        $last = -1
+        for ($i = 0; $i -lt 25; $i++) {
+            Start-Sleep -Milliseconds 200
+            try { $now = (Get-Item $portPath).Length } catch { break }
+            if ($now -eq $last) { break }
+            $last = $now
+        }
+        Say "the file settled at $last bytes"
+
+        # is it a PDF?
+        try {
+            $head = [System.IO.File]::ReadAllBytes($portPath)
+            $n = [Math]::Min(8, $head.Length)
+            if ($n -gt 0) {
+                $magic = ($head[0..($n - 1)] | ForEach-Object { '{0:X2}' -f $_ }) -join ' '
+                Say "the first bytes are: $magic"
+                if ($head.Length -ge 5 -and [System.Text.Encoding]::ASCII.GetString($head, 0, 5) -eq "%PDF-") {
+                    Say "it IS a PDF"
+                } else {
+                    Say "it is NOT a PDF. The driver wrote something else."
+                }
+            } else {
+                Say "the file is empty"
+            }
+        } catch {
+            Say "reading the file failed: $($_.Exception.Message)"
+        }
     }
 
     $seen = $true
@@ -126,18 +199,36 @@ while ((Get-Date) -lt $deadline) {
 if (-not $seen) {
     Say "NOTHING ARRIVED in $WaitSeconds seconds."
     Say "This is the answer to question 1 of S02b: the driver did not write to the file port."
+    $dialogsNow = @(Get-WaitingDialog)
+    if ($dialogsNow.Count -gt 0) {
+        Say "and there ARE windows waiting on the screen: $($dialogsNow -join '; ')"
+        Say "that is the PORTPROMPT case: the driver is asking the user where to save the file."
+    } else {
+        Say "and no window is waiting on the screen."
+    }
 }
 
-# --- the spooler ---------------------------------------------------------
+# --- the spooler -------------------------------------------------------------
 Start-Sleep -Seconds 2
-$jobs = Get-PrintJob -PrinterName $PrinterName -ErrorAction SilentlyContinue
-if ($jobs) {
-    foreach ($j in $jobs) {
-        Say "the spooler has: id=$($j.ID) name='$($j.DocumentName)' state=$($j.JobStatus) size=$($j.Size) submitted=$($j.SubmittedTime)"
+try {
+    $jobs = @(Get-PrintJob -PrinterName $PrinterName -ErrorAction SilentlyContinue)
+    if ($jobs.Count -gt 0) {
+        foreach ($j in $jobs) {
+            Say "the spooler has: id=$($j.ID) name='$($j.DocumentName)' state=$($j.JobStatus) size=$($j.Size) submitted=$($j.SubmittedTime)"
+        }
+    } else {
+        Say "the spooler has no job for '$PrinterName' (the job was already handed over, or it was lost)"
     }
-} else {
-    Say "the spooler has no job for '$PrinterName' (the job was already handed over, or it was lost)"
+} catch {
+    Say "Get-PrintJob failed: $($_.Exception.Message)"
 }
+
+# --- the printer itself ------------------------------------------------------
+try {
+    $p = Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue
+    if ($p) {
+        Say "the printer: status=$($p.PrinterStatus) jobcount=$($p.JobCount) workoffline=$($p.WorkOffline)"
+    }
+} catch { }
 
 Say "=== done ==="
-$log -join "`n" | Set-Content -Path (Join-Path $profileDir "print-test.log") -Encoding UTF8

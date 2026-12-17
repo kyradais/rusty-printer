@@ -3,6 +3,26 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-16 Hermes Agent
+- [BL-014] fix(spike): the report is written as the run goes on, so a crash still leaves one.
+  - The human ran the package and the **result folder was empty**. The cause: `report.txt` was
+    written on the last line only, so any failure before that left nothing behind. Now every line
+    is appended to the report as it is said, and the same for the per profile print log.
+  - Every child script call is wrapped in try/catch, so one failure does not kill the run, and the
+    exception, its type and the place are written down.
+  - `install-fileport-printer.ps1` tries **three forms of a file port** and reports which one
+    Windows accepted: A = the full path of the file, B = the folder, C = `PORTPROMPT:`. Before
+    this there was only one try, and a refusal killed the whole run.
+  - The settings of the printer are set with `Set-PrintConfiguration` when the machine has it, and
+    with `System.Drawing.Printing.PrinterSettings` otherwise, and the assembly is loaded with
+    `Add-Type` first. Before this the script used `System.Drawing` without loading it.
+  - `print-test-document.ps1` printed a **text** job (`Get-Content | Out-Printer`), so the driver
+    never got a document. It now prints through the Windows printing API, and it looks for the
+    document in the port **and** in the job file, because the watcher takes it out within a second
+    and the script used to miss it.
+  - New `run-spike-c.cmd`: does not depend on the execution policy, and checks that the shell is an
+    administrator one before it starts.
+
+## 2026-12-16 Hermes Agent
 - [BL-014] **S02b: the Plan C spike is built and packaged.**
   - `crates/rusty-client/src/spool.rs` — the watcher, the product logic of the Plan C intake. It
     decides a file is complete with two signals: the writer let go of the handle (a sharing

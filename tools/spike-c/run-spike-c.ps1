@@ -3,16 +3,18 @@
     Runs the whole S02b spike on Windows and gathers the answers.
 
 .DESCRIPTION
-    The order matters:
+    The report is written **as the run goes on**, not at the end. If the script dies halfway,
+    the report is still there with everything that happened up to that point. That is the
+    whole point: an empty result folder told us nothing.
+
+    The order:
       1. check the machine
-      2. install the printer of the profile (file port + driver + locked DEVMODE)
+      2. install the printer of the profile (file port + driver + locked settings)
       3. start the watcher (spike_c.exe), so it sees the file the driver writes
       4. print a test document
       5. print a second one, to answer the overwrite question
       6. print to the second profile, to answer the multi profile question
       7. stop the watcher and collect everything
-
-    Everything ends up in the result folder, so the human only has to send that folder back.
 
 .EXAMPLE
     .\run-spike-c.ps1 -ProfileId kasir
@@ -30,43 +32,91 @@ $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $resultDir = Join-Path $here "result"
 New-Item -ItemType Directory -Force -Path $resultDir | Out-Null
+$reportPath = Join-Path $resultDir "report.txt"
 
-$report = [System.Collections.Generic.List[string]]::new()
-function Say([string]$m) { $report.Add($m); Write-Host $m }
+# The report is appended to on every line, so a crash still leaves a report behind.
+$script:reportFile = $reportPath
+function Say([string]$m) {
+    Write-Host $m
+    try { Add-Content -LiteralPath $script:reportFile -Value $m -Encoding UTF8 } catch { }
+}
 
 Say "===== rusty-printer S02b spike ====="
 Say "the computer: $env:COMPUTERNAME"
-Say "the os: $((Get-CimInstance Win32_OperatingSystem).Caption) $((Get-CimInstance Win32_OperatingSystem).Version)"
-Say "the user is admin: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
 Say "the time: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+Say "the scripts are in: $here"
+Say "the result folder is: $resultDir"
 Say ""
 
-# --- 1. the machine ------------------------------------------------------
-Say "--- 1. the machine ---"
-$driver = Get-PrinterDriver -Name "Microsoft Print To PDF" -ErrorAction SilentlyContinue
+# --- 0. the machine ------------------------------------------------------
+Say "--- 0. the machine ---"
+try {
+    $os = Get-CimInstance Win32_OperatingSystem
+    Say "the os: $($os.Caption) $($os.Version) build $($os.BuildNumber)"
+} catch { Say "the os could not be read: $($_.Exception.Message)" }
+
+try {
+    $wi = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $pr = New-Object Security.Principal.WindowsPrincipal($wi)
+    Say "the user is admin: $($pr.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+} catch { Say "the admin check failed: $($_.Exception.Message)" }
+
+$driver = $null
+try { $driver = Get-PrinterDriver -Name "Microsoft Print To PDF" -ErrorAction SilentlyContinue } catch { }
 Say "the driver 'Microsoft Print To PDF' is present: $([bool]$driver)"
-if (-not $driver) {
-    Say "  the drivers on this machine: $((Get-PrinterDriver | Select-Object -ExpandProperty Name) -join ', ')"
-    Say "  IF IT IS MISSING: the 'Microsoft Print To PDF' driver comes with the 'Print-to-PDF' Windows"
-    Say "  optional feature. Turn it on in Settings > Optional features, or with DISM:"
-    Say "     dism /online /enable-feature /featurename:Printing-PrintToPDFServices-Features"
-}
-$spooler = Get-Service Spooler -ErrorAction SilentlyContinue
-Say "the spooler service: $($spooler.Status)"
+try {
+    $names = @(Get-PrinterDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    Say "the drivers on this machine ($($names.Count)): $($names -join ', ')"
+} catch { Say "the driver list could not be read: $($_.Exception.Message)" }
+
+try {
+    $spooler = Get-Service Spooler -ErrorAction SilentlyContinue
+    Say "the spooler service: $($spooler.Status)"
+} catch { Say "the spooler service could not be read: $($_.Exception.Message)" }
 Say ""
 
-# --- 2. install ----------------------------------------------------------
-Say "--- 2. install the printer of the profile ---"
-& (Join-Path $here "install-fileport-printer.ps1") -ProfileId $ProfileId -SpoolRoot $SpoolRoot 2>&1 | ForEach-Object { Say $_ }
+# --- 1. install ----------------------------------------------------------
+Say "--- 1. install the printer of the profile ---"
+try {
+    & (Join-Path $here "install-fileport-printer.ps1") -ProfileId $ProfileId -SpoolRoot $SpoolRoot 2>&1 |
+        ForEach-Object { Say "$_" }
+    Say "the install script finished without throwing"
+} catch {
+    Say "THE INSTALL SCRIPT THREW: $($_.Exception.Message)"
+    Say "the exception: $($_.Exception.GetType().FullName)"
+    Say "the place: $($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber) $($_.InvocationInfo.Line.Trim())"
+    Say "continuing, so the rest of the run still happens"
+}
 Say ""
+
 if ($SecondProfileId) {
-    Say "--- 2b. install the printer of the second profile ---"
-    & (Join-Path $here "install-fileport-printer.ps1") -ProfileId $SecondProfileId -PrinterName "rusty-printer $SecondProfileId" -SpoolRoot $SpoolRoot 2>&1 | ForEach-Object { Say $_ }
+    Say "--- 1b. install the printer of the second profile ---"
+    try {
+        & (Join-Path $here "install-fileport-printer.ps1") -ProfileId $SecondProfileId -PrinterName "rusty-printer $SecondProfileId" -SpoolRoot $SpoolRoot 2>&1 |
+            ForEach-Object { Say "$_" }
+    } catch {
+        Say "THE INSTALL SCRIPT THREW for the second profile: $($_.Exception.Message)"
+    }
     Say ""
 }
 
-# --- 3. the watcher ------------------------------------------------------
-Say "--- 3. start the watcher ---"
+# what does Windows think of the printers now?
+Say "--- the printers that exist now ---"
+try {
+    Get-Printer -ErrorAction SilentlyContinue | ForEach-Object {
+        Say "  '$($_.Name)' driver='$($_.DriverName)' port='$($_.PortName)' type=$($_.Type)"
+    }
+} catch { Say "Get-Printer failed: $($_.Exception.Message)" }
+Say "--- the file ports that exist now ---"
+try {
+    Get-PrinterPort -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "$SpoolRoot*" } | ForEach-Object {
+        Say "  '$($_.Name)' host='$($_.PrinterHostAddress)' number='$($_.PortNumber)' protocol='$($_.Protocol)'"
+    }
+} catch { Say "Get-PrinterPort failed: $($_.Exception.Message)" }
+Say ""
+
+# --- 2. the watcher ------------------------------------------------------
+Say "--- 2. start the watcher ---"
 $profiles = @($ProfileId)
 if ($SecondProfileId) { $profiles += $SecondProfileId }
 
@@ -75,32 +125,54 @@ foreach ($p in $profiles) { $watcherArgs += @("--profile", $p) }
 
 $watcher = $null
 if (Test-Path $WatcherExe) {
-    $watcher = Start-Process -FilePath $WatcherExe -ArgumentList $watcherArgs -PassThru -WindowStyle Hidden
-    Say "the watcher started, the process id is $($watcher.Id), the arguments are: $($watcherArgs -join ' ')"
+    try {
+        $watcher = Start-Process -FilePath $WatcherExe -ArgumentList $watcherArgs -PassThru -WindowStyle Hidden
+        Say "the watcher started, the process id is $($watcher.Id), the arguments are: $($watcherArgs -join ' ')"
+        Start-Sleep -Seconds 2
+        if ($watcher.HasExited) {
+            Say "THE WATCHER DIED RIGHT AWAY, the exit code is $($watcher.ExitCode)"
+        } else {
+            Say "the watcher is still running"
+        }
+    } catch {
+        Say "the watcher could not be started: $($_.Exception.Message)"
+    }
 } else {
     Say "the watcher '$WatcherExe' is NOT THERE. Build it with:"
     Say "   cargo build --release --target x86_64-pc-windows-gnu -p rusty-client --bin spike_c"
     Say "and copy the exe next to this script."
 }
-Start-Sleep -Seconds 2
 Say ""
 
-# --- 4. print ------------------------------------------------------------
-Say "--- 4. print the first document ---"
-& (Join-Path $here "print-test-document.ps1") -ProfileId $ProfileId -PrinterName "rusty-printer $ProfileId" -SpoolRoot $SpoolRoot 2>&1 | ForEach-Object { Say $_ }
+# --- 3. print ------------------------------------------------------------
+Say "--- 3. print the first document ---"
+try {
+    & (Join-Path $here "print-test-document.ps1") -ProfileId $ProfileId -PrinterName "rusty-printer $ProfileId" -SpoolRoot $SpoolRoot 2>&1 |
+        ForEach-Object { Say "$_" }
+} catch {
+    Say "THE PRINT SCRIPT THREW: $($_.Exception.Message)"
+    Say "the place: $($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber) $($_.InvocationInfo.Line.Trim())"
+}
 Say ""
-Say "--- 5. print the second document, right after it (the overwrite question) ---"
-& (Join-Path $here "print-test-document.ps1") -ProfileId $ProfileId -PrinterName "rusty-printer $ProfileId" -SpoolRoot $SpoolRoot 2>&1 | ForEach-Object { Say $_ }
+
+Say "--- 4. print the second document, right after it (the overwrite question) ---"
+try {
+    & (Join-Path $here "print-test-document.ps1") -ProfileId $ProfileId -PrinterName "rusty-printer $ProfileId" -SpoolRoot $SpoolRoot 2>&1 |
+        ForEach-Object { Say "$_" }
+} catch { Say "THE PRINT SCRIPT THREW: $($_.Exception.Message)" }
 Say ""
 
 if ($SecondProfileId) {
-    Say "--- 6. print to the second profile (the multi profile question) ---"
-    & (Join-Path $here "print-test-document.ps1") -ProfileId $SecondProfileId -PrinterName "rusty-printer $SecondProfileId" -SpoolRoot $SpoolRoot 2>&1 | ForEach-Object { Say $_ }
+    Say "--- 5. print to the second profile (the multi profile question) ---"
+    try {
+        & (Join-Path $here "print-test-document.ps1") -ProfileId $SecondProfileId -PrinterName "rusty-printer $SecondProfileId" -SpoolRoot $SpoolRoot 2>&1 |
+            ForEach-Object { Say "$_" }
+    } catch { Say "THE PRINT SCRIPT THREW: $($_.Exception.Message)" }
     Say ""
 }
 
-# --- 7. collect ----------------------------------------------------------
-Say "--- 7. collect ---"
+# --- 6. collect ----------------------------------------------------------
+Say "--- 6. collect ---"
 Start-Sleep -Seconds 2
 if ($watcher -and -not $watcher.HasExited) {
     Stop-Process -Id $watcher.Id -Force -ErrorAction SilentlyContinue
@@ -112,22 +184,23 @@ if (Test-Path $watcherLog) {
     Copy-Item $watcherLog (Join-Path $resultDir "spike-c.log") -Force
     Say "the watcher log was copied to the result folder"
     Say "---- the watcher log ----"
-    Get-Content $watcherLog | ForEach-Object { Say $_ }
+    Get-Content $watcherLog | ForEach-Object { Say "$_" }
     Say "---- end of the watcher log ----"
 } else {
     Say "THERE IS NO WATCHER LOG at '$watcherLog'. The watcher did not run."
 }
 
-# the documents that came out
 foreach ($p in $profiles) {
     $dir = Join-Path $SpoolRoot $p
-    $taken = Get-ChildItem -Path $dir -Filter "job-*.pdf" -ErrorAction SilentlyContinue
+    $taken = @(Get-ChildItem -Path $dir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
     Say "the documents of profile $p that the watcher took: $($taken.Count)"
     foreach ($t in $taken) {
-        $bytes = [System.IO.File]::ReadAllBytes($t.FullName)
-        $n = [Math]::Min(8, $bytes.Length)
-        $magic = ($bytes[0..($n - 1)] | ForEach-Object { '{0:X2}' -f $_ }) -join ' '
-        Say "  $($t.Name)  $($t.Length) bytes  head=$magic"
+        try {
+            $bytes = [System.IO.File]::ReadAllBytes($t.FullName)
+            $n = [Math]::Min(8, $bytes.Length)
+            $magic = ($bytes[0..($n - 1)] | ForEach-Object { '{0:X2}' -f $_ }) -join ' '
+            Say "  $($t.Name)  $($t.Length) bytes  head=$magic"
+        } catch { Say "  $($t.Name)  $($t.Length) bytes  (the bytes could not be read)" }
     }
     $portFile = Join-Path $dir "out.pdf"
     Say "  the port file is still there: $(Test-Path $portFile)"
@@ -135,19 +208,6 @@ foreach ($p in $profiles) {
 
 Say ""
 Say "===== end of the report ====="
-$report -join "`n" | Set-Content -Path (Join-Path $resultDir "report.txt") -Encoding UTF8
-
-# put the documents in the result folder too
-foreach ($p in $profiles) {
-    $dir = Join-Path $SpoolRoot $p
-    $dest = Join-Path $resultDir "documents-$p"
-    New-Item -ItemType Directory -Force -Path $dest | Out-Null
-    Get-ChildItem -Path $dir -Filter "job-*.pdf" -ErrorAction SilentlyContinue | Copy-Item -Destination $dest -Force
-    if (Test-Path (Join-Path $dir "out.pdf")) {
-        Copy-Item (Join-Path $dir "out.pdf") (Join-Path $dest "out.pdf.left-behind.pdf") -Force
-    }
-}
-
 Write-Host ""
 Write-Host "the result folder is: $resultDir"
 Write-Host "send that folder back to the agent."
