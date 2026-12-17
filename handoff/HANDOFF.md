@@ -23,7 +23,10 @@ proven on Linux.**
   `415`; an option that is not known was `400`.
 - 14 integration tests in `crates/rusty-server/tests/api_s05.rs`.
 - **Still open: the run on a real Windows**, where the backend is SumatraPDF and not the fake one
-  that writes the document into a folder.
+  that writes the document into a folder. The package is ready:
+  `/home/ubuntu/azalea-projects/s05-print.zip` (3243462 bytes, sha256
+  `5d854757fda7802e3d0eb9158df4b4e176219f58703c4fb60c5e63869239b4e6`), with `run-s05.cmd` for
+  the automatic run and `README-WINDOWS.md` for the manual one.
 
 **BL-005 (S04 — the core of the server) is DONE in the code and proven on Linux.** The run on
 a real Windows is still open, and only two things need it: the folder of the data

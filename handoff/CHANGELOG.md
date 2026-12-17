@@ -2,6 +2,27 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-006 — the acceptance package for the Windows run
+
+The package `/home/ubuntu/azalea-projects/s05-print.zip` (3243462 bytes, sha256
+`5d854757fda7802e3d0eb9158df4b4e176219f58703c4fb60c5e63869239b4e6`) holds `run-s05.cmd` for
+the automatic run and `README-WINDOWS.md` for the manual one, next to `rusty-server.exe` and
+`rusty-cli.exe` (both built for Windows).
+
+**Four faults were found before the package went to Windows,** by running the helpers of the
+client against the real server on this machine:
+
+1. The callback of the certificate was a script block of PowerShell, and it runs on a thread of
+   .NET that has no runspace, so it failed with *"There is no Runspace available to run scripts
+   in this thread"* and every call failed. It is a method of C# now, added with `Add-Type`.
+2. The port of the API was a variable of the script that used the helpers, and not of the
+   helpers, so the URL came out as port 443.
+3. The body of the pairing was sent as `application/pdf`, and the server refused it with `415`.
+4. `Get-Content` threw when the certificate was not there.
+
+The helpers have their own test now (`tools/s05/test-api-client.ps1` for the parts that need
+no server, and `tools/s05/test-api-live.ps1` for the parts that talk to a running server).
+
 ### BL-006 — the jobs of the server, the queue and the workers
 
 S05 is done in the code, and it is proven by a run on this machine. A client sends a document

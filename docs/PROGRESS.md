@@ -289,8 +289,52 @@ The server stood up over HTTPS and answered `curl`:
 14 integration tests in `crates/rusty-server/tests/api_s05.rs`, and they run everywhere, because
 they do not need the print system and they do not need a network.
 
+### The acceptance package for Windows
+
+`/home/ubuntu/azalea-projects/s05-print.zip` (3243462 bytes,
+sha256 `5d854757fda7802e3d0eb9158df4b4e176219f58703c4fb60c5e63869239b4e6`) holds the package
+for the Windows run:
+
+| file | what it is |
+|---|---|
+| `rusty-server.exe` | the server, built for Windows (6018560 bytes) |
+| `rusty-cli.exe` | the command line, used to list the printers of the machine |
+| `run-s05.cmd` | the launcher for the automatic run |
+| `run-s05.ps1` | the automatic run |
+| `api-client.ps1` | the client of the API, with the pinning of the certificate |
+| `test-api-client.ps1` | the test of the helpers, without a printer |
+| `test-api-live.ps1` | the test of the helpers against a running server |
+| `README-WINDOWS.md` | the manual run, step by step |
+
+The automatic run makes a printer of its own on a file port, so no printer of Windows is
+touched, and it takes the server down and up again in the middle, so the recovery is proved
+too.
+
+### The faults that the package found before it went to Windows
+
+Four faults were found by running the helpers of the client against the real server on this
+machine, and they are fixed:
+
+1. **The callback of the certificate did not run.** A script block of PowerShell in
+   `ServerCertificateCustomValidationCallback` fails with *"There is no Runspace available to
+   run scripts in this thread"*, because the callback runs on a thread of .NET that has no
+   runspace. The handshake of the TLS never finished, so every call failed. The check is now a
+   method of C# that is added with `Add-Type`, and it is the same on Windows PowerShell 5.1 as
+   on PowerShell 7.
+2. **The port of the API was lost.** The helpers are in a file of their own, and the port was
+   a variable of the script that used them, so the URL came out as port 443.
+3. **The pairing was refused with 415.** The body of the pairing is JSON and not a PDF, so the
+   type of the body is now taken from the caller.
+4. **A certificate that is not there threw.** `Get-Content` throws when the file is missing, so
+   the fingerprint of a certificate that is not there is now an empty string and not an error.
+
+The test `tools/s05/test-api-live.ps1` runs against a real server and checks all of it: the
+info, the pinning (a wrong fingerprint is refused), the pairing, the profiles, the token, the
+job, the header `X-Applied-Options` and the state of the job.
+
 ### Still open
 
 - **The run on a real Windows** with the *Microsoft Print to PDF*: the backend is the SumatraPDF
   one there, and the fake backend that was used on Linux writes the document into a folder.
+  The package is ready, but nothing has run on Windows yet, so S05 stays `[~]`.
 - The duplex on a real printer is still open from S03.

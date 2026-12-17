@@ -32,7 +32,7 @@ jobs:
       - name: PowerShell syntax check
         run: pwsh -NoProfile -File tools/check-ps-syntax.ps1
       - name: PowerShell variable check
-        run: pwsh -NoProfile -File tools/check-ps-variables.ps1 tools/s03/*.ps1 tools/spike-c/*.ps1 tools/spike/*.ps1
+        run: pwsh -NoProfile -File tools/check-ps-variables.ps1 tools/s03/*.ps1 tools/s05/*.ps1 tools/spike-c/*.ps1 tools/spike/*.ps1
 
   windows:
     name: build (windows-latest)
@@ -55,4 +55,4 @@ jobs:
         run: ./tools/check-ps-syntax.ps1
       - name: PowerShell variable check
         shell: pwsh
-        run: ./tools/check-ps-variables.ps1 tools/s03/*.ps1 tools/spike-c/*.ps1 tools/spike/*.ps1
+        run: ./tools/check-ps-variables.ps1 tools/s03/*.ps1 tools/s05/*.ps1 tools/spike-c/*.ps1 tools/spike/*.ps1
