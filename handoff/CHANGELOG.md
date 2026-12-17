@@ -33,7 +33,9 @@ The package `/home/ubuntu/azalea-projects/s05-print.zip` (3244921 bytes, sha256
 `e4c56523c934078152ac9185d374cb54bca62b62bd786521955d3cfad8c42d26`) holds `run-s05.cmd` for
 the automatic run and `README-WINDOWS.md` for the manual one, next to `rusty-server.exe` and
 `rusty-cli.exe` (both built for Windows). The commit is `d6cb135`. The zip is built with the
-same time in every file, so its hash is the same every time it is built.
+same time in every file, so its hash is the same every time it is built. The build of the
+package is a script of its own (`tools/s05/make-package.sh`), so it can be made again after
+the zip is gone.
 
 **Four faults were found before the package went to Windows,** by running the helpers of the
 client against the real server on this machine:

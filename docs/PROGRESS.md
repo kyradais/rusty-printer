@@ -293,7 +293,8 @@ they do not need the print system and they do not need a network.
 
 `/home/ubuntu/azalea-projects/s05-print.zip` (3244921 bytes,
 sha256 `e4c56523c934078152ac9185d374cb54bca62b62bd786521955d3cfad8c42d26`) holds the package
-for the Windows run:
+for the Windows run. It is built by `tools/s05/make-package.sh`, so it can be made again when
+it is gone, and the hash of the new one is the same:
 
 | file | what it is |
 |---|---|
