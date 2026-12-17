@@ -33,7 +33,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $log = [System.Collections.Generic.List[string]]::new()
-function Say([string]$m) { $log.Add($m); Write-Host $m }
+$logPath = Join-Path $env:TEMP "rusty-s02b-install.log"
+function Say([string]$m) {
+    $log.Add($m)
+    # Write-Output, so the caller can capture it through the pipeline. Write-Host does not
+    # go to the success stream, so the caller would see nothing at all.
+    Write-Output $m
+    try { Add-Content -LiteralPath $script:logPath -Value $m -Encoding UTF8 } catch { }
+}
 
 Say "=== install the Plan C printer for profile '$ProfileId' ==="
 Say "printer name : $PrinterName"
@@ -62,6 +69,20 @@ if ($old) {
     Remove-Printer -Name $PrinterName -ErrorAction Stop
 }
 
+# --- find a port by name ---------------------------------------------------
+# Get-PrinterPort -Name is not reliable for the ports we make: the name is a path with
+# backslashes, and the lookup comes back empty even though the port is really there.
+# So the ports are listed and the name is compared in the script.
+function Get-PortByName([string]$Name) {
+    try {
+        $all = @(Get-PrinterPort -ErrorAction SilentlyContinue)
+        foreach ($p in $all) {
+            if ($p.Name -eq $Name) { return $p }
+        }
+    } catch { }
+    return $null
+}
+
 # --- try the forms of a file port ------------------------------------------
 # The file path first. If Windows refuses it, the folder. If that is refused too,
 # PORTPROMPT: as the fallback, so the printer exists and the spike can still tell
@@ -75,28 +96,58 @@ $candidates = @(
 $chosen = $null
 foreach ($c in $candidates) {
     Say "trying the port $($c.kind): '$($c.name)'"
-    try {
-        # a port of this name may already exist from an earlier run
-        $existing = Get-PrinterPort -Name $c.name -ErrorAction SilentlyContinue
-        if ($existing) {
-            Say "  the port already exists, removing it first"
-            Remove-PrinterPort -Name $c.name -ErrorAction SilentlyContinue
-        }
-        Add-PrinterPort -Name $c.name -ErrorAction Stop
-        $check = Get-PrinterPort -Name $c.name -ErrorAction SilentlyContinue
-        if ($check) {
-            Say "  ACCEPTED. it reads back as: Name='$($check.Name)' host='$($check.PrinterHostAddress)' number='$($check.PortNumber)' protocol='$($check.Protocol)'"
-            $chosen = $c
-            break
+
+    # a port of this name may already exist from an earlier run
+    $existing = Get-PortByName $c.name
+    if ($existing) {
+        Say "  the port already exists"
+        if ($c.kind -like "C:*") {
+            # PORTPROMPT: is in use by the printers that come with Windows. It must not
+            # be removed, or those printers break.
+            Say "  it is kept, because the printers of Windows use it"
         } else {
-            Say "  Add-PrinterPort said nothing and the port is not there"
+            try {
+                Remove-PrinterPort -Name $c.name -ErrorAction Stop
+                Say "  it was removed, so it can be made again"
+            } catch {
+                Say "  it could not be removed: $($_.Exception.Message). it is used anyway."
+            }
         }
+    }
+
+    try {
+        Add-PrinterPort -Name $c.name -ErrorAction Stop
+        Say "  Add-PrinterPort did not throw"
     } catch {
         Say "  REFUSED: $($_.Exception.Message)"
+        continue
     }
+
+    $check = Get-PortByName $c.name
+    if ($check) {
+        Say "  ACCEPTED. it reads back as: Name='$($check.Name)' host='$($check.PrinterHostAddress)' number='$($check.PortNumber)' protocol='$($check.Protocol)'"
+        $chosen = $c
+        break
+    }
+
+    # Add-PrinterPort did not throw, but the port is not in the list. Sometimes the port
+    # takes a moment to appear, so it is looked for once more.
+    Start-Sleep -Milliseconds 700
+    $check = Get-PortByName $c.name
+    if ($check) {
+        Say "  ACCEPTED (after a short wait). it reads back as: Name='$($check.Name)' host='$($check.PrinterHostAddress)' number='$($check.PortNumber)' protocol='$($check.Protocol)'"
+        $chosen = $c
+        break
+    }
+
+    Say "  Add-PrinterPort did not throw, but the port is not in the list of the ports"
 }
 
 if (-not $chosen) {
+    Say "the ports that exist on this machine:"
+    try {
+        Get-PrinterPort -ErrorAction SilentlyContinue | ForEach-Object { Say "  '$($_.Name)'" }
+    } catch { Say "  the port list could not be read: $($_.Exception.Message)" }
     throw "no form of a file port was accepted. The report above says which ones were tried."
 }
 $portName = $chosen.name

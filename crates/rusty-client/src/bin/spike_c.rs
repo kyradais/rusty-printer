@@ -62,12 +62,14 @@ struct Args {
     spool: PathBuf,
     profiles: Vec<String>,
     min_stable_ms: u64,
+    log: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut spool = PathBuf::from("./spool");
     let mut profiles: Vec<String> = Vec::new();
     let mut min_stable_ms = spool::DEFAULT_MIN_STABLE.as_millis() as u64;
+    let mut log: Option<PathBuf> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -85,9 +87,13 @@ fn parse_args() -> Result<Args, String> {
                     .parse()
                     .map_err(|_| format!("--min-stable wants a number, got {v}"))?;
             }
+            "--log" => {
+                log = Some(PathBuf::from(args.next().ok_or("--log needs a path")?));
+            }
             "--help" | "-h" => {
                 println!(
-                    "spike_c --spool <dir> --profile <id> [--profile <id> ...] [--min-stable <ms>]"
+                    "spike_c --spool <dir> --profile <id> [--profile <id> ...] \
+                     [--min-stable <ms>] [--log <file>]"
                 );
                 std::process::exit(0);
             }
@@ -103,6 +109,7 @@ fn parse_args() -> Result<Args, String> {
         spool,
         profiles,
         min_stable_ms,
+        log,
     })
 }
 
@@ -121,7 +128,15 @@ fn main() {
         fs::create_dir_all(&dir).expect("the profile folder must be creatable");
     }
 
-    let log_path = args.spool.join(LOG_NAME);
+    // The log goes where the caller asked for it, so it lands in the result folder and
+    // survives a crash of the run script.
+    let log_path = args
+        .log
+        .clone()
+        .unwrap_or_else(|| args.spool.join(LOG_NAME));
+    if let Some(parent) = log_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
     let log = Log::new(&log_path);
 
     log.write(&format!(

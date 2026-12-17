@@ -81,6 +81,9 @@ try {
     & (Join-Path $here "install-fileport-printer.ps1") -ProfileId $ProfileId -SpoolRoot $SpoolRoot 2>&1 |
         ForEach-Object { Say "$_" }
     Say "the install script finished without throwing"
+    Say "the printers now:"
+    Get-Printer -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "rusty*" } |
+        ForEach-Object { Say "  '$($_.Name)' driver='$($_.DriverName)' port='$($_.PortName)'" }
 } catch {
     Say "THE INSTALL SCRIPT THREW: $($_.Exception.Message)"
     Say "the exception: $($_.Exception.GetType().FullName)"
@@ -120,7 +123,8 @@ Say "--- 2. start the watcher ---"
 $profiles = @($ProfileId)
 if ($SecondProfileId) { $profiles += $SecondProfileId }
 
-$watcherArgs = @("--spool", $SpoolRoot)
+$watcherLogInResult = Join-Path $resultDir "spike-c.log"
+$watcherArgs = @("--spool", $SpoolRoot, "--log", $watcherLogInResult)
 foreach ($p in $profiles) { $watcherArgs += @("--profile", $p) }
 
 $watcher = $null
@@ -179,9 +183,15 @@ if ($watcher -and -not $watcher.HasExited) {
     Say "the watcher was stopped"
 }
 
-$watcherLog = Join-Path $SpoolRoot "spike-c.log"
+$watcherLog = $watcherLogInResult
+if (-not (Test-Path $watcherLog)) {
+    # the watcher may have used the old place
+    $watcherLog = Join-Path $SpoolRoot "spike-c.log"
+}
 if (Test-Path $watcherLog) {
-    Copy-Item $watcherLog (Join-Path $resultDir "spike-c.log") -Force
+    if ($watcherLog -ne $watcherLogInResult) {
+        Copy-Item $watcherLog $watcherLogInResult -Force
+    }
     Say "the watcher log was copied to the result folder"
     Say "---- the watcher log ----"
     Get-Content $watcherLog | ForEach-Object { Say "$_" }

@@ -52,7 +52,24 @@ Send back the `result` folder.
 
 | Run | Machine | What it showed | Status |
 |---|---|---|---|
-| — | — | — | WAITING FOR THE HUMAN |
+| 1 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **The file port WAS created**: `C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf` is in the list of the ports. So the answer to Q1 is promising: Windows accepted the full path of the file as a port name. But the script did not notice it, so the printer was never made and nothing was printed. Two script bugs, both fixed. | the transport is not proven yet |
+
+### What run 1 taught us
+
+Three facts that are now known:
+
+1. **Windows accepts the full path of the file as a port name.** The port
+   `C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf` is really on the machine.
+   That is the whole Plan C premise, and it held.
+2. **`Get-PrinterPort -Name` does not find it.** The port is in the list of the ports, but the
+   lookup by name comes back empty, because the name is a path with backslashes. The lookup is
+   now done by listing the ports and comparing the names.
+3. **`Write-Host` does not go into the pipeline.** The install script said everything through
+   `Write-Host`, so the caller captured nothing and the report showed only the exception. The
+   install script now uses `Write-Output`.
+
+The machine also has the *Microsoft Print To PDF* driver, the spooler runs, and two Epson
+printers. It is a good machine for the test.
 
 ## The must-fix list that this spike has to prove
 

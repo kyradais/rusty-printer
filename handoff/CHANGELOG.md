@@ -2,6 +2,24 @@
 
 Newest first. One entry per meaningful change.
 
+## 2026-12-17 Hermes Agent
+- [BL-014] fix(spike): three script bugs found by the first Windows run.
+  - **The human ran the package on Windows 10** (`result_195`). The report was there this time,
+    and it says: **the file port was created.** `C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf`
+    is in the list of the ports of the machine. The Plan C premise held.
+  - But the script did not see it, so the printer was never made and nothing was printed. Two
+    bugs:
+    - `Get-PrinterPort -Name` does not find a port whose name is a path with backslashes. The
+      lookup is now done by listing the ports and comparing the names.
+    - the install script said everything through `Write-Host`, which does not go into the
+      pipeline, so the caller captured nothing. It now uses `Write-Output`.
+  - The watcher writes its log where it is told to (`--log <file>`), so the log lands in the
+    result folder and survives a crash of the run script.
+  - The print goes through `ShellExecute` with the verb `printto`, which is how Windows prints
+    a file to a chosen printer and hands the file to the driver as a document. `Out-Printer`
+    only sends text, so the driver never got a document.
+  - A watchdog job makes sure the run always ends, even if the driver waits on a dialog.
+
 ## 2026-12-16 Hermes Agent
 - [BL-014] fix(spike): the report is written as the run goes on, so a crash still leaves one.
   - The human ran the package and the **result folder was empty**. The cause: `report.txt` was

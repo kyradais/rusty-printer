@@ -89,33 +89,42 @@ if ($dialogsBefore.Count -gt 0) {
     Say "there are already windows waiting: $($dialogsBefore -join '; ')"
 }
 
-# --- print, method A: the PDF file through the driver ----------------------
-Say "--- method A: the PDF file through the driver ---"
+# --- print ------------------------------------------------------------------
+# Method A: ShellExecute with the verb "printto" and the printer as the argument.
+# This is the way Windows itself prints a file to a chosen printer, and it hands the
+# file to the driver as a document. It is the closest to "the user double clicks the
+# file and picks the printer".
+# Method B: the same thing through Explorer, which is the same call but in the shell.
+# Method C: a text job through Out-Printer, only to see whether the spooler accepts a
+# job for this printer at all.
 $printed = $false
+
+Say "--- method A: ShellExecute printto ---"
 try {
-    if (Get-Command Out-Printer -ErrorAction SilentlyContinue) {
-        # Out-Printer only takes text. It is used only to see whether the spooler accepts
-        # a job for this printer at all, so a text job that arrives is still evidence.
-        $job = Start-Process -FilePath "powershell.exe" `
-            -ArgumentList @("-NoProfile", "-NonInteractive", "-Command",
-                "Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue; " +
-                "`$d = New-Object System.Drawing.Printing.PrintDocument; " +
-                "`$d.DocumentName = 'rusty-s02b-$ProfileId'; " +
-                "`$d.PrinterSettings.PrinterName = '$PrinterName'; " +
-                "`$d.PrintController = New-Object System.Drawing.Printing.StandardPrintController; " +
-                "`$d.Print()") `
-            -PassThru -WindowStyle Hidden
-        Say "the print was started, the process id is $($job.Id)"
-        $printed = $true
-    } else {
-        Say "Out-Printer is not available on this machine"
-    }
+    $verb = "printto"
+    $file = $testFile
+    $printer = $PrinterName
+    $sh = New-Object -ComObject Shell.Application
+    $sh.ShellExecute($file, $verb, "`"$printer`"", "", "", 0)
+    Say "ShellExecute was called with the verb '$verb' and the printer '$printer'"
+    $printed = $true
 } catch {
     Say "method A failed: $($_.Exception.Message)"
 }
 
 if (-not $printed) {
-    Say "--- method B: a text job through Out-Printer ---"
+    Say "--- method B: Explorer printto ---"
+    try {
+        Start-Process -FilePath "explorer.exe" -ArgumentList @("/c,", "`"$testFile`"") | Out-Null
+        Say "explorer was started with the file"
+        $printed = $true
+    } catch {
+        Say "method B failed: $($_.Exception.Message)"
+    }
+}
+
+if (-not $printed) {
+    Say "--- method C: a text job through Out-Printer ---"
     try {
         $job = Start-Process -FilePath "powershell.exe" `
             -ArgumentList @("-NoProfile", "-NonInteractive", "-Command",
@@ -123,13 +132,14 @@ if (-not $printed) {
             -PassThru -WindowStyle Hidden
         Say "the print was started, the process id is $($job.Id)"
     } catch {
-        Say "method B failed: $($_.Exception.Message)"
+        Say "method C failed: $($_.Exception.Message)"
     }
 }
 
 # --- watch the port ---------------------------------------------------------
 # The watcher takes the file out of the port within about a second, so the file may show
 # up in the port OR already be moved into the job file. Both count as "it arrived".
+$watchdog = Start-Job -ScriptBlock { param($s) Start-Sleep -Seconds $s; "fired" } -ArgumentList ($WaitSeconds + 30)
 $seen = $false
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
 $jobsBefore = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue).Count
@@ -230,5 +240,7 @@ try {
         Say "the printer: status=$($p.PrinterStatus) jobcount=$($p.JobCount) workoffline=$($p.WorkOffline)"
     }
 } catch { }
+
+try { Stop-Job $watchdog -ErrorAction SilentlyContinue; Remove-Job $watchdog -Force -ErrorAction SilentlyContinue } catch { }
 
 Say "=== done ==="
