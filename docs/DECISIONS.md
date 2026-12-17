@@ -103,9 +103,15 @@ and the **feedback loop**:
   the spooler would catch the choices the user made in the Windows print dialog, but that route is
   **UNVERIFIED** and is left to the spike.
 - **Paper size, orientation and colour are baked into the client PDF.** The server recovers them by
-  overriding them, not by reading them back out of the PDF: `paper=A4` for the size, the orientation
-  from the DEVMODE, `monochrome`/`color` from the setting. The PDF is a picture of the page, not a
-  set of print instructions, so a mismatch is a scale, not a crop, as long as the server overrides.
+  overriding them, not by reading them back out of the PDF: `paper=A4` and `paperkind=9` for the
+  size, the orientation from the DEVMODE, `monochrome`/`color` from the setting. The PDF is a
+  picture of the page, not a set of print instructions, so a mismatch is a scale, not a crop, as
+  long as the server overrides.
+  - The paper is sent as the name **and** as the number of the `DMPAPER_*` list of Windows. The
+    name alone is not enough: SumatraPDF takes it only when it is exactly the name that the
+    driver of the printer uses, and a driver can call the A4 "A4 210 x 297 mm". The number is
+    the same on every machine. The number goes after the name, because SumatraPDF reads the
+    list from left to right and the last one wins.
 - **What cannot be recovered:** the user can no longer choose "scale to fit" or "2 pages per sheet"
   themselves. The server can guess a zoom, but the choice is gone. That is the only permanent loss
   besides the duplex that the tray checkbox now carries.
