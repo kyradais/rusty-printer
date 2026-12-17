@@ -5,9 +5,9 @@ Newest first. One entry per meaningful change.
 ### BL-006 — the acceptance package for the Windows run
 
 The package `/home/ubuntu/azalea-projects/s05-print.zip` (3243462 bytes, sha256
-`5d854757fda7802e3d0eb9158df4b4e176219f58703c4fb60c5e63869239b4e6`) holds `run-s05.cmd` for
+`1887f2c6b01ccb88937a7f44ffbeebe173ebd4f1df11886d031b3228aa82de0d`) holds `run-s05.cmd` for
 the automatic run and `README-WINDOWS.md` for the manual one, next to `rusty-server.exe` and
-`rusty-cli.exe` (both built for Windows).
+`rusty-cli.exe` (both built for Windows). The commit is `d6cb135`.
 
 **Four faults were found before the package went to Windows,** by running the helpers of the
 client against the real server on this machine:

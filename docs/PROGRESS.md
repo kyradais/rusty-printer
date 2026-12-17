@@ -292,7 +292,7 @@ they do not need the print system and they do not need a network.
 ### The acceptance package for Windows
 
 `/home/ubuntu/azalea-projects/s05-print.zip` (3243462 bytes,
-sha256 `5d854757fda7802e3d0eb9158df4b4e176219f58703c4fb60c5e63869239b4e6`) holds the package
+sha256 `1887f2c6b01ccb88937a7f44ffbeebe173ebd4f1df11886d031b3228aa82de0d`) holds the package
 for the Windows run:
 
 | file | what it is |
