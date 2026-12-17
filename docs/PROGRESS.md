@@ -291,10 +291,27 @@ once.
   certificate of a server on another machine are all things that only a real Windows shows.
 
 The package for that run is ready:
-`/home/ubuntu/azalea-projects/s06-client.zip` (4369503 bytes, sha256
-`ca9272128bc990cc07455f0ce27605388e1379bd8af0a17b88e3a47a4ec9c21b`), with `run-s06.cmd` for
+`/home/ubuntu/azalea-projects/s06-client.zip` (4373176 bytes, sha256
+`2cba32fdda05016602cff70fc30dbcf520af0690c72d02dc81ad8f56776fd965`), with `run-s06.cmd` for
 the automatic run and `README-WINDOWS.md` for the manual one. It is built by
 `tools/s06/make-package.sh`.
+
+**The first run on a real Windows was done and it found two faults.** Windows 10 build 19045.
+Everything was green except the cancel of a job, and the script threw at the end.
+
+1. **The cancel got a `409`.** The worker of the profile of a printer that is not there takes
+   the job right away, and the cancel comes while the job is `printing`. A print that has
+   started cannot be stopped, so the server says `409`, and the job goes back into the line
+   with a wait that grows with the number of tries. The client gave up at once. Now the
+   client tries again for half a minute, and it says so when it really cannot cancel.
+2. **The script threw at the end**: `Get-Content` gives nothing at all for a file that is
+   empty, and then `.Trim()` on that nothing throws. It was the file of the error of the
+   client, and the client was right, so the file was empty. Now the script checks for
+   nothing before it uses it.
+
+Both are fixed and there is a test for the first one
+(`a_job_of_a_printer_that_is_not_there_can_be_cancelled_after_a_few_tries`). The second run on
+Windows is still open.
 
 The run does the whole way of the client on a real Windows:
 

@@ -25,9 +25,12 @@ run on a real Windows is still open.**
 - **Still open: the run on a real Windows**, and it is the part that only a Windows shows: the
   discovery over UDP between two machines, the file of the configuration in `%ProgramData%`,
   and the certificate of a server on another machine.
-- **The package for that run is ready:**
-  `/home/ubuntu/azalea-projects/s06-client.zip` (4369503 bytes, sha256
-  `ca9272128bc990cc07455f0ce27605388e1379bd8af0a17b88e3a47a4ec9c21b`), with `run-s06.cmd` for
+- **The first run on a real Windows was done** (Windows 10 build 19045) and it found two
+  faults, both of them now fixed: the cancel of a job got a `409` because the worker had
+  taken the job already, and the script threw at the end on an empty file of the error. The
+  package is built again:
+  `/home/ubuntu/azalea-projects/s06-client.zip` (4373176 bytes, sha256
+  `2cba32fdda05016602cff70fc30dbcf520af0690c72d02dc81ad8f56776fd965`), with `run-s06.cmd` for
   the automatic run and `README-WINDOWS.md` for the manual one. It is built by
   `tools/s06/make-package.sh`.
 

@@ -2,6 +2,28 @@
 
 Newest first. One entry per meaningful change.
 
+### S06 — the first run on a real Windows found two faults
+
+Windows 10 build 19045. The whole way of the client was green: the discovery found the
+server, the pairing wrote the fingerprint and the token, the profiles came back, the
+document that is not a PDF was refused, the wrong PIN was refused, the document came out of
+the printer (603362 bytes, `%PDF`), the state of the job was `done`, and the server whose
+certificate was not the one that is pinned was refused.
+
+Two faults:
+
+1. **The cancel of a job got a `409`.** The worker takes the job of a printer that is not
+   there right away, so the cancel comes while the job is `printing`, and a print that has
+   started cannot be stopped. The client gave up at once. Now the client tries again for
+   half a minute. There is a test for it.
+2. **The script threw at the end.** `Get-Content` gives nothing at all for a file that is
+   empty, and then `.Trim()` on that nothing throws. It was the file of the error of the
+   client, and the client was right. Now the script checks for nothing before it uses it.
+
+The package is built again:
+`/home/ubuntu/azalea-projects/s06-client.zip` (4373176 bytes, sha256
+`2cba32fdda05016602cff70fc30dbcf520af0690c72d02dc81ad8f56776fd965`).
+
 ### S06 — the package for the Windows run is ready
 
 `/home/ubuntu/azalea-projects/s06-client.zip` (4369503 bytes, sha256

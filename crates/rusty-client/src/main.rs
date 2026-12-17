@@ -17,12 +17,22 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use rusty_client::api_client::ApiClient;
+use rusty_client::api_client::{ApiClient, ApiError};
 use rusty_client::config::{self, Config, ServerEntry};
 use rusty_client::discovery;
 use rusty_client::pairing;
 use rusty_proto::api::{JobAccepted, JobStatus, ProfilesResponse};
 use rusty_proto::options::PrintOptions;
+
+/// How many times the client tries to cancel a job that is being printed.
+///
+/// The wait of the server before a job of a printer that is not there is tried again grows
+/// with the number of tries, so the client has to wait a good while before the job is
+/// waiting again. Half a minute is enough for the first few tries.
+const CANCEL_TRIES: u32 = 60;
+
+/// How long the client waits between two tries, in milliseconds.
+const CANCEL_WAIT_MS: u64 = 500;
 
 /// The text of the help.
 const HELP: &str = "\
@@ -348,18 +358,39 @@ async fn job(args: &[String]) -> Result<(), String> {
 }
 
 /// Cancel a job.
+///
+/// A job that is being printed cannot be stopped, because the print has already started: the
+/// server says `409` for that. But a job whose print failed against a printer that is not
+/// there goes back into the line, and a moment later it is waiting again and can be
+/// cancelled. So the client tries again a few times, and only gives up when the job is
+/// really being printed.
 async fn cancel(args: &[String]) -> Result<(), String> {
     let path = config_path(args);
     let config = config::load(&path)?;
     let client = client_for(&config, args)?;
     let id =
         option(args, "--id").ok_or_else(|| "the number of the job is needed (--id)".to_string())?;
-    client
-        .call_json("DELETE", &format!("/api/v1/jobs/{id}"), None, &[])
-        .await
-        .map_err(|e| format!("the job cannot be canceled: {e}"))?;
-    println!("the job {id} is canceled");
-    Ok(())
+
+    let mut last = String::new();
+    for try_number in 1..=CANCEL_TRIES {
+        match client
+            .call_json("DELETE", &format!("/api/v1/jobs/{id}"), None, &[])
+            .await
+        {
+            Ok(_) => {
+                println!("the job {id} is canceled");
+                return Ok(());
+            }
+            Err(ApiError::Status { status: 409, body }) => {
+                last = body;
+                if try_number < CANCEL_TRIES {
+                    tokio::time::sleep(std::time::Duration::from_millis(CANCEL_WAIT_MS)).await;
+                }
+            }
+            Err(error) => return Err(format!("the job cannot be canceled: {error}")),
+        }
+    }
+    Err(format!("the job cannot be canceled: {last}"))
 }
 
 #[cfg(test)]

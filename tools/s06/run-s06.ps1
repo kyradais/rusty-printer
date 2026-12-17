@@ -514,8 +514,8 @@ try {
     # ---- the errors of the programs ------------------------------------------
     Say "the errors of the server:"
     if (Test-Path $serverErr) {
-        $serverErrText = (Get-Content $serverErr -Raw)
-        if ($serverErrText.Trim()) {
+        $serverErrText = Get-Content $serverErr -Raw
+        if ($null -ne $serverErrText -and $serverErrText.Trim()) {
             foreach ($line in ($serverErrText -split "`r?`n")) { if ($line.Trim()) { Say "  $line" } }
         } else {
             Say "  the server said nothing on the error stream."
@@ -526,8 +526,14 @@ try {
     Say "the errors of the client:"
     $clientErrs = @(Get-ChildItem -Path $ResultFolder -Filter "client-*.err" -ErrorAction SilentlyContinue)
     foreach ($file in $clientErrs) {
-        $text = (Get-Content $file.FullName -Raw)
-        if ($text.Trim()) { Say ("  {0}: {1}" -f $file.Name, $text.Trim()) }
+        # Get-Content gives nothing at all for a file that is empty, and then .Trim() on
+        # that nothing throws. The file of the error of the client is empty when the client
+        # was right.
+        $text = Get-Content $file.FullName -Raw
+        if ($null -ne $text) {
+            $text = $text.Trim()
+            if ($text) { Say ("  {0}: {1}" -f $file.Name, $text) }
+        }
     }
     Say "the end of the errors of the client."
 

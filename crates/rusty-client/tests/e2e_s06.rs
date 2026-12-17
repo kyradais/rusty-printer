@@ -15,6 +15,7 @@
 //! - the token of the client is what gives the right to the jobs of that client.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use rusty_client::api_client::ApiClient;
 use rusty_client::config::ServerEntry;
@@ -44,6 +45,8 @@ struct TestServer {
     fingerprint: String,
     /// The folder of the test.
     dir: std::path::PathBuf,
+    /// The state of the server.
+    state: Arc<api::ServerState>,
 }
 
 impl TestServer {
@@ -83,12 +86,18 @@ impl TestServer {
             .expect("the profile is written");
         }
 
-        let address = server::listen(built).await.expect("the server listens");
+        // The workers are started, because the whole point of the test of the cancel is what
+        // happens when a worker takes the job and the print fails.
+        server::start_workers(&built);
+        let address = server::listen(built.clone())
+            .await
+            .expect("the server listens");
 
         Self {
             address,
             fingerprint,
             dir,
+            state: built.state.clone(),
         }
     }
 
@@ -223,7 +232,7 @@ async fn the_client_reads_the_profiles_and_the_state_of_a_job() {
 }
 
 #[tokio::test]
-async fn the_client_cancels_a_job() {
+async fn a_job_that_is_already_printed_cannot_be_cancelled() {
     let server = TestServer::start().await;
     let paired = pairing::pair(&server.host(), server.port(), "123456", "the test client")
         .await
@@ -243,15 +252,109 @@ async fn the_client_cancels_a_job() {
     let answer: rusty_proto::api::JobAccepted =
         serde_json::from_str(&text).expect("the answer is JSON");
 
-    client
-        .call_json(
+    // The worker of the profile prints it, so the job is done and not waiting any more.
+    let mut done = false;
+    for _ in 0..60 {
+        let text = client
+            .call_json("GET", &format!("/api/v1/jobs/{}", answer.job_id), None, &[])
+            .await
+            .expect("the job is read");
+        let status: rusty_proto::api::JobStatus =
+            serde_json::from_str(&text).expect("the answer is JSON");
+        if status.state == "done" {
+            done = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    assert!(done, "the job is printed");
+
+    // A print that has started cannot be stopped, so the server says `409` for a job that is
+    // not waiting any more. The client has to say that, and not that it canceled the job.
+    let (status, _) = client
+        .call(
             "DELETE",
             &format!("/api/v1/jobs/{}", answer.job_id),
             None,
             &[],
         )
         .await
-        .expect("the job is canceled");
+        .expect("the server answers");
+    assert_eq!(
+        status, 409,
+        "a job that is not waiting any more cannot be cancelled"
+    );
+}
+
+#[tokio::test]
+async fn a_job_of_a_printer_that_is_not_there_can_be_cancelled_after_a_few_tries() {
+    // The worker takes the job and the print fails, because the printer is not there. The job
+    // goes back into the line with a wait that grows with the number of tries, so a cancel
+    // that comes right away gets a `409`. The client has to try again until the job is
+    // waiting again.
+    let server = TestServer::start().await;
+    let paired = pairing::pair(&server.host(), server.port(), "123456", "the test client")
+        .await
+        .expect("the pairing works");
+    let client =
+        ApiClient::new(server.host(), server.port(), paired.fingerprint).with_token(paired.token);
+
+    // The profile of a printer that is not on the machine.
+    {
+        let db = db::open(&server.dir.join("rusty-printer.db")).expect("the database opens");
+        db::insert_profile(
+            &db,
+            &db::Profile {
+                id: "offline".to_string(),
+                name: "Offline".to_string(),
+                windows_printer: "no-such-printer".to_string(),
+                enabled: true,
+                defaults: Default::default(),
+                created_at: api::now(),
+            },
+        )
+        .expect("the profile is written");
+    }
+    server.state.queue.refresh_printers();
+
+    let text = client
+        .call_json(
+            "POST",
+            "/api/v1/profiles/offline/jobs",
+            Some(pdf()),
+            &[("content-type", "application/pdf".to_string())],
+        )
+        .await
+        .expect("the job is accepted");
+    let answer: rusty_proto::api::JobAccepted =
+        serde_json::from_str(&text).expect("the answer is JSON");
+
+    // The cancel is tried again for a good while, the same way the command line does it.
+    let mut canceled = false;
+    for _ in 0..60 {
+        match client
+            .call(
+                "DELETE",
+                &format!("/api/v1/jobs/{}", answer.job_id),
+                None,
+                &[],
+            )
+            .await
+        {
+            Ok((200, _)) => {
+                canceled = true;
+                break;
+            }
+            Ok((409, _)) => {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            }
+            other => panic!("the cancel gave something else: {other:?}"),
+        }
+    }
+    assert!(
+        canceled,
+        "the job of a printer that is not there can be cancelled"
+    );
 
     let text = client
         .call_json("GET", &format!("/api/v1/jobs/{}", answer.job_id), None, &[])
@@ -259,7 +362,7 @@ async fn the_client_cancels_a_job() {
         .expect("the job is read");
     let status: rusty_proto::api::JobStatus =
         serde_json::from_str(&text).expect("the answer is JSON");
-    assert_eq!(status.state, "canceled", "the job is canceled");
+    assert_eq!(status.state, "canceled");
 }
 
 #[tokio::test]
