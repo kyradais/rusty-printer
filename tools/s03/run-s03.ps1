@@ -125,7 +125,7 @@ try {
     Say "the printers of the machine:"
     # The error of the program is kept apart from its answer. When the two are mixed, the
     # error line comes in the way of the JSON, and the JSON cannot be read at all.
-    $stderrFile = Join-Path $outDir "rusty-cli-printers.err"
+    $stderrFile = Join-Path $ResultFolder "rusty-cli-printers.err"
     $printersRaw = & $cli printers --json 2> $stderrFile
     $printersErr = ""
     if (Test-Path $stderrFile) { $printersErr = (Get-Content $stderrFile -Raw) }

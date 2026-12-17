@@ -81,8 +81,16 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   - **The duplex is 0 for every printer**, and the `Fax` answers -1, which is the sign that
     the print system could not answer. Whether a printer can print on both sides on its own
     is not answered by the driver, and it has to be answered by a test on the printer itself.
-  - **The package is rebuilt:** `/home/ubuntu/azalea-projects/s03-print.zip`, 267815 bytes,
-    sha256 `18203b40f225ca18ff0368ef48c2ebdbcb12b3ebbc8b5f12e08253f019b066c6`.
+  - **The run failed before it did anything: `$outDir` was used and never given a value.**
+    The name of the folder of the result is `$ResultFolder`. It was a fault of ours, and it
+    cost a run of the human.
+  - **There is a check for that now: `tools/check-ps-variables.ps1`.** It walks the tree of
+    the script with the parser of PowerShell, so it knows the order of the lines, and it says
+    every variable that is used before it is given a value. The parser of the scripts was
+    not enough for that, because a script that parses can still use a variable that was
+    never given a value. It was tested against the fault itself, and the check is in the CI.
+  - **The package is rebuilt:** `/home/ubuntu/azalea-projects/s03-print.zip`, 267811 bytes,
+    sha256 `26f3186dd7a5e8614a02c3aad07a117624673df0e2ba2c8e3244230eb2bb1127`.
   - `diagnose-printers.cmd` was added: it only reads, and writes down what the machine says
     about its printers from four places, so the next run tells instead of guessing.
   - **The Windows run of the package PASSED.** SumatraPDF left with the code 0, the PDF came

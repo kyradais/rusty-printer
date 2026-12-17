@@ -81,6 +81,18 @@ print system itself. Use it before guessing again.
 **The Windows run of the package passed.** SumatraPDF left with the code 0, the PDF came out
 whole with 603063 bytes and `%PDF-1.7`, and two copies of one page made two pages.
 
+**The run of the package failed before it did anything.** The variable `$outDir` was used on
+line 128 of `run-s03.ps1` and was never given a value; the name of the folder of the result
+in that script is `$ResultFolder`. It was a fault of ours, and it cost a run of the human.
+
+The parser of the scripts was not enough for that, because a script that parses can still use
+a variable that was never given a value. So there is a second check now:
+`tools/check-ps-variables.ps1`. It walks the tree of the script with the parser of
+PowerShell, so it knows the order of the lines, and it says every variable that is used
+before it is given a value. It found nothing else in the scripts of the project, and it was
+tested against the fault itself: a script with `$outDir` in it is caught, and the line is
+named. The check is in the CI.
+
 **The run of the new package failed at the very first step: the process died without a
 word.** The error was empty and the exit code was not zero, and that is the shape of a
 process that died, and not of a script that failed. The reason was the buffer of the sizes of

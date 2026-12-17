@@ -70,6 +70,31 @@ Three things were read out of the source of SumatraPDF 3.6.1, and they are in th
 
 The numbers of the capabilities were checked against `wingdi.h` of the mingw-w64 headers.
 
+### BL-004 — a check for the variables of the scripts
+
+The run of the package failed before it did anything:
+
+```
+the test stopped with an error: Cannot bind argument to parameter 'Path' because it is null.
+at: At C:\s03\run-s03.ps1:128 char:29
++     $stderrFile = Join-Path $outDir "rusty-cli-printers.err"
+```
+
+The variable `$outDir` was used on line 128 and was never given a value. The name of the
+folder of the result in that script is `$ResultFolder`. It was a fault of ours, and it cost a
+run of the human.
+
+The parser of the scripts was not enough for that, because a script that parses can still use
+a variable that was never given a value. So there is a second check now:
+`tools/check-ps-variables.ps1`. It walks the tree of the script with the parser of
+PowerShell, so it knows the order of the lines, and it says every variable that is used
+before it is given a value.
+
+It found nothing else in the scripts of the project, and it was tested against the fault
+itself: a script with `$outDir` in it is caught, and the line is named.
+
+The check is in the CI, next to the check that parses the scripts.
+
 ### BL-004 — the process died without a word
 
 The Windows run of the new package failed at the very first step: the list of the printers
