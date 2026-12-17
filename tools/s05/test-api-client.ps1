@@ -120,6 +120,16 @@ $clientText = Get-Content -Path (Join-Path $PSScriptRoot "api-client.ps1") -Raw
 Check ($clientText -notmatch '--noproxy",\s*"\*"') "the proxy is not switched off with a star"
 Check ($clientText -match '--noproxy",\s*"127\.0\.0\.1"') "the proxy is switched off for the host of the server"
 
+# The headers go into a file and not into the arguments of curl.
+#
+# Windows PowerShell 5.1 takes the marks of a program of the machine out of an argument, so
+# '{"copies":2}' comes to the server as '{copies:2}' and the JSON is not right any more. The
+# newer PowerShell does not do that, so this fault only shows up on Windows, and the test
+# keeps the file of the headers in the client so it cannot come back.
+$clientText = Get-Content -Path (Join-Path $PSScriptRoot "api-client.ps1") -Raw
+Check ($clientText -match '-H",\s*"@\$headerFile"') "the headers go to curl in a file"
+Check ($clientText -notmatch '-H",\s*\("\{0\}: \{1\}"') "the headers are not given as arguments"
+
 # The command that is used is found on the machine, and curl is the one that comes with
 # Windows 10 and later.
 $curl = Get-Command curl.exe -ErrorAction SilentlyContinue

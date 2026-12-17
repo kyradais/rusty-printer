@@ -136,9 +136,20 @@ function Invoke-Api {
         "--write-out", "%{http_code}"
     )
     if ($Method -ne "GET") { $common += @("-X", $Method) }
-    if ($Token) { $common += @("-H", "authorization: Bearer $Token") }
+    # The headers go into a file and curl reads them from there, and not as arguments.
+    #
+    # PowerShell takes the marks of a program of the machine out of an argument, so
+    # '{"copies":2}' comes to the server as '{copies:2}' and the JSON is not right any more.
+    # A file has no such a thing, so the JSON goes to the server the way it was written.
+    $headerFile = "$base.hd"
+    $headerLines = @()
+    if ($Token) { $headerLines += "authorization: Bearer $Token" }
     foreach ($key in $Headers.Keys) {
-        $common += @("-H", ("{0}: {1}" -f $key, $Headers[$key]))
+        $headerLines += ("{0}: {1}" -f $key, $Headers[$key])
+    }
+    if ($headerLines.Count -gt 0) {
+        Set-Content -Path $headerFile -Value $headerLines -Encoding ASCII
+        $common += @("-H", "@$headerFile")
     }
     if ($null -ne $Body) { $common += @("--data-binary", "@$inFile") }
 
@@ -218,7 +229,7 @@ function Invoke-Api {
         $answer = "$text`n(the chain of the certificate was not checked, because the fingerprint of the certificate of the server was the one that is expected)"
     }
 
-    Remove-Item $hdrFile, $outFile, $inFile, $errFile, $base -Force -ErrorAction SilentlyContinue
+    Remove-Item $hdrFile, $outFile, $inFile, $errFile, $headerFile, $base -Force -ErrorAction SilentlyContinue
 
     return [pscustomobject]@{ Status = $status; Headers = $headerMap; Body = $answer }
 }

@@ -122,6 +122,7 @@ the result is: PASSED
 | `NO PDF came out` | the print did not work | the same |
 | `the fingerprint in the answer is ... and the file says ...` | the certificate on the disk is not the one the server uses | look at `server.log`; the data folder may be from an older run |
 | `the call failed: ...` | the call to the server did not get through | the details of the TLS are in the report; the usual cause is a proxy of the machine, and the client already says that it does not use one |
+| `the header X-Options is not right: key must be a string` | the JSON of the options lost its marks | the headers have to go into a file (`-H "@file"`), because PowerShell takes the marks out of an argument of a program of the machine |
 | `curl.exe is not on the machine` | curl is not there | Windows 10 and later have it in `C:\Windows\System32\curl.exe` |
 
 ## The options that are used
@@ -199,10 +200,13 @@ $cert = "C:\rusty-s05\data\tls\cert.pem"
 # The certificate of the server is the only one that is trusted, and the proxy is not used.
 $curl = "curl.exe --silent --noproxy 127.0.0.1 --cacert $cert"
 
-# The pairing.
+# The body of the pairing goes into a file too, for the same reason: PowerShell takes the
+# marks out of an argument of a program of the machine.
 $pair = '{"pin":"246810","client_name":"manual"}'
+Set-Content -Path "$env:TEMP\rusty-pair.json" -Value $pair -Encoding ASCII
+
 $answer = & $curl -X POST -H "content-type: application/json" `
-    --data-binary $pair "https://127.0.0.1:47631/api/v1/pair"
+    --data-binary "@$env:TEMP\rusty-pair.json" "https://127.0.0.1:47631/api/v1/pair"
 $answer
 $token = ($answer | ConvertFrom-Json).token
 ```
@@ -213,10 +217,18 @@ $token = ($answer | ConvertFrom-Json).token
 $cert = "C:\rusty-s05\data\tls\cert.pem"
 $curl = "curl.exe --silent --noproxy 127.0.0.1 --cacert $cert"
 
+# The headers go into a file, and not as arguments.
+#
+# Windows PowerShell 5.1 takes the marks of a program of the machine out of an argument, so
+# '{"copies":2}' would come to the server as '{copies:2}' and the server would refuse it with
+# "key must be a string". A file has no such a thing.
+("authorization: Bearer " + $token),
+"x-doc-name: test.pdf",
+'x-options: {"copies":2,"sides":"duplexlong","media":"a4"}' |
+    Set-Content -Path "$env:TEMP\rusty-headers.txt" -Encoding ASCII
+
 & $curl -X POST `
-    -H ("authorization: Bearer " + $token) `
-    -H "x-doc-name: test.pdf" `
-    -H 'x-options: {"copies":2,"sides":"duplexlong","media":"a4"}' `
+    -H "@$env:TEMP\rusty-headers.txt" `
     --data-binary "@C:\rusty-s05\test.pdf" `
     -D - `
     "https://127.0.0.1:47631/api/v1/profiles/<the id of Kasir>/jobs"

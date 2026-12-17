@@ -28,6 +28,10 @@ proven on Linux.**
   `e4c56523c934078152ac9185d374cb54bca62b62bd786521955d3cfad8c42d26`), with `run-s05.cmd` for
   the automatic run and `README-WINDOWS.md` for the manual one. The commit of the package is
   `d6cb135`.
+- **The second run on Windows stopped at the first job.** The pairing worked, and the JSON
+  of the options came to the server without its marks: Windows PowerShell 5.1 takes the marks
+  out of an argument of a program of the machine. The headers go into a file now
+  (`-H "@file"`), and the body of the pairing too.
 - **The first run on Windows stopped at the first call to the API.** Everything before it
   worked. The transport of the client is `curl.exe` now, and not `System.Net.Http`, because
   the .NET Framework of the machine takes the proxy of the machine and fails on `127.0.0.1`.

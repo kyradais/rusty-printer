@@ -2,6 +2,20 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-006 — the marks of the JSON survive the trip to the server
+
+The second run on Windows got as far as the pairing and stopped at the first job: `400`,
+*"the header X-Options is not right: key must be a string at line 1 column 2"*. The JSON of
+the options came to the server as `{copies:2}`, without the marks.
+
+**Windows PowerShell 5.1 takes the marks out of an argument of a program of the machine.**
+The newer PowerShell does not do that, so the fault only shows up on Windows, and it cannot
+be seen in the tests of this machine.
+
+**The headers go into a file and curl reads them from there** (`-H "@file"`), so the JSON
+comes to the server the way it was written. The body of the pairing goes into a file for the
+same reason.
+
 ### BL-006 — the client of the API talks with curl now
 
 The first run on Windows stopped at the first call to the API: *"An error occurred while
