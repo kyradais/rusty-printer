@@ -2,6 +2,42 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-004 — the printers of the machine are asked, not guessed
+
+The next Windows run of the package failed for two reasons, and they are apart from each
+other.
+
+**SumatraPDF was not there.** The package does not carry SumatraPDF, because it is GPLv3 and
+this project is Apache-2.0. The run of before had the file next to the exe, and the fresh
+copy of the package did not, so the print could not start. The test now fetches SumatraPDF
+from the site of the author itself and checks the hash of the file before it uses it, so a
+fresh copy of the package works without any step. The server also looks for SumatraPDF next
+to its own program, and not only on the path of the system.
+
+**Every printer had no papers and no duplex.** The machine has three EPSON printers that
+really have a duplex, and the list said `paper: (none reported) | duplex: no` for all of
+them. So the reading of the settings of the printers was not working, and it was not
+working for a reason that was not known.
+
+The reading was wrong in two places:
+
+- `Win32_Printer.PaperSizes` is empty on most machines. The property that has the papers is
+  `PaperSizeSupported`, and it is a list of the `DMPAPER_*` numbers.
+- The DEVMODE says what the setting of the printer is **now**, and not what the printer can
+  **do**. For the capabilities the call that answers the question is `DeviceCapabilities`:
+  `DC_PAPERS` gives the papers the printer has, and `DC_DUPLEX` gives the number of the ways
+  of printing, where more than one way means it can print on both sides.
+
+The lister asks the printer itself now, with `DeviceCapabilities`, and asks every printer,
+because the printers that did not answer the other ways gave nothing at all. The answer of
+WMI is still used for the duplex and for the state of the printer, because WMI knows the
+printer that is on a network and knows whether the printer is offline.
+
+A script that only reads was added, `diagnose-printers.cmd`, that writes down what the
+machine says about its printers from four places: `Get-Printer`, `Get-PrintConfiguration`,
+`Win32_Printer` and the print system itself. It changes nothing. It is there so the next
+run says what is really there, instead of guessing.
+
 ### BL-004 — the print backend works on Windows
 
 The second Windows run of the package **printed**. The report of the run:

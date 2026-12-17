@@ -89,10 +89,21 @@ impl SumatraBackend {
     }
 
     /// A backend that uses SumatraPDF from the path of the environment, or the one that is
-    /// next to the server.
+    /// next to the program itself.
+    ///
+    /// The one next to the program comes first, because a program that is installed in a
+    /// folder is meant to find its helper there. The name in the path of the system is the
+    /// last try, because it depends on how the program was started.
     pub fn with_default_path(printers: Box<dyn PrinterLister>) -> Self {
         let program = std::env::var_os("RUSTY_SUMATRA")
             .map(PathBuf::from)
+            .or_else(|| {
+                std::env::current_exe().ok().and_then(|exe| {
+                    let folder = exe.parent()?;
+                    let candidate = folder.join(SUMATRA_NAME);
+                    candidate.exists().then_some(candidate)
+                })
+            })
             .unwrap_or_else(|| PathBuf::from(SUMATRA_NAME));
         SumatraBackend::new(program, printers)
     }

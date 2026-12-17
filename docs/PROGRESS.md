@@ -46,8 +46,18 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     first bytes against `252D504446*`, but the hex it printed has spaces in it. The check is
     on the text `%PDF` now.
   - The run also found that the papers and the duplex were empty for every printer, even for
-    the EPSON printers that really have a duplex. `Get-PrintConfiguration` is now asked with
-    `-ErrorAction Stop`, and `Win32_Printer` is asked as well.
+    the EPSON printers that really have a duplex.
+  - **The next run failed for two reasons.** SumatraPDF was not in the fresh copy of the
+    package (it is GPLv3, so it is never in the package): the test now fetches it from the
+    site of the author and checks the hash of the file, and the server looks for it next to
+    its own program.
+  - **The reading of the printers was wrong in two places.** `Win32_Printer.PaperSizes` is
+    empty on most machines (the property that has the papers is `PaperSizeSupported`), and
+    the DEVMODE says what the setting of the printer is now, not what the printer can do.
+    The lister asks the printer itself now, with `DeviceCapabilities`: `DC_PAPERS` for the
+    papers, `DC_DUPLEX` for the sides.
+  - `diagnose-printers.cmd` was added: it only reads, and writes down what the machine says
+    about its printers from four places, so the next run tells instead of guessing.
   - **Still open: the duplex on a real printer.** The *Microsoft Print To PDF* printer cannot
     print on both sides, and the backend takes the duplex of the printer over the request. The
     test has `-RealPrinter` for that, off by default because it puts paper on a real printer.

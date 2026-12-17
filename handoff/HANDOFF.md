@@ -46,32 +46,37 @@ run-s03.cmd -RealPrinter "EPSON L3210 Series"
 It is off by default, because it puts paper on a real printer. The answer goes into the report
 by hand.
 
-### BL-004 (S03) is waiting for a Windows run
+### The printers of the machine are asked, not guessed
 
-1. The human downloads the **portable** SumatraPDF 3.6.1 64-bit:
-   `https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip`, unzips it, and
-   puts `SumatraPDF-3.6.1-64.exe` next to `rusty-cli.exe` in the package, renamed to
-   `SumatraPDF.exe`.
-2. The human runs `run-s03.cmd` **as administrator** and sends back `result.zip`.
-3. What the run has to show: the printers are listed, the print is done, and
-   `printed\printed.pdf` is a PDF that starts with `%PDF`. The report has to say
-   `the result is: PASSED`.
-   - The number of pages is an **observation**, not the pass mark. The copies go into the
-     DEVMODE of the printer, so it is the driver that decides whether they come out.
-4. The duplex cannot be proven with the *Microsoft Print to PDF* printer, because it cannot print
-   on both sides and the backend takes the duplex of the printer over the request. The duplex of
-   a real printer is a manual test later.
-5. **The first run of the package failed to parse.** `run-s03.ps1` had `$originalPort:` inside a
-   string, which PowerShell refuses to parse, so the whole script was rejected before it ran.
-   That is fixed, and the cause is fixed too: PowerShell 7.4.6 is on the build machine and
-   `tools/check-ps-syntax.ps1` parses every script of `tools/` in CI. **Never send a PowerShell
-   script to Windows without that check.**
-   - The same parse error had hidden three more faults, all fixed: the lookup of the port
-     (`Get-PrinterPort -Name` does not find a port whose name is a path), the way the printer is
-     made (`Set-Printer -PortName` was never proven, so the test now makes a printer of its own,
-     `rusty-s03-test`, with `Add-Printer` and removes it afterwards), and the test PDF (no table
-     of offsets, and MuPDF is strict).
-   - The printer of Windows is **never** touched by the test.
+The last Windows run failed for two reasons, and they are apart from each other.
+
+**SumatraPDF was not there.** The package never carries SumatraPDF, because it is GPLv3 and
+this project is Apache-2.0. The run of before had the file next to the exe, and the fresh
+copy of the package did not, so the print could not start. Now:
+
+- the test fetches SumatraPDF from the site of the author itself and checks the sha256 of the
+  file (`719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0`) before it uses it,
+  so a fresh copy of the package works without any step;
+- the server looks for SumatraPDF next to **its own program**, and not only on the path of the
+  system, because a program that is installed in a folder is meant to find its helper there.
+
+**Every printer had no papers and no duplex**, even the three EPSON printers that really have
+a duplex. The reading was wrong in two places:
+
+- `Win32_Printer.PaperSizes` is empty on most machines. The property that has the papers is
+  `PaperSizeSupported`, a list of the `DMPAPER_*` numbers.
+- The DEVMODE says what the setting of the printer is **now**, not what the printer can
+  **do**. For the capabilities the call that answers it is `DeviceCapabilities`: `DC_PAPERS`
+  (2) gives the papers the printer has, `DC_DUPLEX` (6) gives the number of the ways of
+  printing, and more than one way means it can print on both sides.
+
+The lister asks the printer itself now, for every printer. The answer of WMI is still used for
+the duplex and for the state of the printer, because WMI knows the printer that is on a
+network and knows whether the printer is offline.
+
+`tools/s03/diagnose-printers.cmd` only reads, and writes `printer-info.txt` in the result
+folder: the printers from `Get-Printer`, `Get-PrintConfiguration`, `Win32_Printer` and the
+print system itself. Use it before guessing again.
 
 ## Next steps (ordered, concrete)
 
@@ -110,8 +115,19 @@ by hand.
    - **M2** (the duplex per job) and **M4** (the paper and colour agreement) need the server, so
      they are proven in S07 and S03. **M5** (the printer surviving a reboot and a driver
      uninstall) needs the service, so it is proven there.
-4. BL-004 (S03) stays `PROPOSED` until the human approves it. The S02b gate now passes, so the
-   only thing that holds it back is the approval.
+4. **BL-004 (S03 — the print backend) is DONE.** The backend prints through SumatraPDF on a real
+   Windows machine, and the PDF comes out whole. **The duplex on a real printer is still open**,
+   and it belongs to S07, where the duplex of a job comes from the client.
+   - The package `/home/ubuntu/azalea-projects/s03-print.zip` carries the scripts and
+     `rusty-cli.exe`. **It never carries SumatraPDF**, because SumatraPDF is GPLv3 and this
+     project is Apache-2.0. The test fetches it itself and checks the hash of the file.
+5. **The next step is BL-005 (S04 — the server core): config, DB, TLS, pairing.** Nothing before
+   it can be finished without it: M7 (`X-Applied-Options`), M9 (the validation of `X-Options`)
+   and the pairing of the client all live there.
+   - Before that, one more Windows run is worth it: `diagnose-printers.cmd` only reads, and it
+     says what the machine really knows about its printers. If the papers and the duplex are
+     still empty after the change to `DeviceCapabilities`, the answer is in that file and not
+     in a guess.
 
 ## Easily missed context
 

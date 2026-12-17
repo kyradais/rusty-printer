@@ -86,6 +86,32 @@ of the printer, so it is the driver that decides whether they come out. A run th
 page and says so is still a PASSED run of the backend; the copies on a real printer are a
 separate test.
 
+## SumatraPDF
+
+SumatraPDF is not in the package, because it is GPLv3 and this project is Apache-2.0. The
+test fetches it itself from the site of the author and checks the hash of the file before
+it uses it, so a fresh copy of the package works without any step.
+
+If the machine has no internet, put `SumatraPDF.exe` next to `rusty-cli.exe`, or give the
+path with `-Sumatra`.
+
+## The papers and the duplex of the printers
+
+The list of the printers of the machine came back with no papers and no duplex for every
+printer, even for the EPSON printers that really have a duplex. So the reading of the
+settings of the printers was not working, and it was fixed to ask the printer itself, with
+`DeviceCapabilities`.
+
+To see what the machine really says, without changing anything:
+
+```text
+diagnose-printers.cmd
+```
+
+This writes `printer-info.txt` in the result folder. It reads the printers from four
+places: `Get-Printer`, `Get-PrintConfiguration`, `Win32_Printer` and the print system
+itself. The answer that is wanted is in the last one.
+
 ## The duplex
 
 The duplex is not tested here, because the *Microsoft Print To PDF* printer cannot print on both

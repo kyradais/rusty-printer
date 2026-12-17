@@ -30,6 +30,69 @@ const POWERSHELL: &str = "powershell";
 const SCRIPT: &str = r#"
 $ErrorActionPreference = 'SilentlyContinue'
 
+# The DEVMODE of the printer is read with the call of the print system itself. This is the
+# place where the papers and the duplex really live, and it does not need WMI to work.
+#
+# The struct is the DEVMODEW of wingdi.h. The fields are read by their offset, because the
+# size of the struct is what the print system gives, and the offsets of the fields that are
+# wanted do not change between the versions of Windows.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class RustyPrint {
+    [DllImport("winspool.drv", EntryPoint = "OpenPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern bool OpenPrinter(string name, out IntPtr handle, IntPtr defaults);
+    [DllImport("winspool.drv", SetLastError = true)]
+    public static extern bool ClosePrinter(IntPtr handle);
+    [DllImport("winspool.drv", EntryPoint = "DeviceCapabilitiesW", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern int DeviceCapabilities(string device, string port, short capability, IntPtr output, IntPtr input);
+}
+'@ -ErrorAction SilentlyContinue
+
+# The numbers of the capability, from wingdi.h.
+$DC_PAPERS = 2
+$DC_DUPLEX = 6
+
+# Asks the printer what it can do.
+#
+# DeviceCapabilities is the call that answers this. The DEVMODE does not: it says what the
+# setting of the printer is now, and not what the printer is able to do. The two are not
+# the same, and the answer that is wanted here is the second one.
+#
+# DC_PAPERS gives the DMPAPER_* numbers the printer has, and DC_DUPLEX gives the number of
+# the ways of printing on one side or on both sides. A printer that has only one way of
+# printing cannot print on both sides.
+function Get-PrinterAbilities([string]$Name) {
+    $handle = [IntPtr]::Zero
+    if (-not [RustyPrint]::OpenPrinter($Name, [ref]$handle, [IntPtr]::Zero)) { return $null }
+    try {
+        # The first call asks how many papers there are. The buffer is null for that.
+        $count = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_PAPERS, [IntPtr]::Zero, [IntPtr]::Zero)
+        $papers = @()
+        if ($count -gt 0) {
+            $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal($count * 2)
+            try {
+                $got = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_PAPERS, $buffer, [IntPtr]::Zero)
+                if ($got -gt 0) {
+                    for ($i = 0; $i -lt $got; $i++) {
+                        $papers += [Runtime.InteropServices.Marshal]::ReadInt16($buffer, $i * 2)
+                    }
+                }
+            } finally {
+                [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)
+            }
+        }
+        # The duplex: one way of printing means no both sides.
+        $duplexWays = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_DUPLEX, [IntPtr]::Zero, [IntPtr]::Zero)
+        return [pscustomobject]@{
+            Papers = $papers
+            Duplex = ($duplexWays -gt 1)
+        }
+    } finally {
+        [void][RustyPrint]::ClosePrinter($handle)
+    }
+}
+
 # The numbers of the papers, the same as the DMPAPER_* of wingdi.h. Only the papers that
 # the server offers are named, because a name that is not known cannot be sent to
 # SumatraPDF.
@@ -38,11 +101,27 @@ $paperNames = @{
     8 = 'A3'; 9 = 'A4'; 11 = 'A5'; 66 = 'A2'; 70 = 'A6'
 }
 
-# Win32_Printer knows the duplex of a printer and the papers it has, and it works on every
-# Windows. Get-PrintConfiguration knows them too, but it needs the printer to answer, and
-# the printers that do not answer gave nothing at all on the first run of this script.
+# Win32_Printer knows the duplex of a printer and the papers it has. Get-PrintConfiguration
+# knows them too, but it needs the printer to answer, and the printers that do not answer
+# gave nothing at all on the first run of this script.
+#
+# Win32_Printer is looked up by the name of the printer. The name of a printer in WMI is
+# not always the name that Get-Printer shows: a printer on a network has the path of the
+# share in one and only the last part in the other. So the printers are matched on the last
+# part of the name too, and the printers that are found are remembered under both names.
 $win32 = @{}
-foreach ($w in @(Get-CimInstance Win32_Printer)) { $win32[$w.Name] = $w }
+foreach ($w in @(Get-CimInstance Win32_Printer)) {
+    $win32[$w.Name] = $w
+    $short = ($w.Name -split '\\')[-1]
+    if ($short -and -not $win32.ContainsKey($short)) { $win32[$short] = $w }
+}
+
+function Find-Win32([string]$Name) {
+    if ($win32.ContainsKey($Name)) { return $win32[$Name] }
+    $short = ($Name -split '\\')[-1]
+    if ($short -and $win32.ContainsKey($short)) { return $win32[$short] }
+    return $null
+}
 
 $result = @()
 foreach ($p in Get-Printer) {
@@ -64,19 +143,26 @@ foreach ($p in Get-Printer) {
         }
     }
 
-    # The state of the printer: WorkOffline and PrinterStatus are the two things that say
-    # whether the printer takes a job. Get-Printer has PrinterStatus, Win32_Printer has
-    # WorkOffline, so both are asked.
-    $online = $true
-    $w = $win32[$p.Name]
-    if ($w) {
-        if (-not $duplex) { $duplex = [bool]$w.Duplex }
-        if ($paper.Count -eq 0 -and $w.PaperSizes) {
-            foreach ($number in @($w.PaperSizes)) {
+    # What the printer itself says it can do. This is asked for every printer, because the
+    # printers that did not answer the other ways gave nothing at all.
+    $abilities = Get-PrinterAbilities $p.Name
+    if ($abilities) {
+        if ($paper.Count -eq 0) {
+            foreach ($number in @($abilities.Papers)) {
                 $name = $paperNames[[int]$number]
                 if ($name) { $paper += $name }
             }
         }
+        if ($abilities.Duplex) { $duplex = $true }
+    }
+
+    # The state of the printer: WorkOffline and PrinterStatus are the two things that say
+    # whether the printer takes a job. Get-Printer has PrinterStatus, Win32_Printer has
+    # WorkOffline, so both are asked.
+    $online = $true
+    $w = Find-Win32 $p.Name
+    if ($w) {
+        if (-not $duplex) { $duplex = [bool]$w.Duplex }
         if ($w.WorkOffline) { $online = $false }
     }
     # Only the states that really mean the printer takes no job are counted as offline.

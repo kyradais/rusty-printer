@@ -34,6 +34,54 @@ function Say($text) {
     Add-Content -Path $report -Value $line
 }
 
+# Fetches SumatraPDF from the site of the author and checks the hash of the file.
+#
+# The program is GPLv3 and this project is Apache-2.0, so it is not put in the package.
+# The test gets it itself, so the test works from a fresh copy of the package.
+function Get-SumatraPDF {
+    $version = "3.6.1"
+    $url = "https://www.sumatrapdfreader.org/dl/rel/$version/SumatraPDF-$version-64.zip"
+    # The hash of the exe of the 64 bit portable zip of that version.
+    $wantedHash = "719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0"
+
+    $folder = Join-Path $ResultFolder "sumatra"
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    $zip = Join-Path $folder "SumatraPDF.zip"
+
+    try {
+        Say "  downloading $url"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -ErrorAction Stop
+    } catch {
+        Say "  the download failed: $($_.Exception.Message)"
+        return ""
+    }
+
+    $exe = Join-Path $folder "SumatraPDF.exe"
+    try {
+        Expand-Archive -Path $zip -DestinationPath $folder -Force -ErrorAction Stop
+        $found = Get-ChildItem -Path $folder -Filter "SumatraPDF.exe" -Recurse | Select-Object -First 1
+        if (-not $found) {
+            Say "  the zip has no SumatraPDF.exe in it"
+            return ""
+        }
+        if ($found.FullName -ne $exe) {
+            Copy-Item -Path $found.FullName -Destination $exe -Force
+        }
+    } catch {
+        Say "  the zip could not be opened: $($_.Exception.Message)"
+        return ""
+    }
+
+    $hash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLower()
+    if ($hash -ne $wantedHash) {
+        Say "  the hash of the file is $hash, and it should be $wantedHash. The file is not used."
+        return ""
+    }
+    Say "  SumatraPDF $version is here, and the hash is the one that is expected."
+    return $exe
+}
+
 Say "the manual test of the print backend starts"
 
 $portName = ""
@@ -54,15 +102,23 @@ try {
     Say "the command line is $cli"
 
     # ---- SumatraPDF ----------------------------------------------------------
+    # SumatraPDF is not in the package, because it is GPLv3 and this project is Apache-2.0.
+    # So the test gets it itself, from the site of the author, and checks the hash of the
+    # file before it uses it.
     if (-not $Sumatra) {
         $next = Join-Path $scriptFolder "SumatraPDF.exe"
         if (Test-Path $next) { $Sumatra = $next }
+    }
+    if (-not ($Sumatra -and (Test-Path $Sumatra))) {
+        Say "SumatraPDF is not next to the script, so it is fetched from the site of the author."
+        $fetched = Get-SumatraPDF
+        if ($fetched) { $Sumatra = $fetched }
     }
     if ($Sumatra -and (Test-Path $Sumatra)) {
         Say "SumatraPDF is at $Sumatra"
         $env:RUSTY_SUMATRA = $Sumatra
     } else {
-        Say "SumatraPDF was not found. Put SumatraPDF.exe next to rusty-cli.exe, or give the path with -Sumatra."
+        Say "SumatraPDF could not be found. Put SumatraPDF.exe next to rusty-cli.exe, or give the path with -Sumatra."
     }
 
     # ---- the printers --------------------------------------------------------
