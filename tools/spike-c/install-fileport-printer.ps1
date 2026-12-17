@@ -184,39 +184,43 @@ $colorName = if ($ColorMode -eq "monochrome") { "monochrome" } else { "color" }
 # tried after it, because the spike wants to know what works.
 $settingsSet = $false
 
+# Set-PrintConfiguration is the primary way, because it worked on this machine and it has
+# a read-back of its own that reports the settings as first class properties. The DEVMODE
+# call is only the fallback, because it can write a DEVMODE that the driver then ignores,
+# and worse, one that is empty.
+Say "trying Set-PrintConfiguration"
 try {
-    . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "devmode.ps1")
-    Set-PrinterDevMode -PrinterName $PrinterName -PaperSize $paperSizeName `
-        -Orientation $Orientation -ColorMode $colorName -Copies 1
-    Say "the DEVMODE was written with DocumentProperties: paper=$paperSizeName orientation=$Orientation color=$colorName copies=1"
-    $settingsSet = $true
+    # On the PowerShell 5.1 of Windows 10 the -Color of this cmdlet is a BOOLEAN, not a
+    # name like GrayScale. So the boolean form is tried first and the name form after it.
+    $colorSwitch = @(
+        @{ name = "the boolean form"; value = ($colorName -ne "monochrome") },
+        @{ name = "the name form";     value = $(if ($colorName -eq "monochrome") { "GrayScale" } else { "Color" }) }
+    )
+    foreach ($cs in $colorSwitch) {
+        try {
+            Set-PrintConfiguration -PrinterName $PrinterName -PaperSize $paperSizeName `
+                -Color $cs.value -ErrorAction Stop
+            Say "the settings were written with Set-PrintConfiguration ($($cs.name))"
+            $settingsSet = $true
+            break
+        } catch {
+            Say "  Set-PrintConfiguration with $($cs.name) failed: $($_.Exception.Message)"
+        }
+    }
 } catch {
-    Say "the DEVMODE could not be written with DocumentProperties: $($_.Exception.Message)"
+    Say "Set-PrintConfiguration failed: $($_.Exception.Message)"
 }
 
 if (-not $settingsSet) {
-    Say "trying Set-PrintConfiguration"
+    Say "trying the DEVMODE through DocumentProperties"
     try {
-        $cfg = Get-PrintConfiguration -PrinterName $PrinterName -ErrorAction Stop
-        # On the PowerShell 5.1 of Windows 10 the -Color of this cmdlet is a BOOLEAN, not a
-        # name like GrayScale. So the boolean form is tried first and the name form after it.
-        $colorSwitch = @(
-            @{ name = "the boolean form"; value = ($colorName -ne "monochrome") },
-            @{ name = "the name form";     value = $(if ($colorName -eq "monochrome") { "GrayScale" } else { "Color" }) }
-        )
-        foreach ($cs in $colorSwitch) {
-            try {
-                Set-PrintConfiguration -PrinterName $PrinterName -PaperSize $paperSizeName `
-                    -Color $cs.value -ErrorAction Stop
-                Say "the settings were written with Set-PrintConfiguration ($($cs.name))"
-                $settingsSet = $true
-                break
-            } catch {
-                Say "  Set-PrintConfiguration with $($cs.name) failed: $($_.Exception.Message)"
-            }
-        }
+        . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "devmode.ps1")
+        Set-PrinterDevMode -PrinterName $PrinterName -PaperSize $paperSizeName `
+            -Orientation $Orientation -ColorMode $colorName -Copies 1
+        Say "the DEVMODE was written with DocumentProperties: paper=$paperSizeName orientation=$Orientation color=$colorName copies=1"
+        $settingsSet = $true
     } catch {
-        Say "Set-PrintConfiguration failed: $($_.Exception.Message)"
+        Say "the DEVMODE could not be written with DocumentProperties: $($_.Exception.Message)"
     }
 }
 
@@ -258,10 +262,23 @@ if (-not $settingsSet) {
 }
 
 # --- read the settings back -------------------------------------------------
+# The read-back has to be a read-back of the same way the settings were written, otherwise
+# it proves nothing. So Get-PrintConfiguration is the first one to ask.
+try {
+    $back = Get-PrintConfiguration -PrinterName $PrinterName -ErrorAction Stop
+    Say "the settings read back: paper='$($back.PaperSize)' color=$($back.Color) duplex=$($back.Duplex) orientation=$($back.Orientation) copies=$($back.Copies)"
+    Say "the driver offers the papers: $((Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue).PrinterPaperSizes -join ', ')"
+} catch {
+    Say "reading the settings back with Get-PrintConfiguration failed: $($_.Exception.Message)"
+}
+
 try {
     . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "devmode.ps1")
     $dm = Get-PrinterDevMode -PrinterName $PrinterName
     Say "the DEVMODE reads back: paper='$($dm.PaperName)' (number $($dm.PaperSize)) form='$($dm.FormName)' orientation=$($dm.Orientation) copies=$($dm.Copies) color=$($dm.Color) duplex=$($dm.Duplex)"
+    if ($dm.Fields -eq 0 -and $dm.Copies -eq 0 -and $dm.Orientation -eq 0) {
+        Say "the DEVMODE is all zeroes, so the driver gave nothing. The real settings are the ones of Get-PrintConfiguration above."
+    }
 } catch {
     Say "reading the DEVMODE back failed: $($_.Exception.Message)"
 }

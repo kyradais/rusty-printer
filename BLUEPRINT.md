@@ -287,9 +287,21 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
      is done. A second lock: the size did not change for N milliseconds.
   3. If the driver writes a temporary file and renames it, the pickup is a **rename** instead of a
      copy. NTFS allows renaming a file that is open, and the renamed path cannot be overwritten by
-     the next job. **Which pattern the driver uses is [VERIFY] in S02b.**
+     the next job.
+     - **PROVEN in S02b** (`docs/SPIKE-C-RESULTS.md` runs 4 and 5): the *Microsoft Print To PDF*
+       driver writes the file **in place**, at the path of the port. The rename is what the service
+       does, and it works. The exclusive open was also seen on the machine: the port file was
+       reported as LOCKED while the spooler was still writing it.
+     - **The job number must never be reused.** A rename on Windows overwrites the file that is
+       already there, so a restart of the client that starts the numbering at 1 again destroys the
+       documents of the earlier runs. The service reads the highest number in the folder and
+       continues there.
   4. The fallback when neither is enough: N file ports (`out0.pdf`…`outN-1.pdf`) rotated. That puts
      N entries in Devices and Printers, so it is the fallback, not the default.
+     - **Measured in S02b:** the service needs about a second to take a document, and two prints
+       that follow each other within that second make the second one overwrite the first. So a
+       print that arrives too soon is a **lost document**. The service has to drain the port as
+       fast as it can, and the client has to warn the user when the port is still busy.
   5. Two jobs **for different profiles** never collide, because each profile has its own folder.
      Only two jobs for the *same* profile collide, and the rules above serialise them.
 - **The print options travel next to the document**, in the `X-Options` header (§5.1). They cannot
@@ -300,6 +312,17 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
 - The client service **locks the DEVMODE** of the printer it installed (paper, orientation, colour,
   and **copies = 1**), so the PDF matches the server printer by default and `X-Options` only carries
   the correction. Copies are made by the server, never by the driver.
+  - **But the DEVMODE of the printer does not decide the paper of the PDF.** Measured on a real
+    Windows 10 (`docs/SPIKE-C-RESULTS.md` run 5): the printer was set to A4, and Word printed
+    **Letter** (MediaBox 612 x 792 points), while the same printer printed **A4** (595.32 x 841.92)
+    for a job that came from another source. Word keeps its own paper setting, and that setting
+    wins over the DEVMODE of the printer.
+  - So the DEVMODE lock is a **default, not a guarantee**. The paper of the PDF follows the
+    application that printed it. This is the proof that the server has to be the supervisor
+    (§5.4): **the client cannot promise the paper, so the server decides it.**
+  - What the client can still promise: the number of copies is 1 (so the fixed file port is never
+    overwritten by a second copy), and the duplex is never set on the client, because the duplex
+    of a PDF is gone anyway (§5.4).
 - Uploads are retried with backoff if the server is unreachable; the tray shows the failure.
 - The service checks on start that its printer is still there. If the user deleted it, or if the
   *Microsoft Print To PDF* driver was uninstalled, the service reinstalls what is missing.

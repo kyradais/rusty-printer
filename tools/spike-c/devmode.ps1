@@ -150,6 +150,29 @@ function Get-PrinterDevMode {
     }
 }
 
+function Test-PrinterDevMode {
+    <#
+    .SYNOPSIS
+        Says whether a printer has real settings, or only zeroes.
+
+    .DESCRIPTION
+        A printer that was never set can hand back a DEVMODE that is all zeroes. A write
+        that quietly leaves zeroes behind is not a write at all, so the caller has to know.
+    #>
+    param([Parameter(Mandatory = $true)][string]$PrinterName)
+
+    try {
+        $dm = Get-PrinterDevMode -PrinterName $PrinterName
+    } catch {
+        return [pscustomobject]@{ Usable = $false; Reason = "the DEVMODE could not be read: $($_.Exception.Message)" }
+    }
+
+    if ($dm.Fields -eq 0 -and $dm.Copies -eq 0 -and $dm.Orientation -eq 0 -and $dm.PaperSize -eq 0) {
+        return [pscustomobject]@{ Usable = $false; Reason = "the DEVMODE is all zeroes, the driver gave nothing" }
+    }
+    return [pscustomobject]@{ Usable = $true; Reason = "" }
+}
+
 function Set-PrinterDevMode {
     <#
     .SYNOPSIS
@@ -226,6 +249,17 @@ function Set-PrinterDevMode {
                 }
             } finally {
                 [System.Runtime.InteropServices.Marshal]::FreeHGlobal($ptr)
+            }
+
+            # The write has to be checked, not assumed. A write that leaves zeroes behind
+            # is worse than no write at all, because it wipes the settings the driver had.
+            $check = Test-PrinterDevMode -PrinterName $PrinterName
+            if (-not $check.Usable) {
+                throw "the write was accepted, but the DEVMODE reads back empty: $($check.Reason)"
+            }
+            $back = Get-PrinterDevMode -PrinterName $PrinterName
+            if ($PaperSize -and $back.PaperSize -ne $script:PaperSizes[$PaperSize]) {
+                throw "the write was accepted, but the paper reads back as '$($back.PaperName)' and not '$PaperSize'"
             }
         } finally {
             [System.Runtime.InteropServices.Marshal]::FreeHGlobal($buf)

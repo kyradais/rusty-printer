@@ -3,6 +3,24 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-17 Hermes Agent
+- [BL-014] **M1 is proven a second time, through Word** (run 5, `result_123`), which is the path
+  the product has to support. The job numbering fix works: the older documents were not
+  overwritten.
+  - **Q5 has a real problem, and this is the most useful finding of the spike.** The MediaBox of
+    the two Word documents is 612 x 792 points, that is **Letter**, while the printer was set to
+    A4. The documents of the Out-Printer method were 595.32 x 841.92, that is **A4**. So the
+    paper of the PDF follows the **application**, not the printer.
+    - This is the proof that BLUEPRINT §5.5 is right: the options of the client are a wish, the
+      settings of the server are the truth. The server has to decide the paper.
+    - The spike now sets the paper of Word to the same paper as the printer, and it measures the
+      page size of every document from the MediaBox, so the answer is a number.
+  - **The DEVMODE read-back is all zeroes.** The write was accepted, but the DEVMODE that comes
+    back is empty. That is worse than no write, because an empty DEVMODE can wipe the settings
+    the driver had. `Set-PrintConfiguration` is the primary way now, because it worked on this
+    machine and it has a read-back of its own. `DocumentProperties` is the fallback, and it now
+    refuses a write that leaves zeroes behind.
+
+## 2026-12-17 Hermes Agent
 - [BL-014] **M1 is proven** (run 4, `result_647`). Two prints in a row, both documents arrived
   intact (51056 bytes each, PDF 1.7, different md5), and the port was free again.
   - The **exclusive open works on Windows**: the report saw the port file as LOCKED while the

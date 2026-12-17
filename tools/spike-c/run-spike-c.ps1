@@ -249,6 +249,35 @@ foreach ($p in $profiles) {
     foreach ($d in $taken) {
         Copy-Item $d.FullName (Join-Path $docDir $d.Name) -Force -ErrorAction SilentlyContinue
     }
+
+    # The size of the page of every document, so the paper question is measured and not
+    # guessed. A PDF says its page size in the MediaBox.
+    Say "the page size of every document:"
+    foreach ($d in $taken) {
+        try {
+            $bytes = [System.IO.File]::ReadAllBytes($d.FullName)
+            # Latin1 does not exist on the .NET Framework of Windows 10, the encoding
+            # number 28591 is the same thing and works everywhere.
+            $text = [System.Text.Encoding]::GetEncoding(28591).GetString($bytes)
+            $m = [regex]::Match($text, '/MediaBox\s*\[\s*([\d\.\s]+)\]')
+            if ($m.Success) {
+                $v = ($m.Groups[1].Value -split '\s+') | Where-Object { $_ } | ForEach-Object { [double]$_ }
+                if ($v.Count -ge 4) {
+                    $w = [Math]::Round($v[2] - $v[0]); $h = [Math]::Round($v[3] - $v[1])
+                    $name = if ([Math]::Abs($w - 595.32) -lt 2 -and [Math]::Abs($h - 841.92) -lt 2) { "A4" }
+                            elseif ([Math]::Abs($w - 612) -lt 2 -and [Math]::Abs($h - 792) -lt 2) { "Letter" }
+                            else { "?" }
+                    Say "  $($d.Name): $($w) x $($h) points  ($name)"
+                } else {
+                    Say "  $($d.Name): the MediaBox is odd: $($m.Groups[1].Value)"
+                }
+            } else {
+                Say "  $($d.Name): no MediaBox in the file"
+            }
+        } catch {
+            Say "  $($d.Name): the page size could not be read: $($_.Exception.Message)"
+        }
+    }
     Say "the documents of profile $p that the watcher took: $($taken.Count)"
     foreach ($t in $taken) {
         try {

@@ -27,7 +27,9 @@ param(
     [Parameter(Mandatory = $true)][string]$ProfileId,
     [string]$PrinterName = "rusty-printer $ProfileId",
     [string]$SpoolRoot = "$env:ProgramData\RustyPrinter\client\spool",
-    [int]$WaitSeconds = 30
+    [int]$WaitSeconds = 30,
+    # The paper size of Word, as the number of wdPaperSize. 7 is A4, 2 is Letter.
+    [int]$WordPaperSize = 7
 )
 
 $ErrorActionPreference = 'Continue'
@@ -123,6 +125,21 @@ try {
     $word.ActivePrinter = $PrinterName
     # The print has to be synchronous, so the script can go on after it.
     try { $word.Options.PrintBackground = $false } catch { }
+    # Word keeps its own paper setting, and it wins over the one of the printer. So it
+    # has to be set to the same paper, otherwise the PDF comes out on the wrong size.
+    # This is the finding of run 5: the PDF was Letter while the printer was A4.
+    try {
+        $word.Options.PaperSize = $WordPaperSize
+        Say "Word paper size set to $WordPaperSize"
+    } catch {
+        Say "the Word paper size could not be set: $($_.Exception.Message)"
+    }
+    try {
+        $word.Options.Orientation = $(if ($Orientation -eq "landscape") { 1 } else { 0 })
+        Say "Word orientation set to $Orientation"
+    } catch {
+        Say "the Word orientation could not be set: $($_.Exception.Message)"
+    }
     $doc = $word.Documents.Add()
     $doc.Content.Text = "rusty-printer S02b test $ProfileId"
     # PrintOut with no argument at all. The arguments of Word are all by reference, and

@@ -53,6 +53,7 @@ Send back the `result` folder.
 | Run | Machine | What it showed | Status |
 |---|---|---|---|
 | 1 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **The file port WAS created**: `C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf` is in the list of the ports. So the answer to Q1 is promising: Windows accepted the full path of the file as a port name. But the script did not notice it, so the printer was never made and nothing was printed. Two script bugs, both fixed. | the transport is not proven yet |
+| 5 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **M1 is proven again, this time through Word**, which is the path the product has to support. `job-000003.pdf` and `job-000004.pdf`, both 27920 bytes, both PDF 1.7. The job numbering fix works: the old jobs were not overwritten. **And a real problem was found for Q5**: the MediaBox of the two documents is 612 x 792 points, that is **Letter**, while the printer was set to A4. The documents of the Out-Printer method were 595.32 x 841.92, that is **A4**. So the paper of the PDF follows the **application**, not the printer. | **M1 proven twice, Q5 has a problem** |
 | 4 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **M1 IS PROVEN.** Two prints in a row, both documents arrived intact: `job-000001.pdf` and `job-000002.pdf`, both 51056 bytes, both PDF 1.7, both with a different md5, so they are two different documents. The port was free again afterwards. The **exclusive open worked too**: the report says `the file is LOCKED, so the spooler is still writing it`, so the authoritative signal of BLUEPRINT §5.5 is real on Windows. | **M1 proven, M7 proven** |
 | 3 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | Two printers installed side by side, each on its own file port (`kasir\out.pdf` and `struk\out.pdf`) — **Q7 is answered**. But no new document arrived: the print went through `ShellExecute`, and that call has no 6 argument overload in the COM binder of PowerShell, so it threw, and the fallback (explorer) does nothing. The DEVMODE was still not written: `OpenPrinter` failed with the error 87, because the handle was not an out parameter. **The 5818 byte document of run 2 was NOT the test file** (the test file is 414 bytes, PDF 1.4); it was PDF 1.7, so the browser had rendered it. | the transport is proven, the automatic print is broken |
 | 2 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **THE TRANSPORT WORKS.** The printer was made on the file port, and a document arrived: `job-000001.pdf`, **5818 bytes**, PDF 1.7, taken out of the port by the watcher. The port was free again afterwards. What is still open: only **one** document arrived out of two prints, the DEVMODE could not be written, and the output of the print script was lost. | the transport is proven, the race is not |
@@ -70,6 +71,42 @@ C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf  (5818 bytes, PDF 1.7)
 The printer `rusty-printer kasir` was created on the file port with the *Microsoft Print To PDF*
 driver, the document came out of the port, the watcher took it, and the port was free again.
 That is the whole premise of Plan C, and it holds on real Windows.
+
+### What run 5 found
+
+**M1 is proven a second time, and this time through Word.** The Word print worked with no
+argument at all, the spooler took the job, the driver wrote the port, the watcher took the
+document. `job-000003.pdf` and `job-000004.pdf`, both 27920 bytes, both PDF 1.7. And the job
+numbering fix works: the two older documents were still there, not overwritten.
+
+**And Q5 has a real problem, which is the most useful thing this run found.**
+
+| Document | How it was printed | MediaBox | Paper |
+|---|---|---|---|
+| job-000001, job-000002 | Out-Printer with text | 595.32 x 841.92 | **A4** |
+| job-000003, job-000004 | **Word** | 612 x 792 | **Letter** |
+
+The printer was set to A4. Word printed **Letter**. So the paper of the PDF follows the
+**application**, not the printer. Word keeps its own paper setting, and that setting wins
+over the DEVMODE of the printer.
+
+This matters for the product. BLUEPRINT §5.5 says the client sends the options apart from the
+PDF, and the server is the supervisor. That design is right, and this run is the proof of it:
+**the paper of the client cannot be trusted, so the server has to decide.** The options of the
+client are a wish, the settings of the server are the truth.
+
+Two changes come out of it:
+
+- The spike now sets the paper of Word to the same paper as the printer, so the two can be
+  compared.
+- The spike now measures the page size of every document from the MediaBox of the PDF, so the
+  paper question is answered with a number and not with an opinion.
+
+**And the DEVMODE read-back is all zeroes.** The write was accepted, but the DEVMODE that comes
+back is empty. That is worse than no write, because an empty DEVMODE can wipe the settings the
+driver had. `Set-PrintConfiguration` is the primary way now, because it worked on this machine
+and it has a read-back of its own. The `DocumentProperties` call is only the fallback, and it
+now refuses a write that leaves zeroes behind.
 
 ### What run 4 proved
 
@@ -118,7 +155,7 @@ Three things, all of them about the scripts and not about Plan C:
 | Q3, two jobs in a row | **PROVEN in run 4.** Two prints in a row, two documents, both intact, different md5 |
 | Q3b, the exclusive open on Windows | **PROVEN in run 4.** The report saw the file as LOCKED while the spooler wrote it |
 | Q4, the DEVMODE | **not proven.** `Set-PrintConfiguration` failed on the `Collator` property and `PrinterSettings` said the printer was not valid. The settings were not written |
-| Q5, the paper and the colour in the PDF | not checked yet, the settings were never written |
+| Q5, the paper and the colour in the PDF | **A PROBLEM WAS FOUND in run 5.** The paper of the PDF follows the application, not the printer. Word printed Letter while the printer was A4. The server has to decide the paper, not the client |
 | Q7, two profiles | not tested yet |
 
 ### What run 1 taught us
