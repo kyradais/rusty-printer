@@ -29,6 +29,49 @@ pub struct Profile {
     pub created_at: String,
 }
 
+/// One job of the queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Job {
+    /// The number of the job. It counts up, and it is also the order of the queue.
+    pub id: i64,
+    /// The profile the job goes to.
+    pub profile_id: String,
+    /// The client that sent the job.
+    pub client_id: String,
+    /// The name the client gave to the document.
+    pub doc_name: Option<String>,
+    /// The kind of the document. It is always PDF.
+    pub format: Option<String>,
+    /// How big the document is.
+    pub bytes: Option<i64>,
+    /// The options that the client asked for.
+    pub options: PrintOptions,
+    /// The options that the server really used.
+    ///
+    /// It is not there while the job is waiting, because the server does not know the printer
+    /// yet. It is filled in when the job is printed.
+    pub applied: Option<PrintOptions>,
+    /// The state of the job: `queued`, `printing`, `done`, `failed` or `canceled`.
+    pub state: String,
+    /// Why the job is in this state.
+    pub reason: Option<String>,
+    /// Where the document of the job is on the disk.
+    pub spool_path: Option<String>,
+    /// How many times the job has been tried.
+    pub attempts: u32,
+    /// The job is not taken before this moment, in seconds since 1970.
+    ///
+    /// It is what makes the wait between two tries of a job that failed. Without it the
+    /// worker would take the same job again and again, as fast as it can.
+    pub not_before: u64,
+    /// When the job came in.
+    pub created_at: String,
+    /// When the printing started.
+    pub started_at: Option<String>,
+    /// When the job was finished.
+    pub finished_at: Option<String>,
+}
+
 /// One client that paired with the server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Client {
@@ -144,9 +187,12 @@ pub fn migrate(connection: &Connection) -> DbResult<()> {
                  format TEXT,
                  bytes INTEGER,
                  options_json TEXT,
+                 applied_json TEXT,
                  state TEXT NOT NULL,
                  reason TEXT,
                  spool_path TEXT,
+                 attempts INTEGER NOT NULL DEFAULT 0,
+                 not_before INTEGER NOT NULL DEFAULT 0,
                  created_at TEXT NOT NULL,
                  started_at TEXT,
                  finished_at TEXT
@@ -164,7 +210,48 @@ pub fn migrate(connection: &Connection) -> DbResult<()> {
              );
              CREATE INDEX IF NOT EXISTS jobs_by_profile ON jobs (profile_id, state);",
         )
-        .map_err(|e| DbError::Query(e.to_string()))
+        .map_err(|e| DbError::Query(e.to_string()))?;
+
+    // A database that was made before these columns existed gets them now. SQLite cannot add
+    // a column with "IF NOT EXISTS", so the columns are looked at first.
+    add_column_if_missing(connection, "jobs", "applied_json", "TEXT")?;
+    add_column_if_missing(connection, "jobs", "attempts", "INTEGER NOT NULL DEFAULT 0")?;
+    add_column_if_missing(
+        connection,
+        "jobs",
+        "not_before",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
+    Ok(())
+}
+
+/// Add a column to a table, when the table does not have it yet.
+fn add_column_if_missing(
+    connection: &Connection,
+    table: &str,
+    column: &str,
+    definition: &str,
+) -> DbResult<()> {
+    let mut statement = connection
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let mut names = Vec::new();
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    for row in rows {
+        names.push(row.map_err(|e| DbError::Query(e.to_string()))?);
+    }
+    if names.iter().any(|n| n == column) {
+        return Ok(());
+    }
+    connection
+        .execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"),
+            [],
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    Ok(())
 }
 
 /// Put a profile in the database.
@@ -457,6 +544,295 @@ pub fn list_audit(
         out.push(row.map_err(|e| DbError::Query(e.to_string()))?);
     }
     Ok(out)
+}
+
+/// Put a job in the database and give back its number.
+///
+/// The number is made by SQLite itself, so two jobs that come in at the same time never get
+/// the same number.
+pub fn insert_job(connection: &Connection, job: &Job) -> DbResult<i64> {
+    connection
+        .execute(
+            "INSERT INTO jobs (profile_id, client_id, doc_name, format, bytes, options_json,
+                               applied_json, state, reason, spool_path, attempts, not_before,
+                               created_at, started_at, finished_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            rusqlite::params![
+                job.profile_id,
+                job.client_id,
+                job.doc_name,
+                job.format,
+                job.bytes,
+                serde_json::to_string(&job.options).ok(),
+                job.applied
+                    .as_ref()
+                    .and_then(|o| serde_json::to_string(o).ok()),
+                job.state,
+                job.reason,
+                job.spool_path,
+                job.attempts as i64,
+                job.not_before as i64,
+                job.created_at,
+                job.started_at,
+                job.finished_at,
+            ],
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    Ok(connection.last_insert_rowid())
+}
+
+/// Read one job.
+pub fn get_job(connection: &Connection, id: i64) -> DbResult<Option<Job>> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id, profile_id, client_id, doc_name, format, bytes, options_json,
+                    applied_json, state, reason, spool_path, attempts, not_before,
+                    created_at, started_at, finished_at
+             FROM jobs WHERE id = ?1",
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let row = statement
+        .query_row(rusqlite::params![id], row_to_job)
+        .optional()
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    Ok(row)
+}
+
+/// Read a row of the table of the jobs.
+fn row_to_job(row: &rusqlite::Row<'_>) -> rusqlite::Result<Job> {
+    let options_json: Option<String> = row.get(6)?;
+    let applied_json: Option<String> = row.get(7)?;
+    Ok(Job {
+        id: row.get(0)?,
+        profile_id: row.get(1)?,
+        client_id: row.get(2)?,
+        doc_name: row.get(3)?,
+        format: row.get(4)?,
+        bytes: row.get(5)?,
+        options: options_json
+            .and_then(|text| serde_json::from_str::<PrintOptions>(&text).ok())
+            .unwrap_or_default(),
+        applied: applied_json.and_then(|text| serde_json::from_str::<PrintOptions>(&text).ok()),
+        state: row.get(8)?,
+        reason: row.get(9)?,
+        spool_path: row.get(10)?,
+        attempts: row.get::<_, i64>(11)? as u32,
+        not_before: row.get::<_, i64>(12)? as u64,
+        created_at: row.get(13)?,
+        started_at: row.get(14)?,
+        finished_at: row.get(15)?,
+    })
+}
+
+/// Read the jobs of a profile that are waiting.
+pub fn list_queued_jobs(connection: &Connection, profile_id: &str) -> DbResult<Vec<Job>> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id, profile_id, client_id, doc_name, format, bytes, options_json,
+                    applied_json, state, reason, spool_path, attempts, not_before,
+                    created_at, started_at, finished_at
+             FROM jobs WHERE profile_id = ?1 AND state = 'queued' ORDER BY id",
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let rows = statement
+        .query_map(rusqlite::params![profile_id], row_to_job)
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| DbError::Query(e.to_string()))?);
+    }
+    Ok(out)
+}
+
+/// Take the next job of a profile and mark it as being printed.
+///
+/// The jobs are taken in the order of their number. The one that is taken is marked right
+/// away, so two workers cannot take the same job.
+pub fn claim_next_job(connection: &Connection, profile_id: &str) -> DbResult<Option<Job>> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id FROM jobs
+             WHERE profile_id = ?1 AND state = 'queued' AND not_before <= ?2
+             ORDER BY id LIMIT 1",
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let id = statement
+        .query_row(
+            rusqlite::params![profile_id, crate::api::now_seconds() as i64],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()
+        .map_err(|e| DbError::Query(e.to_string()))?;
+
+    let Some(id) = id else {
+        return Ok(None);
+    };
+
+    let changed = connection
+        .execute(
+            "UPDATE jobs SET state = 'printing', started_at = ?2, attempts = attempts + 1
+             WHERE id = ?1 AND state = 'queued'",
+            rusqlite::params![id, crate::api::now()],
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    if changed == 0 {
+        // Somebody else took it in the meantime.
+        return Ok(None);
+    }
+
+    get_job(connection, id)
+}
+
+/// Say that a job is not to be taken before a certain moment.
+///
+/// It is how the wait between two tries of a job that failed is kept. The wait is written
+/// in the database, so it survives a restart of the server.
+pub fn set_job_not_before(connection: &Connection, id: i64, not_before: u64) -> DbResult<()> {
+    connection
+        .execute(
+            "UPDATE jobs SET not_before = ?2 WHERE id = ?1",
+            rusqlite::params![id, not_before as i64],
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    Ok(())
+}
+
+/// Say what state a job is in.
+pub fn set_job_state(
+    connection: &Connection,
+    id: i64,
+    state: &str,
+    reason: Option<&str>,
+    applied: Option<&PrintOptions>,
+) -> DbResult<()> {
+    let finished = if state == "queued" {
+        None
+    } else {
+        Some(crate::api::now())
+    };
+    connection
+        .execute(
+            "UPDATE jobs SET state = ?2, reason = ?3,
+                    applied_json = COALESCE(?4, applied_json),
+                    finished_at = COALESCE(?5, finished_at)
+             WHERE id = ?1",
+            rusqlite::params![
+                id,
+                state,
+                reason,
+                applied.and_then(|o| serde_json::to_string(o).ok()),
+                finished,
+            ],
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    Ok(())
+}
+
+/// Cancel a job that is waiting.
+///
+/// It gives back whether the job was waiting. A job that is being printed is left alone,
+/// because the print cannot be stopped once it has started.
+pub fn cancel_job(connection: &Connection, id: i64) -> DbResult<bool> {
+    let changed = connection
+        .execute(
+            "UPDATE jobs SET state = 'canceled', reason = 'it was cancelled by the client',
+                    finished_at = ?2
+             WHERE id = ?1 AND state = 'queued'",
+            rusqlite::params![id, crate::api::now()],
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    Ok(changed > 0)
+}
+
+/// Put the jobs that were being printed back in the queue.
+///
+/// This is what happens when the server starts. A job that was being printed when the server
+/// stopped did not finish, so it has to be printed again. Nothing is lost.
+pub fn requeue_printing_jobs(connection: &Connection) -> DbResult<usize> {
+    let changed = connection
+        .execute(
+            "UPDATE jobs SET state = 'queued', started_at = NULL, not_before = 0
+             WHERE state = 'printing'",
+            [],
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    Ok(changed)
+}
+
+/// How many jobs are in front of this one in its profile.
+///
+/// A job that is not waiting has no place in the line, so it gets zero.
+pub fn job_position(connection: &Connection, id: i64) -> DbResult<usize> {
+    let mut statement = connection
+        .prepare(
+            "SELECT COUNT(*) FROM jobs
+             WHERE profile_id = (SELECT profile_id FROM jobs WHERE id = ?1)
+               AND state = 'queued' AND id < ?1",
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let count = statement
+        .query_row(rusqlite::params![id], |row| row.get::<_, i64>(0))
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    Ok(count as usize + 1)
+}
+
+/// Read the jobs of a client, the newest first.
+pub fn list_jobs_of_client(connection: &Connection, client_id: &str) -> DbResult<Vec<Job>> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id, profile_id, client_id, doc_name, format, bytes, options_json,
+                    applied_json, state, reason, spool_path, attempts, not_before,
+                    created_at, started_at, finished_at
+             FROM jobs WHERE client_id = ?1 ORDER BY id DESC",
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let rows = statement
+        .query_map(rusqlite::params![client_id], row_to_job)
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| DbError::Query(e.to_string()))?);
+    }
+    Ok(out)
+}
+
+/// Read the jobs that are done and that are older than the given number of days.
+///
+/// Only the documents of those jobs are taken away later. The rows stay, because the history
+/// is worth more than the document.
+pub fn list_finished_jobs_older_than(connection: &Connection, days: u32) -> DbResult<Vec<Job>> {
+    let seconds = crate::api::now_seconds();
+    let limit = seconds.saturating_sub(days as u64 * 86_400) as i64;
+    let mut statement = connection
+        .prepare(
+            "SELECT id, profile_id, client_id, doc_name, format, bytes, options_json,
+                    applied_json, state, reason, spool_path, attempts, not_before,
+                    created_at, started_at, finished_at
+             FROM jobs
+             WHERE state IN ('done', 'failed', 'canceled')
+               AND spool_path IS NOT NULL
+               AND CAST(strftime('%s', COALESCE(finished_at, created_at)) AS INTEGER) < ?1",
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let rows = statement
+        .query_map(rusqlite::params![limit], row_to_job)
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row.map_err(|e| DbError::Query(e.to_string()))?);
+    }
+    Ok(out)
+}
+
+/// Take the place of the document of a job away.
+pub fn clear_spool_path(connection: &Connection, id: i64) -> DbResult<()> {
+    connection
+        .execute(
+            "UPDATE jobs SET spool_path = NULL WHERE id = ?1",
+            rusqlite::params![id],
+        )
+        .map_err(|e| DbError::Query(e.to_string()))?;
+    Ok(())
 }
 
 #[cfg(test)]

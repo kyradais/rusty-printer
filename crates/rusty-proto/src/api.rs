@@ -71,6 +71,39 @@ pub struct ProfilesResponse {
     pub profiles: Vec<ProfileSummary>,
 }
 
+/// The answer of `POST /api/v1/profiles/{id}/jobs`.
+///
+/// The number of the job and its place in the line are enough for the client to show
+/// something and to come back later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobAccepted {
+    /// The number of the job.
+    pub job_id: i64,
+    /// The place of the job in the line of its profile. It is 1 for the first one.
+    pub position: usize,
+}
+
+/// What the server says about one job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobStatus {
+    /// The number of the job.
+    pub job_id: i64,
+    /// The state of the job: `queued`, `printing`, `done`, `failed` or `canceled`.
+    pub state: String,
+    /// The place of the job in the line, when it is waiting.
+    pub position: usize,
+    /// Why the job is in this state.
+    pub reason: Option<String>,
+    /// The options that the server really used.
+    ///
+    /// It is not there while the job is waiting.
+    pub applied: Option<PrintOptions>,
+    /// When the job came in.
+    pub created_at: String,
+    /// When the job was finished.
+    pub finished_at: Option<String>,
+}
+
 /// The state of the print system of a printer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

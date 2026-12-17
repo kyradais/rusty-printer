@@ -7,20 +7,43 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::connect_info::ConnectInfo;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use rusqlite::Connection;
 use rusty_proto::api::{
-    PairRequest, PairResponse, PrinterStatus, ProfileSummary, ProfilesResponse, ServerInfo,
+    JobAccepted, JobStatus, PairRequest, PairResponse, PrinterStatus, ProfileSummary,
+    ProfilesResponse, ServerInfo,
 };
 use rusty_proto::options::PrintOptions;
 
 use crate::auth::{self, PairError, RateLimiter};
 use crate::db;
+use crate::queue::Queue;
 use crate::tls::TlsMaterial;
+
+/// The limits of the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// How many wrong PINs are allowed from one address before it is locked out.
+    pub max_pair_failures: u32,
+    /// How long an address stays locked out, in seconds.
+    pub lockout_seconds: u64,
+    /// The largest document the API takes, in bytes.
+    pub max_body_bytes: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_pair_failures: 5,
+            lockout_seconds: 300,
+            max_body_bytes: 100 * 1024 * 1024,
+        }
+    }
+}
 
 /// The state of the server that the handlers need.
 pub struct ServerState {
@@ -40,32 +63,43 @@ pub struct ServerState {
     pub max_pair_failures: u32,
     /// How long an address stays locked out, in seconds.
     pub lockout_seconds: u64,
+    /// The queue of the server.
+    pub queue: Arc<Queue>,
+    /// The largest document the API takes, in bytes.
+    pub max_body_bytes: usize,
 }
 
 impl ServerState {
     /// Make the state of the server.
     pub fn new(
-        db: Connection,
+        db: Arc<Mutex<Connection>>,
         server_id: String,
         name: String,
         version: String,
         tls: TlsMaterial,
-        max_pair_failures: u32,
-        lockout_seconds: u64,
+        limits: Limits,
+        queue: Arc<Queue>,
     ) -> Self {
         Self {
-            db: Arc::new(Mutex::new(db)),
+            db,
             server_id,
             name,
             version,
             tls,
             limiter: Arc::new(Mutex::new(RateLimiter::new(
-                max_pair_failures,
-                std::time::Duration::from_secs(lockout_seconds),
+                limits.max_pair_failures,
+                std::time::Duration::from_secs(limits.lockout_seconds),
             ))),
-            max_pair_failures,
-            lockout_seconds,
+            max_pair_failures: limits.max_pair_failures,
+            lockout_seconds: limits.lockout_seconds,
+            queue,
+            max_body_bytes: limits.max_body_bytes,
         }
+    }
+
+    /// The largest document the API takes, in bytes.
+    pub fn queue_max_body_bytes(&self) -> usize {
+        self.max_body_bytes
     }
 }
 
@@ -96,6 +130,8 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/api/v1/info", get(info))
         .route("/api/v1/pair", post(pair))
         .route("/api/v1/profiles", get(profiles))
+        .route("/api/v1/profiles/{profile_id}/jobs", post(submit_job))
+        .route("/api/v1/jobs/{job_id}", get(job_status).delete(cancel_job))
         .with_state(state)
 }
 
@@ -283,6 +319,295 @@ async fn profiles(
         .into_response()
 }
 
+/// Find the client that a token belongs to.
+///
+/// It gives back the identity of the client, or `None` when the token is not known or when
+/// it was taken away.
+fn authenticate(state: &ServerState, headers: &axum::http::HeaderMap) -> Option<String> {
+    let token = bearer_token(headers)?;
+    let token_hash = auth::hash_token(&token);
+    let client = {
+        let db = state
+            .db
+            .lock()
+            .expect("the lock of the database is not poisoned");
+        db::find_client_by_token_hash(&db, &token_hash)
+            .ok()
+            .flatten()?
+    };
+    if client.revoked {
+        return None;
+    }
+    Some(client.id)
+}
+
+/// `POST /api/v1/profiles/{profile_id}/jobs`.
+///
+/// The body is the document itself: the PDF that the *Microsoft Print To PDF* driver wrote.
+/// The options travel in the `X-Options` header, next to the document, because they are not
+/// inside the document any more.
+///
+/// The answer carries the number of the job and its place in the line, and the header
+/// `X-Applied-Options` carries the settings that the server will really use.
+async fn submit_job(
+    State(state): State<Arc<ServerState>>,
+    Path(profile_id): Path<String>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let Some(client_id) = authenticate(&state, &headers) else {
+        return fail(StatusCode::UNAUTHORIZED, "there is no token in the request");
+    };
+
+    // The document is always a PDF. A body that is not a PDF is refused, and it is never
+    // changed on the server.
+    if !body.starts_with(b"%PDF") {
+        return fail(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "the document is not a PDF, and the server does not change it",
+        );
+    }
+    if body.is_empty() {
+        return fail(StatusCode::BAD_REQUEST, "the document is empty");
+    }
+    if body.len() > state.queue_max_body_bytes() {
+        return fail(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!(
+                "the document is {} bytes, and the server takes at most {}",
+                body.len(),
+                state.queue_max_body_bytes()
+            ),
+        );
+    }
+
+    // The options come from the network, so they are untrusted. A field that is not known is
+    // an error, not something to ignore.
+    let options = match options_from_header(&headers) {
+        Ok(options) => options,
+        Err(why) => return fail(StatusCode::BAD_REQUEST, why),
+    };
+    if let Err(why) = options.validate() {
+        return fail(StatusCode::BAD_REQUEST, why);
+    }
+
+    // The profile has to be there and it has to be on.
+    let profile = {
+        let db = state
+            .db
+            .lock()
+            .expect("the lock of the database is not poisoned");
+        db::get_profile(&db, &profile_id).ok().flatten()
+    };
+    let Some(profile) = profile else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            format!("the profile '{profile_id}' is not there"),
+        );
+    };
+    if !profile.enabled {
+        return fail(
+            StatusCode::FORBIDDEN,
+            format!("the profile '{profile_id}' is turned off"),
+        );
+    }
+
+    // The options of the profile are the ones that are used when the client asks for
+    // nothing in particular. The client wins for the values it does send.
+    let mut wanted = profile.defaults;
+    wanted.copies = options.copies;
+    wanted.sides = options.sides;
+    wanted.color = options.color;
+    wanted.media = options.media;
+    wanted.orientation = options.orientation;
+
+    let doc_name = headers
+        .get("x-doc-name")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.to_string());
+    let format = headers
+        .get("x-doc-format")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.to_string());
+
+    let queue = state.queue.clone();
+    let (job, position) =
+        match queue.enqueue(&profile_id, &client_id, doc_name, format, &body, wanted) {
+            Ok(answer) => answer,
+            Err(error) => return fail(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
+        };
+
+    // The server is the supervisor, so it says what it will really use. The printer is not
+    // asked again here, because that means starting PowerShell on Windows; the list of the
+    // printers is kept and refreshed by the server.
+    let (applied, notes) = queue.supervise(&profile.windows_printer, &job.options);
+    let applied_header = serde_json::to_string(&applied).unwrap_or_else(|_| "{}".to_string());
+
+    let mut response = (
+        StatusCode::ACCEPTED,
+        Json(JobAccepted {
+            job_id: job.id,
+            position,
+        }),
+    )
+        .into_response();
+    if !notes.is_empty() {
+        response.headers_mut().insert(
+            "x-notes",
+            header::HeaderValue::from_str(&notes.join("; ")).unwrap_or_else(|_| {
+                header::HeaderValue::from_static("the server changed the options")
+            }),
+        );
+    }
+    response.headers_mut().insert(
+        header::HeaderName::from_static("x-applied-options"),
+        header::HeaderValue::from_str(&applied_header)
+            .unwrap_or_else(|_| header::HeaderValue::from_static("{}")),
+    );
+    response
+}
+
+/// `GET /api/v1/jobs/{job_id}`.
+///
+/// Only the client that sent the job can read it.
+async fn job_status(
+    State(state): State<Arc<ServerState>>,
+    Path(job_id): Path<i64>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let Some(client_id) = authenticate(&state, &headers) else {
+        return fail(StatusCode::UNAUTHORIZED, "there is no token in the request");
+    };
+
+    let Some(job) = state.queue.job(job_id) else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            format!("the job '{job_id}' is not there"),
+        );
+    };
+    if job.client_id != client_id {
+        return fail(
+            StatusCode::FORBIDDEN,
+            format!("the job '{job_id}' is not of this client"),
+        );
+    }
+
+    let position = if job.state == "queued" {
+        state.queue.position(job_id)
+    } else {
+        0
+    };
+
+    (
+        StatusCode::OK,
+        Json(JobStatus {
+            job_id: job.id,
+            state: job.state,
+            position,
+            reason: job.reason,
+            applied: job.applied,
+            created_at: job.created_at,
+            finished_at: job.finished_at,
+        }),
+    )
+        .into_response()
+}
+
+/// `DELETE /api/v1/jobs/{job_id}`.
+///
+/// It cancels a job that is still waiting. A job that is being printed is not cancelled,
+/// because the print cannot be stopped once it has started.
+async fn cancel_job(
+    State(state): State<Arc<ServerState>>,
+    Path(job_id): Path<i64>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let Some(client_id) = authenticate(&state, &headers) else {
+        return fail(StatusCode::UNAUTHORIZED, "there is no token in the request");
+    };
+
+    let Some(job) = state.queue.job(job_id) else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            format!("the job '{job_id}' is not there"),
+        );
+    };
+    if job.client_id != client_id {
+        return fail(
+            StatusCode::FORBIDDEN,
+            format!("the job '{job_id}' is not of this client"),
+        );
+    }
+
+    match state.queue.cancel(job_id) {
+        Ok(true) => (
+            StatusCode::OK,
+            Json(JobStatus {
+                job_id,
+                state: "canceled".to_string(),
+                position: 0,
+                reason: Some("it was cancelled by the client".to_string()),
+                applied: job.applied,
+                created_at: job.created_at,
+                finished_at: None,
+            }),
+        )
+            .into_response(),
+        Ok(false) => fail(
+            StatusCode::CONFLICT,
+            format!("the job '{job_id}' is not waiting any more"),
+        ),
+        Err(error) => fail(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
+    }
+}
+
+/// Read the options of a job from the `X-Options` header.
+///
+/// The header is untrusted input (BLUEPRINT §0.11): only the fields that are known are
+/// taken, and a field that is not known is an error.
+fn options_from_header(headers: &axum::http::HeaderMap) -> Result<PrintOptions, String> {
+    let Some(value) = headers.get("x-options") else {
+        return Ok(PrintOptions::default());
+    };
+    let text = value
+        .to_str()
+        .map_err(|_| "the header X-Options is not text".to_string())?;
+    if text.len() > 4096 {
+        return Err("the header X-Options is too long".to_string());
+    }
+    // An unknown field is an error, not something to ignore, so the JSON is read with the
+    // check for unknown fields on.
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Strict {
+        copies: Option<u32>,
+        sides: Option<rusty_proto::options::PrintSides>,
+        color: Option<rusty_proto::options::PrintColor>,
+        media: Option<rusty_proto::options::PrintMedia>,
+        orientation: Option<rusty_proto::options::PrintOrientation>,
+    }
+    let parsed: Strict = serde_json::from_str(text)
+        .map_err(|e| format!("the header X-Options is not right: {e}"))?;
+
+    let mut options = PrintOptions::default();
+    if let Some(value) = parsed.copies {
+        options.copies = value;
+    }
+    if let Some(value) = parsed.sides {
+        options.sides = value;
+    }
+    if let Some(value) = parsed.color {
+        options.color = value;
+    }
+    if let Some(value) = parsed.media {
+        options.media = value;
+    }
+    if let Some(value) = parsed.orientation {
+        options.orientation = value;
+    }
+    Ok(options)
+}
+
 /// The token of the `Authorization` header.
 fn bearer_token(headers: &axum::http::HeaderMap) -> Option<String> {
     let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
@@ -295,6 +620,14 @@ fn bearer_token(headers: &axum::http::HeaderMap) -> Option<String> {
         return None;
     }
     Some(token.to_string())
+}
+
+/// The number of seconds since 1970, right now.
+pub fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// The time of now, in the way the database keeps it.

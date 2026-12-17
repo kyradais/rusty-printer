@@ -110,7 +110,10 @@ pub struct PrintResult {
 ///
 /// Every implementation has to be safe to call with options that come from the network, so the
 /// values are enums and never free text.
-pub trait PrintBackend {
+///
+/// The backend is shared by the workers, and the workers run in the blocking pool of tokio,
+/// so the backend has to be safe to use from more than one thread at a time.
+pub trait PrintBackend: Send + Sync {
     /// The printers of this machine.
     fn list_printers(&self) -> Result<Vec<PrinterInfo>, PrintError>;
 

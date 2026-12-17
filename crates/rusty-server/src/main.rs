@@ -134,6 +134,7 @@ fn serve(args: &[String]) -> Result<(), String> {
         println!("the server listens on {}", server.address);
         println!("the certificate: {}", server.tls.fingerprint_plain());
         println!("the data folder: {}", config.data_dir.display());
+        server::start_workers(&server);
         let address = server::listen(server)
             .await
             .map_err(|e| format!("the server cannot listen: {e}"))?;

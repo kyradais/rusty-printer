@@ -14,6 +14,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   - [x] PowerShell install-method scripts (§5.6) — 6 scripts in `tools/spike/`
   - [x] `docs/SPIKE-RESULTS.md` — 6 Windows runs; the *Microsoft IPP Class Driver* needs the IPP port monitor (`ippmon.dll`), an optional feature, so the spooler dropped every job
   - [x] The human ran it on Windows 10 → the printer installed, the dialog said success, the job was lost
+- [~] **S05** — Server job intake, queue, workers. **The code is done and proven on Linux.**
+  See the section at the end of this file.
 - [x] **S02b** — Plan C spike (GATE — the replacement for S02). **PASSED 2026-12-17** on Windows 10
   (build 19045) **and Windows 11** (build 26300). Seven Windows runs. All seven questions of the
   spike are answered with evidence in `docs/SPIKE-C-RESULTS.md`. BL-014 is DONE.
@@ -224,3 +226,72 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 (the BLUEPRINT open decisions D1–D4 were answered by the human on 2026-12-16 and are recorded
 in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)
+
+
+---
+
+## S05 — Server job intake, queue, workers (2026-12-17)
+
+**The code is done and proven on Linux. The run on a real Windows is still open.**
+
+### What was built
+
+| file | what it is |
+|---|---|
+| `crates/rusty-server/src/queue.rs` | the queue: one line per profile, the spool, the wait between two tries, the cleaning of the old documents |
+| `crates/rusty-server/src/worker.rs` | the worker of a profile: it takes one job at a time, prints it, and tries again when the printer is not there |
+| `crates/rusty-server/src/api.rs` | `POST /profiles/{id}/jobs`, `GET /jobs/{id}`, `DELETE /jobs/{id}` |
+| `crates/rusty-server/src/db.rs` | the table of the jobs, with `applied_json`, `attempts` and `not_before` |
+| `crates/rusty-proto/src/api.rs` | `JobAccepted` and `JobStatus` |
+
+### The API that is there now
+
+| route | what it does |
+|---|---|
+| `POST /api/v1/profiles/{id}/jobs` | the body is the PDF itself; the options travel in the `X-Options` header; the answer is `{job_id, position}` and the header `X-Applied-Options` says what the server will really use |
+| `GET /api/v1/jobs/{id}` | the state, the place in the line and the reason; only the client that sent the job |
+| `DELETE /api/v1/jobs/{id}` | cancels a job that is still waiting; a job that is being printed is not cancelled |
+
+### The rules that were kept
+
+- **The body is only read, never changed.** A body that does not start with `%PDF` is refused with
+  `415`, and the server never makes a PDF out of something else.
+- **`X-Options` is untrusted input.** An option that is not known is an error (`400`), not
+  something to ignore. The header has a size limit.
+- **The server is the supervisor.** It answers `X-Applied-Options` with the settings it will
+  really use, and the client may show that truth to the user.
+- **One line per profile, one job at a time.** The jobs of a profile are taken in the order of
+  their number; the profiles print at the same time as each other.
+- **Nothing is lost.** A job that was being printed when the server stopped goes back to the
+  queue when the server starts again.
+- **A printer that is not there does not lose the job.** It goes back to the queue and waits
+  longer and longer, up to five minutes, and it is given up on after ten tries.
+
+### What was proven by a real run on this machine
+
+The server stood up over HTTPS and answered `curl`:
+
+- `POST /profiles/{id}/jobs` → `202` with `{"job_id":1,"position":1}` and the header
+  `X-Applied-Options: {"copies":2,"sides":"duplexlong","color":"color","media":"a4","orientation":"portrait"}`.
+- three jobs to one profile → three `done`, and three documents in the folder of the spool, in the
+  order they came in.
+- a profile that was **added while the server was running** got its worker within five seconds;
+  the job was tried at once and came back to the queue with the reason *the printer is not on
+  this machine*.
+- a printer that is not there → the job stays `queued` and the number of tries goes up; the wait
+  between two tries grows (`not_before`).
+- the server was **killed and started again**: the jobs that were waiting were still there, the
+  number of tries went up and the wait started again. Nothing was lost.
+- a waiting job was cancelled → `canceled`; a job of another client → `403`; a body that is not a
+  PDF → `415`; an option that is not known → `400`.
+
+### The tests
+
+14 integration tests in `crates/rusty-server/tests/api_s05.rs`, and they run everywhere, because
+they do not need the print system and they do not need a network.
+
+### Still open
+
+- **The run on a real Windows** with the *Microsoft Print to PDF*: the backend is the SumatraPDF
+  one there, and the fake backend that was used on Linux writes the document into a folder.
+- The duplex on a real printer is still open from S03.

@@ -2,6 +2,53 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-006 — the jobs of the server, the queue and the workers
+
+S05 is done in the code, and it is proven by a run on this machine. A client sends a document
+and the options, the server puts the job in the line of its profile, and a worker prints it.
+
+**What was built** (`crates/rusty-server/src/`):
+
+| file | what it is |
+|---|---|
+| `queue.rs` | the queue: one line per profile, the spool of the documents, the wait between two tries, the cleaning of the old documents |
+| `worker.rs` | the worker of a profile: it takes one job at a time and prints it |
+| `api.rs` | `POST /profiles/{id}/jobs`, `GET /jobs/{id}`, `DELETE /jobs/{id}` |
+| `db.rs` | the table of the jobs, with `applied_json`, `attempts` and `not_before` |
+
+**The document is only read.** The body of the job is the PDF that the *Microsoft Print To PDF*
+driver wrote, and the server never changes it. A body that does not start with `%PDF` is refused
+with `415`.
+
+**The options travel next to the document,** in the `X-Options` header, because they are not
+inside the PDF any more. The header is untrusted input: an option that is not known is an error
+(`400`), not something to ignore. The server answers `X-Applied-Options` with the settings it
+will really use, because the server is the supervisor and the real printer wins.
+
+**The line.** One worker per profile, one job at a time, in the order of the numbers of the
+jobs. The profiles do not wait for each other, so two printers print at the same time. A profile
+that is added while the server is running gets its worker within five seconds.
+
+**Nothing is lost.** A job that was being printed when the server stopped goes back to the queue
+when the server starts again, and the waiting jobs are still there.
+
+**A printer that is not there does not lose the job.** It goes back to the queue and waits
+longer and longer, up to five minutes, and it is given up on after ten tries. The wait is kept
+in the database, so it survives a restart.
+
+**Proven by a real run with `curl` over HTTPS:** the job was accepted with
+`{"job_id":1,"position":1}` and the header `X-Applied-Options`; three jobs to one profile came out
+`done` in the order they came in, with three documents in the folder of the spool; a profile that
+was added while the server was running got its worker; a printer that is not there left the job
+`queued` with the number of tries going up; the server was killed and started again and the
+waiting jobs were still there; a waiting job was cancelled; a job of another client was `403`; a
+body that is not a PDF was `415`; an option that is not known was `400`.
+
+14 integration tests in `crates/rusty-server/tests/api_s05.rs`.
+
+**Still open: the run on a real Windows** with the *Microsoft Print to PDF*, where the backend
+is SumatraPDF and not the fake one that writes the document into a folder.
+
 ### BL-005 — the core of the server: config, database, certificate and pairing
 
 S04 is done in the code, and it is proven by a run on this machine. The server stands up,

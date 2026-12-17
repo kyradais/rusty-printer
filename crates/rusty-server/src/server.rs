@@ -10,11 +10,15 @@ use axum::Router;
 use tokio::net::TcpListener;
 
 use crate::api::{self, ServerState};
+use crate::backend::{fake::FakePrintBackend, sumatra::SumatraBackend, PrintBackend};
 use crate::config::Config;
 use crate::db;
+use crate::queue::Queue;
 use crate::tls::{self, TlsMaterial};
+use crate::worker::Worker;
 
 /// The server, ready to be started.
+#[derive(Clone)]
 pub struct Server {
     /// The address the server listens on.
     pub address: SocketAddr,
@@ -22,6 +26,8 @@ pub struct Server {
     pub state: Arc<ServerState>,
     /// The certificate of the server.
     pub tls: TlsMaterial,
+    /// The queue of the server.
+    pub queue: Arc<Queue>,
 }
 
 /// Make the server: the database, the certificate, the state and the router.
@@ -36,9 +42,6 @@ pub fn build(config: &Config) -> Result<Server, String> {
         )
     })?;
 
-    let database = db::open(&config.database_path())
-        .map_err(|e| format!("the database cannot be opened: {e}"))?;
-
     let hostname = crate::config::hostname();
     let addresses = crate::config::local_addresses();
     let tls = tls::load_or_create(
@@ -49,25 +52,113 @@ pub fn build(config: &Config) -> Result<Server, String> {
     )
     .map_err(|e| e.to_string())?;
 
-    let server_id = db::get_setting(&database, "server_id")
-        .map_err(|e| e.to_string())?
-        .unwrap_or_else(api::new_id);
+    let server_id = {
+        let connection = db::open(&config.database_path())
+            .map_err(|e| format!("the database cannot be opened: {e}"))?;
+        db::get_setting(&connection, "server_id")
+            .map_err(|e| e.to_string())?
+            .unwrap_or_else(api::new_id)
+    };
+
+    // The backend is the way the server prints. On Windows that is SumatraPDF; everywhere
+    // else it is the fake one, so the queue can be tested without a printer.
+    let backend: Arc<dyn PrintBackend> = if cfg!(windows) {
+        Arc::new(SumatraBackend::with_default_path(Box::new(
+            crate::backend::powershell::PowerShellPrinterLister,
+        )))
+    } else {
+        Arc::new(FakePrintBackend::new(config.spool_dir().join("printed")))
+    };
+
+    // The database is opened once and shared by the state and the queue, so there is one
+    // connection to the file and not two that could write over each other.
+    let shared_db = Arc::new(std::sync::Mutex::new(
+        db::open(&config.database_path()).map_err(|e| e.to_string())?,
+    ));
+
+    let queue = Arc::new(Queue::new(shared_db.clone(), backend, config.spool_dir()));
+
+    // The jobs that were being printed when the server stopped did not finish, so they go
+    // back in the queue. Nothing is lost.
+    let recovered = queue.recover();
+    if recovered > 0 {
+        println!("{recovered} job(s) go back in the queue after the restart");
+    }
 
     let state = Arc::new(ServerState::new(
-        database,
+        shared_db,
         server_id,
         config.name.clone(),
         api::VERSION.to_string(),
         tls.clone(),
-        config.max_pair_failures,
-        config.lockout_seconds,
+        api::Limits {
+            max_pair_failures: config.max_pair_failures,
+            lockout_seconds: config.lockout_seconds,
+            max_body_bytes: config.max_body_bytes,
+        },
+        queue.clone(),
     ));
 
     Ok(Server {
         address: config.listen,
         state,
         tls,
+        queue,
     })
+}
+
+/// Start the workers of the server.
+///
+/// One worker per profile. The workers of two profiles do not wait for each other, so two
+/// printers print at the same time.
+///
+/// The list of the profiles is looked at again every few seconds, because the admin can add a
+/// profile while the server runs. A profile that is added after the server started gets its
+/// worker that way, and a job that goes to it does not wait for a restart.
+pub fn start_workers(server: &Server) {
+    server.queue.refresh_printers();
+
+    let dispatcher = server.clone();
+    tokio::spawn(async move {
+        let mut running: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        loop {
+            let profiles = {
+                let db = dispatcher
+                    .state
+                    .db
+                    .lock()
+                    .expect("the lock of the database is not poisoned");
+                db::list_enabled_profiles(&db).unwrap_or_default()
+            };
+
+            for profile in profiles {
+                if running.contains(&profile.id) {
+                    continue;
+                }
+                running.insert(profile.id.clone());
+                let worker = Worker::new(
+                    dispatcher.queue.clone(),
+                    &profile.id,
+                    &profile.windows_printer,
+                );
+                tokio::spawn(worker.run());
+            }
+
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        }
+    });
+
+    // The spool is cleaned once a day. The documents of the jobs that are finished are taken
+    // away when they are older than the time that is kept, and the rows of the jobs stay,
+    // because the history is worth more than the document.
+    let server = server.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(24 * 3600)).await;
+            server.queue.retention();
+        }
+    });
 }
 
 /// The router of the server.

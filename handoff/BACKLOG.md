@@ -11,7 +11,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-003 | FEATURE | P0 | Loopback IPP spike (GATE) — **CLOSED, the path did not survive** | S02 | DONE | Hermes Agent | 2026-12-16 |
 | BL-004 | FEATURE | P1 | PrintBackend, printer list, SumatraPDF printing | S03 | DONE | Hermes Agent | 2026-12-17 |
 | BL-005 | FEATURE | P1 | Server core: config, DB, TLS, pairing | S04 | DONE | Hermes Agent | 2026-12-17 |
-| BL-006 | FEATURE | P1 | Server job intake, queue, workers | S05 | PROPOSED | - | 2026-12-16 |
+| BL-006 | FEATURE | P1 | Server job intake, queue, workers | S05 | DONE | Hermes Agent | 2026-12-17 |
 | BL-007 | FEATURE | P1 | Client core (CLI): discover, pair, upload | S06 | PROPOSED | - | 2026-12-16 |
 | BL-008 | FEATURE | P1 | Client service: loopback IPP + printer install | S07 | PROPOSED | - | 2026-12-16 |
 | BL-009 | FEATURE | P2 | Events, queue position, notifications, cancel | S08 | PROPOSED | - | 2026-12-16 |

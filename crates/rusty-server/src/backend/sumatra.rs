@@ -107,7 +107,9 @@ pub struct SumatraBackend {
 }
 
 /// The list of the printers of the machine.
-pub trait PrinterLister {
+///
+/// It is shared by the workers, so it has to be safe to use from more than one thread.
+pub trait PrinterLister: Send + Sync {
     /// The printers of the machine.
     fn list(&self) -> Result<Vec<PrinterInfo>, PrintError>;
 }

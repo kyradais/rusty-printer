@@ -21,7 +21,9 @@ use tower::ServiceExt;
 
 use rusty_server::api::{self, ServerState};
 use rusty_server::auth;
+use rusty_server::backend::fake::FakePrintBackend;
 use rusty_server::db;
+use rusty_server::queue::Queue;
 use rusty_server::tls;
 
 use rusty_proto::api::{PairRequest, ProfilesResponse, ServerInfo};
@@ -65,14 +67,22 @@ impl TestServer {
         .expect("the hash is written");
 
         let material = tls::generate("TEST-SERVER", &[]).expect("the certificate is made");
+
+        let shared = Arc::new(std::sync::Mutex::new(connection));
+        let queue = Arc::new(Queue::new(
+            shared.clone(),
+            Arc::new(FakePrintBackend::new(dir.join("printed"))),
+            dir.join("spool"),
+        ));
+
         let state = Arc::new(ServerState::new(
-            connection,
+            shared,
             "server-1".to_string(),
             "the test server".to_string(),
             api::VERSION.to_string(),
             material,
-            5,
-            300,
+            api::Limits::default(),
+            queue,
         ));
 
         let app = api::router(state.clone()).layer(MockConnectInfo(client()));

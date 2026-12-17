@@ -8,6 +8,23 @@
 
 ## In progress
 
+**BL-006 (S05 — the jobs of the server, the queue and the workers) is DONE in the code and
+proven on Linux.**
+
+- `queue.rs` (one line per profile, the spool, the wait between two tries, the cleaning of the
+  old documents), `worker.rs` (one worker per profile, one job at a time), the three job routes
+  in `api.rs`, the table of the jobs in `db.rs`, and `JobAccepted`/`JobStatus` in `rusty-proto`.
+- **Proven by a real run with `curl` over HTTPS:** a job was accepted with
+  `{"job_id":1,"position":1}` and the header `X-Applied-Options`; three jobs to one profile came
+  out `done` in the order they came in; a profile that was added while the server was running
+  got its worker within five seconds; a printer that is not there left the job `queued` with a
+  growing wait; the server was killed and started again and the waiting jobs were still there; a
+  waiting job was cancelled; a job of another client was `403`; a body that is not a PDF was
+  `415`; an option that is not known was `400`.
+- 14 integration tests in `crates/rusty-server/tests/api_s05.rs`.
+- **Still open: the run on a real Windows**, where the backend is SumatraPDF and not the fake one
+  that writes the document into a folder.
+
 **BL-005 (S04 — the core of the server) is DONE in the code and proven on Linux.** The run on
 a real Windows is still open, and only two things need it: the folder of the data
 (`%ProgramData%\rusty-printer`) and the certificate of the server on a real machine.
