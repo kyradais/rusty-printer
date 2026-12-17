@@ -105,6 +105,31 @@ end. A printer of the machine of the user is never touched.
 **The order matters:** the server of PC1 has to be running before the client of PC2 starts,
 because the pairing and the sending happen over the network.
 
+## What is automatic, and what a person gives
+
+| thing | how |
+|---|---|
+| SumatraPDF | **automatic.** It is downloaded by PC1, and the sha256 of the file is checked. Put `SumatraPDF.exe` next to `pc1.cmd` and the download is skipped. |
+| the printer of the test | **automatic.** It is made on a file port, and it is removed at the end. The printers of Windows are not touched. |
+| the profile | **automatic.** PC1 makes it, and PC2 reads the id of it from the server. |
+| the address of PC1 | **automatic.** PC2 takes it from the answer of the discovery. |
+| the port of the API and the port of the discovery | **automatic.** They are the same on both machines. |
+| the fingerprint of the certificate | **automatic.** The pairing writes it down in the file of the configuration. |
+| the document to print | **automatic.** It is made by PC2 when it is not there. |
+| **the PIN** | **a person gives it, on both machines.** It is the trust of the pairing, so it is not written down and not read out of a file. |
+
+So the whole run is two commands, and two PINs:
+
+```text
+:: PC1
+pc1.cmd
+
+:: PC2
+pc2.cmd
+```
+
+On PC2 only the PIN is asked for, when the discovery works.
+
 ---
 
 ## PC1 — the server

@@ -292,8 +292,8 @@ once.
   proven. It needs a second Windows machine.
 
   The package for that run is ready:
-  `/home/ubuntu/azalea-projects/s06-two-pc.zip` (4380625 bytes, sha256
-  `36d46dbd284d0559a6292ae5384bce18077b1d5f830efad59f274fd0bf1d4917`), with the two folders
+  `/home/ubuntu/azalea-projects/s06-two-pc.zip` (4382656 bytes, sha256
+  `f822303b163790d8efd4aed0ef707a9ce3aba4b41ab0ede9d6b565d2ee31b684`), with the two folders
   of the two machines apart:
 
   ```text
@@ -311,6 +311,14 @@ once.
   `255.255.255.255` is refused by a lot of the routers, and the broadcast address of the
   network of the machine itself, like `192.168.1.255`, goes through much more often. It can
   be given more than once, and the global one is always tried as well.
+
+  **The run asks for almost nothing.** PC1 downloads SumatraPDF by itself and checks the
+  sha256 of the file, makes the printer of the test on a file port, makes the profile and
+  starts the server. PC2 takes the address of PC1 from the answer of the discovery, takes the
+  id of the profile from the server after the pairing, and makes the document to print. The
+  **PIN is the only thing a person gives**, on both machines, because it is the trust of the
+  pairing: it is not written down, it is not in `pc1-info.txt`, it is not in the report, and
+  it is asked for without showing it on the screen.
 
 The package of the run is here:
 `/home/ubuntu/azalea-projects/s06-client.zip` (4373425 bytes, sha256

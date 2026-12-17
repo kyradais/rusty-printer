@@ -27,8 +27,8 @@ run on a real Windows is still open.**
   `%ProgramData%` that a client on another machine reads, and the certificate of a server on
   another machine are still not proven. It needs a second Windows machine.
   **The package for that run is ready:**
-  `/home/ubuntu/azalea-projects/s06-two-pc.zip` (4380625 bytes, sha256
-  `36d46dbd284d0559a6292ae5384bce18077b1d5f830efad59f274fd0bf1d4917`), with the two machines
+  `/home/ubuntu/azalea-projects/s06-two-pc.zip` (4382656 bytes, sha256
+  `f822303b163790d8efd4aed0ef707a9ce3aba4b41ab0ede9d6b565d2ee31b684`), with the two machines
   in two folders: `PC1-SERVER\` and `PC2-CLIENT\`. It is built by
   `tools/s06/two-pc/make-package.sh`.
 - **The run on a real Windows PASSED.** The first run (Windows 10 build 19045) found two

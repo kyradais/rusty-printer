@@ -19,17 +19,17 @@ The result of the run goes to `PC2-CLIENT\result\`.
 
 ## What you need from PC1
 
-Three things, out of `C:\rusty-pc1\result\pc1-info.txt` on PC1:
+**Only the PIN.** The same one as on PC1.
 
-```text
-address=192.168.1.10
-pin=246810
-profile=6f9630adf841ba96006413518872ff45
-```
+The rest is found by the run itself:
 
-- **the address** of PC1 on the network. Not `127.0.0.1`: that is this machine itself.
-- **the PIN** of the server. The same one as PC1.
-- **the id of the profile** on PC1.
+- **the address** of PC1 comes from the answer of the discovery. It is not `127.0.0.1` — that
+  is this machine itself — and the discovery knows the address of the machine that answered.
+- **the id of the profile** comes from the server, after the pairing. It does not have to be
+  copied over.
+
+When the discovery cannot work — a router that isolates the two machines from each other —
+the address of PC1 has to be given by hand, and the run asks for it.
 
 ## The run
 
@@ -42,8 +42,9 @@ In this folder:
 pc2.cmd
 ```
 
-It asks for the address of PC1, the PIN and the id of the profile. Or give them as options, so
-there is nothing to type:
+It asks for the PIN, and nothing else when the discovery works.
+
+Or give everything as options, so there is nothing to type:
 
 ```text
 pc2.cmd -Address 192.168.1.10 -Pin 246810 -Profile 6f9630adf841ba96006413518872ff45

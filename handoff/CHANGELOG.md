@@ -2,10 +2,24 @@
 
 Newest first. One entry per meaningful change.
 
+### S06 — the run over two machines asks for almost nothing
+
+PC2 no longer asks for the address of PC1 and for the id of the profile. The address comes
+from the answer of the discovery, and the id of the profile comes from the server after the
+pairing. PC1 downloads SumatraPDF by itself when it is not next to `pc1.cmd`, and checks the
+sha256 of the file.
+
+**The PIN is the only thing a person gives**, on both machines. It is the trust of the
+pairing, so it is not written down anywhere:
+
+- it is not in `pc1-info.txt`,
+- it is not in `report.txt`, the arguments of the client are masked,
+- it is asked for with `Read-Host -AsSecureString`, so it does not show on the screen.
+
 ### S06 — the package for the run over two machines is ready
 
-`/home/ubuntu/azalea-projects/s06-two-pc.zip` (4380625 bytes, sha256
-`36d46dbd284d0559a6292ae5384bce18077b1d5f830efad59f274fd0bf1d4917`), built by
+`/home/ubuntu/azalea-projects/s06-two-pc.zip` (4382656 bytes, sha256
+`f822303b163790d8efd4aed0ef707a9ce3aba4b41ab0ede9d6b565d2ee31b684`), built by
 `tools/s06/two-pc/make-package.sh`.
 
 The two machines are in two folders, so the files of one are never in the folder of the

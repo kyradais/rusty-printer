@@ -23,19 +23,20 @@ The result of the run goes to `C:\rusty-pc1\result\`.
 
 ### SumatraPDF
 
-The print goes through SumatraPDF, so it has to be on this machine. It is **not** in the
-package, because it is GPLv3 and the conditions of that license are not ours to settle.
-
-Download the **portable** version — a zip of one file, it does not touch the machine:
+The print goes through SumatraPDF. **The run downloads it by itself** when it is not next to
+`pc1.cmd`: the portable version, which is a zip of one file that does not touch the machine.
 
 ```text
 https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip
 ```
 
-Unzip it and put `SumatraPDF-3.6.1-64.exe` in this folder, renamed to `SumatraPDF.exe`.
+The sha256 of the file of version 3.6.1 64-bit that is used here is
+`719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0`, and the run checks it.
+A file with another hash is not used.
 
-The sha256 of the file of version 3.6.1 64-bit that was used here is
-`719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0`.
+The file is **not** in the package, because SumatraPDF is GPLv3 and the conditions of that
+license are not ours to settle. Put the portable `SumatraPDF.exe` next to `pc1.cmd` and the
+download is skipped.
 
 **Or use a printer that is already on this machine.** If the driver *Microsoft Print To PDF*
 is not there, the run stops and says so. Any other printer of this machine works too, but

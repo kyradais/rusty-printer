@@ -83,7 +83,19 @@ function Run-Client([string[]]$Arguments) {
     if (Test-Path $errFile) { $errText = Get-Content $errFile -Raw }
     if ($null -eq $errText) { $errText = "" }
 
-    Say ("  the client '{0}' answered {1}" -f ($all -join " "), $code)
+    # The PIN is not written in the report. It is the trust of the pairing, and a report
+    # gets mailed around.
+    $shown = @()
+    for ($i = 0; $i -lt $all.Count; $i++) {
+        if ($all[$i] -eq "--pin" -and $i + 1 -lt $all.Count) {
+            $shown += "--pin"
+            $shown += "******"
+            $i++
+            continue
+        }
+        $shown += $all[$i]
+    }
+    Say ("  the client '{0}' answered {1}" -f ($shown -join " "), $code)
     foreach ($line in ($output -split "`r?`n")) { if ($line.Trim()) { Say "    out: $line" } }
     foreach ($line in ($errText -split "`r?`n")) { if ($line.Trim()) { Say "    err: $line" } }
     return @{ Code = $code; Out = $output; Err = $errText }
@@ -148,15 +160,7 @@ try {
         Move-Item -Path $ClientConfig -Destination "$ClientConfig.old" -Force
     }
 
-    # ---- what is needed ------------------------------------------------------
-    if (-not $Address) { $Address = Read-Host "the address of PC1 (the IPv4 of ipconfig on PC1)" }
-    if (-not $Pin) { $Pin = Read-Host "the PIN of the server of PC1" }
-    if (-not $Profile) { $Profile = Read-Host "the id of the profile on PC1 (it is in pc1-info.txt)" }
     if (-not $Document) { $Document = Join-Path $here "test.pdf" }
-    Say "the address of PC1 is $Address"
-    Say "the PIN is $Pin"
-    Say "the profile is $Profile"
-
     if (-not (Test-Path $Document)) {
         Say "the document is made: $Document"
         New-TestPdf $Document
@@ -164,21 +168,63 @@ try {
     Say "the document to send is $Document ($((Get-Item $Document).Length) bytes)"
 
     # ---- the discovery -------------------------------------------------------
+    # The discovery is the first thing that happens, because the answer of the server holds
+    # the address of PC1. So the address does not have to be typed when the discovery works.
     Say "the client looks for the servers on the network"
     $discoverArgs = @("cli", "discover", "--port", "$DiscoveryPort")
     if ($Broadcast) { $discoverArgs = $discoverArgs + @("--broadcast", $Broadcast) }
     $found = Run-Client $discoverArgs
-    if ($found.Code -ne 0) {
-        Say "the discovery of the client failed."
-        $ok = $false
-    } elseif ($found.Out -notmatch [regex]::Escape($Address)) {
-        Say "the discovery did not find the server of PC1."
-        Say "The address that the client found is in the output above."
-        Say "When the router isolates the two machines, the discovery cannot work."
-        Say "The pairing by hand still works: the address of PC1 is $Address."
-        $ok = $false
+
+    $discoveredAddress = ""
+    if ($found.Code -eq 0) {
+        # The answer of the client is one line per server, and the parts of the line are
+        # separated by a tab: the identity, the name, and the address with the port.
+        foreach ($line in ($found.Out -split "`r?`n")) {
+            if (-not $line.Trim()) { continue }
+            $parts = $line -split "`t"
+            if ($parts.Count -lt 3) { continue }
+            $last = $parts[$parts.Count - 1]
+            if ($last -match "^(.+):(\d+)$") {
+                $discoveredAddress = $Matches[1]
+                break
+            }
+        }
+    }
+
+    if ($Address) {
+        Say "the address of PC1 is $Address"
+        if ($discoveredAddress -and $discoveredAddress -ne $Address) {
+            Say "the discovery found $discoveredAddress, and that is not the address that is given."
+            Say "The run goes on with the address that is given."
+        }
+    } elseif ($discoveredAddress) {
+        $Address = $discoveredAddress
+        Say "the address of PC1 is $Address, and the discovery found it"
     } else {
-        Say "the client found the server of PC1 with the discovery."
+        Say "the discovery found no server."
+        Say "When the router isolates the two machines from each other, the discovery cannot"
+        Say "work, and the address of PC1 has to be given by hand."
+        $Address = Read-Host "the address of PC1 (the IPv4 of ipconfig on PC1)"
+        Say "the address of PC1 is $Address"
+    }
+
+    # ---- the PIN -------------------------------------------------------------
+    # The PIN is the only thing that a person has to give. It is the trust of the pairing,
+    # so it is not written down and it is not read out of a file.
+    if (-not $Pin) {
+        # The PIN is asked for without showing it, and it is never written down.
+        $secure = Read-Host "the PIN of the server of PC1" -AsSecureString
+        $Pin = [System.Net.NetworkCredential]::new("", $secure).Password
+    }
+    Say "the PIN is given"
+
+    # ---- the profile ---------------------------------------------------------
+    # The id of the profile is read from the server after the pairing, so it does not have
+    # to be copied over from PC1.
+    if ($Profile) {
+        Say "the profile is $Profile"
+    } else {
+        Say "the profile is read from the server after the pairing"
     }
 
     # ---- the pairing ---------------------------------------------------------
@@ -214,6 +260,26 @@ try {
     if ($profiles.Code -ne 0) {
         Say "the client could not read the profiles."
         $ok = $false
+    } elseif (-not $Profile) {
+        # The id of the profile is taken from the server, so it does not have to be copied
+        # over from PC1. When there is more than one profile, the first one is used, and
+        # that is said out loud.
+        $ids = @()
+        foreach ($line in ($profiles.Out -split "`r?`n")) {
+            if (-not $line.Trim()) { continue }
+            $parts = $line -split "`t"
+            if ($parts.Count -ge 1 -and $parts[0].Trim()) { $ids += $parts[0].Trim() }
+        }
+        if ($ids.Count -eq 0) {
+            Say "the server of PC1 has no profile."
+            $ok = $false
+        } else {
+            $Profile = $ids[0]
+            if ($ids.Count -gt 1) {
+                Say "the server of PC1 has $($ids.Count) profiles, and the first one is used."
+            }
+            Say "the profile is $Profile, and it was read from the server of PC1."
+        }
     } elseif ($profiles.Out -notmatch [regex]::Escape($Profile)) {
         Say "the profiles do not hold the profile $Profile."
         $ok = $false
@@ -234,8 +300,11 @@ try {
     }
 
     # ---- the wrong PIN -------------------------------------------------------
+    # The wrong PIN has to be different from the right one, or the test would say nothing.
+    $wrong = "000000"
+    if ($Pin -eq $wrong) { $wrong = "111111" }
     Say "the client pairs with a wrong PIN"
-    $wrongPin = Run-Client @("cli", "pair", "--server", "wrong", "--address", "$Address`:$Port", "--pin", "000000")
+    $wrongPin = Run-Client @("cli", "pair", "--server", "wrong", "--address", "$Address`:$Port", "--pin", $wrong)
     if ($wrongPin.Code -eq 0) {
         Say "the client paired with a wrong PIN. That must not happen."
         $ok = $false

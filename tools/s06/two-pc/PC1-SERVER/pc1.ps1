@@ -97,6 +97,55 @@ function New-TestPdf([string]$Path) {
         $Path, [System.Text.Encoding]::GetEncoding(28591).GetBytes($body))
 }
 
+# Get SumatraPDF, the backend of the print.
+#
+# The portable version is a zip of one file, so it does not touch the machine. The hash of
+# the file of that version is checked, so a file that is not the one that is expected is not
+# used.
+function Get-SumatraPDF {
+    $version = "3.6.1"
+    $url = "https://www.sumatrapdfreader.org/dl/rel/$version/SumatraPDF-$version-64.zip"
+    # The hash of the exe of the 64 bit portable zip of that version.
+    $wantedHash = "719f689b34f47be8ca105ce8484948474dafde0e106bab599e4a89326070c3d0"
+
+    $folder = Join-Path $ResultFolder "sumatra"
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    $zip = Join-Path $folder "SumatraPDF.zip"
+
+    try {
+        Say "  downloading $url"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -ErrorAction Stop
+    } catch {
+        Say "  the download failed: $($_.Exception.Message)"
+        return ""
+    }
+
+    $exe = Join-Path $folder "SumatraPDF.exe"
+    try {
+        Expand-Archive -Path $zip -DestinationPath $folder -Force -ErrorAction Stop
+        $found = Get-ChildItem -Path $folder -Filter "SumatraPDF.exe" -Recurse | Select-Object -First 1
+        if (-not $found) {
+            Say "  the zip has no SumatraPDF.exe in it"
+            return ""
+        }
+        if ($found.FullName -ne $exe) {
+            Copy-Item -Path $found.FullName -Destination $exe -Force
+        }
+    } catch {
+        Say "  the zip could not be opened: $($_.Exception.Message)"
+        return ""
+    }
+
+    $hash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLower()
+    if ($hash -ne $wantedHash) {
+        Say "  the hash of the file is $hash, and it should be $wantedHash. The file is not used."
+        return ""
+    }
+    Say "  SumatraPDF $version is here, and the hash is the one that is expected."
+    return $exe
+}
+
 # ---- the run ----------------------------------------------------------------
 
 $ok = $true
@@ -129,7 +178,9 @@ try {
 
     # ---- the PIN and the address --------------------------------------------
     if (-not $Pin) {
-        $Pin = Read-Host "the PIN of the server (six digits)"
+        # The PIN is asked for without showing it, and it is never written down.
+        $secure = Read-Host "the PIN of the server (six digits)" -AsSecureString
+        $Pin = [System.Net.NetworkCredential]::new("", $secure).Password
     }
     if ($Pin.Length -ne 6 -or $Pin -notmatch "^[0-9]{6}$") {
         Say "the PIN is not six digits. The run cannot start."
@@ -152,13 +203,21 @@ try {
     }
 
     # ---- SumatraPDF ----------------------------------------------------------
+    # The file that is next to this script is used when it is there, and it is downloaded
+    # when it is not.
     $sumatra = Join-Path $here "SumatraPDF.exe"
     if (Test-Path $sumatra) {
         Say "SumatraPDF is at $sumatra"
+    } else {
+        Say "SumatraPDF.exe is not next to this script, so it is downloaded."
+        $sumatra = Get-SumatraPDF
+    }
+    if ($sumatra) {
         $env:RUSTY_SUMATRA = $sumatra
     } else {
-        Say "SumatraPDF.exe is not next to this script. The print will not work."
-        Say "Put the portable SumatraPDF here, or name the printer of the machine with -PrinterName."
+        Say "SumatraPDF is not there. The print will not work."
+        Say "Put the portable SumatraPDF next to this script and run the script again."
+        exit 1
     }
 
     # ---- the printer of the test --------------------------------------------
@@ -206,7 +265,7 @@ try {
     New-Item -ItemType Directory -Force -Path $DataFolder | Out-Null
 
     Say "the PIN of the server is set"
-    & $server pin set $Pin --data-dir $DataFolder
+    & $server pin set $Pin --data-dir $DataFolder | Out-Null
     if ($LASTEXITCODE -ne 0) { Say "the PIN could not be set."; exit 1 }
 
     $profileOut = & $server profile add --name "PC1 Test" --printer $PrinterName --data-dir $DataFolder
@@ -252,11 +311,13 @@ try {
     Say "the fingerprint of the certificate of the server is $fingerprint"
 
     # ---- the file of the information for PC2 ---------------------------------
+    # The PIN is not in this file. The PIN is the trust of the pairing, so it is given by a
+    # person on both machines, and it is never written down.
     $text = @(
-        "# The information that PC2 needs.",
+        "# The information that PC2 needs. The PIN is not here: a person gives it on both",
+        "# machines, and it is never written down.",
         "",
         "address=$Address",
-        "pin=$Pin",
         "profile=$profileId",
         "fingerprint=$fingerprint",
         "printer=$PrinterName"
@@ -267,7 +328,7 @@ try {
     Say ""
     Say "the server is running. Leave this window open."
     Say "Now run pc2.cmd on PC2."
-    Say "The address of PC1 is $Address, the PIN is $Pin and the profile is $profileId."
+    Say "PC2 finds the address of PC1 and the profile by itself, and it asks for the PIN."
     Say ""
     Say "The server is stopped with Ctrl+C."
 
