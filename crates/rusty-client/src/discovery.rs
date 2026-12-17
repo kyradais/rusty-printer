@@ -60,11 +60,16 @@ pub fn discover() -> std::io::Result<Vec<Discovered>> {
     discover_on(DISCOVERY_PORT)
 }
 
-/// Find the servers on the network, and also on the broadcast addresses that are given.
+/// Find the servers on the network, and also on the addresses that are given.
 ///
 /// The global broadcast address `255.255.255.255` is refused by a lot of the routers and of
 /// the firewalls. The broadcast address of the network of the machine itself, like
 /// `192.168.1.255`, goes through much more often, so it can be given by hand.
+///
+/// An address that is given by hand is also a place where the datagram goes to directly,
+/// and not as a broadcast. The server answers the datagram to the machine that sent it, so
+/// one server that is known by its address can be found even when the two machines are not
+/// in the same network.
 pub fn discover_with(port: u16, extra: &[std::net::Ipv4Addr]) -> std::io::Result<Vec<Discovered>> {
     let mut targets = broadcast_addresses(port);
     for address in extra {

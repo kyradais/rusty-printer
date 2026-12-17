@@ -287,6 +287,32 @@ async fn a_job_that_is_already_printed_cannot_be_cancelled() {
 }
 
 #[tokio::test]
+async fn the_client_finds_the_server_that_is_given_by_its_own_address() {
+    // The datagram of the discovery goes to the address of the server and not as a broadcast.
+    // That is what makes it possible to find a server that is not in the same network, when
+    // the port of the discovery is open.
+    let listener = rusty_server::discovery::Discovery::bind(
+        47634,
+        "the-server-id",
+        "the server of the test",
+        47631,
+    )
+    .expect("the listener of the discovery is made");
+    let port = listener.port();
+    std::thread::spawn(move || listener.run());
+
+    let found =
+        rusty_client::discovery::discover_with(port, &[std::net::Ipv4Addr::new(127, 0, 0, 1)])
+            .expect("the discovery does not fail");
+
+    let entry = found
+        .iter()
+        .find(|entry| entry.server_id == "the-server-id")
+        .expect("the server is found by its own address");
+    assert_eq!(entry.address, "127.0.0.1");
+}
+
+#[tokio::test]
 async fn the_client_finds_the_server_on_an_address_that_is_given_by_hand() {
     // The listener of the discovery of the server answers the datagram of UDP of the client.
     // The address that is given by hand is used as well as the global broadcast address.

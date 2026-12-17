@@ -52,8 +52,11 @@ the options:
                    on Windows, and ~/.config/rusty-printer/client.toml everywhere else.
   --address <host[:port]>   the address of the server. The port is 47631 when it is not given.
   --port <port>     the port of the API of the server. It is 47631 when it is not given.
-  --broadcast <ip>  the broadcast address of a network, like 192.168.1.255. It can be given
-                   more than once. The global broadcast address is always tried as well.
+  --broadcast <ip>  an address the datagram of the discovery goes to. It can be given more
+                   than once. It is the broadcast address of a network, like 192.168.1.255,
+                   or the address of a server, like 192.168.1.10, and then the datagram goes
+                   to that one server and not as a broadcast. The global broadcast address is
+                   always tried as well.
 ";
 
 fn main() -> ExitCode {

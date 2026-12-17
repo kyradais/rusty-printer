@@ -170,9 +170,18 @@ try {
     # ---- the discovery -------------------------------------------------------
     # The discovery is the first thing that happens, because the answer of the server holds
     # the address of PC1. So the address does not have to be typed when the discovery works.
+    #
+    # The datagram of the discovery is a broadcast, and a broadcast does not go out of the
+    # network of the machine. So when the two machines are not in the same network, the
+    # address of PC1 is given to the discovery as well: the datagram goes to that one
+    # server and not as a broadcast, and the server answers to the machine that sent it.
     Say "the client looks for the servers on the network"
     $discoverArgs = @("cli", "discover", "--port", "$DiscoveryPort")
-    if ($Broadcast) { $discoverArgs = $discoverArgs + @("--broadcast", $Broadcast) }
+    if ($Broadcast) {
+        $discoverArgs = $discoverArgs + @("--broadcast", $Broadcast)
+    } elseif ($Address) {
+        $discoverArgs = $discoverArgs + @("--broadcast", $Address)
+    }
     $found = Run-Client $discoverArgs
 
     $discoveredAddress = ""
@@ -193,8 +202,12 @@ try {
 
     if ($Address) {
         Say "the address of PC1 is $Address"
-        if ($discoveredAddress -and $discoveredAddress -ne $Address) {
-            Say "the discovery found $discoveredAddress, and that is not the address that is given."
+        if ($discoveredAddress) {
+            Say "the discovery found the server of PC1 at $discoveredAddress."
+        } else {
+            Say "the discovery found no server."
+            Say "That is not a reason to stop: the two machines are not in the same network,"
+            Say "and a broadcast does not go out of the network of the machine."
             Say "The run goes on with the address that is given."
         }
     } elseif ($discoveredAddress) {
@@ -206,6 +219,13 @@ try {
         Say "work, and the address of PC1 has to be given by hand."
         $Address = Read-Host "the address of PC1 (the IPv4 of ipconfig on PC1)"
         Say "the address of PC1 is $Address"
+    }
+
+    # The discovery is a comfort and not a need. It does not go out of the network of the
+    # machine, so when the two machines are not in the same network it cannot work, and that
+    # is not a failure of the run: the address of PC1 is enough for everything else.
+    if (-not $discoveredAddress) {
+        Say "the discovery is not proven by this run."
     }
 
     # ---- the PIN -------------------------------------------------------------

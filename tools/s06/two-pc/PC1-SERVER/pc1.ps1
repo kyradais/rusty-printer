@@ -51,15 +51,32 @@ function Get-PortByName([string]$Name) {
 }
 
 # The address of this machine on the network that is not the loopback.
+#
+# The private addresses are the ones of the network of the office. A public address is the
+# address of a tunnel or of a router, and the other machine cannot always reach it on the
+# port of the discovery. So the private one is asked for first, and the person says yes when
+# the public one is the right one.
 function Get-LocalAddress() {
+    $private = @()
+    $public = @()
     try {
         $nets = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null }
         foreach ($net in $nets) {
             foreach ($address in $net.IPv4Address) {
-                if ($address.IPAddress -notlike "127.*") { return $address.IPAddress }
+                $ip = $address.IPAddress
+                if ($ip -like "127.*") { continue }
+                if ($ip -like "10.*" -or $ip -like "192.168.*" -or $ip -like "172.16.*" -or
+                    $ip -like "172.17.*" -or $ip -like "172.18.*" -or $ip -like "172.19.*" -or
+                    $ip -like "172.2?.*" -or $ip -like "172.3?.*") {
+                    $private += $ip
+                } else {
+                    $public += $ip
+                }
             }
         }
     } catch { }
+    if ($private.Count -gt 0) { return $private[0] }
+    if ($public.Count -gt 0) { return $public[0] }
     return ""
 }
 
@@ -165,8 +182,21 @@ try {
     Say "the server is $server"
 
     # ---- what the machine is -------------------------------------------------
-    $printersRaw = & $cli printers --json 2> (Join-Path $ResultFolder "printers.err")
-    foreach ($line in @($printersRaw)) { Say "  $_" }
+    # The answer is written to a file and read back, because the answer of the CLI is a
+    # JSON of many lines, and one line of it at a time in the report is only noise.
+    $printersFile = Join-Path $ResultFolder "printers.json"
+    $printersErr = Join-Path $ResultFolder "printers.err"
+    $process = Start-Process -FilePath $cli -ArgumentList @("printers", "--json") `
+        -RedirectStandardOutput $printersFile -RedirectStandardError $printersErr `
+        -PassThru -WindowStyle Hidden -Wait
+    if ($process.ExitCode -ne 0) {
+        Say "the printers of the machine cannot be read:"
+        $text = Get-Content $printersErr -Raw
+        if ($null -ne $text) { Say ("  " + $text.Trim()) }
+    } else {
+        $text = Get-Content $printersFile -Raw
+        if ($null -ne $text) { Say ("the printers of the machine: " + ($text -replace "\s+", " ")) }
+    }
 
     $driverName = "Microsoft Print To PDF"
     if (-not (Get-PrinterDriver -Name $driverName -ErrorAction SilentlyContinue)) {
@@ -174,6 +204,34 @@ try {
         Say "The run needs a printer, and a printer of the machine can be used too."
         Say "Give the name of the printer with -PrinterName and the driver with the machine."
         exit 1
+    }
+
+    # ---- the firewall --------------------------------------------------------
+    # The port of the API and the port of the discovery have to come in, or nothing can
+    # reach this machine from the other one. The rules are made when they are not there
+    # already, and they are only made when the script runs as administrator.
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+    $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($isAdmin) {
+        foreach ($rule in @(
+            @{ Name = "rusty-printer server"; Protocol = "TCP"; Port = $Port },
+            @{ Name = "rusty-printer discovery"; Protocol = "UDP"; Port = $DiscoveryPort }
+        )) {
+            $name = "$($rule.Name) $($rule.Port)"
+            $exists = Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue
+            if ($exists) {
+                Say "the firewall rule '$name' is already there"
+            } else {
+                New-NetFirewallRule -DisplayName $name -Direction Inbound `
+                    -Action Allow -Protocol $rule.Protocol -LocalPort $rule.Port `
+                    -Profile Any -ErrorAction SilentlyContinue | Out-Null
+                Say "the firewall rule '$name' is made"
+            }
+        }
+    } else {
+        Say "the script is not run as administrator, so the firewall is not touched."
+        Say "The port $Port (TCP) and the port $DiscoveryPort (UDP) have to be open by hand."
     }
 
     # ---- the PIN and the address --------------------------------------------

@@ -2,6 +2,32 @@
 
 Newest first. One entry per meaningful change.
 
+### S06 — the first run over two machines
+
+PC2 failed on the discovery only. Everything else passed over the real network: the
+pairing, the pinning of the certificate, the profiles, the refusal of a document that is not
+a PDF, the refusal of a wrong PIN, the sending, the job going to `done`, and the refusal of
+a server whose certificate is not the one that is pinned.
+
+The print really came out on PC1: `printed.pdf` is 601628 bytes, the header is `%PDF-1.7`,
+and the producer is `Microsoft: Print To PDF`.
+
+**The reason of the failure is the network, not the code.** The address of PC1 was
+`19.77.27.119`, a public address of a tunnel, so the two machines were not in the same
+network. A broadcast datagram does not go out of the network of the machine, so the
+discovery cannot work between two networks.
+
+What was changed because of that run:
+
+- `pc1.cmd` makes the two rules of the firewall itself, when it runs as administrator.
+- `pc1.cmd` shows the private address of the machine first, and not the public one of a
+  tunnel.
+- `pc2.cmd` gives the address of PC1 to the discovery as well, so the datagram goes to that
+  one server and not as a broadcast.
+- the discovery that finds nothing is a warning and not a failure of the run.
+- the list of the printers of the machine is written to a file, because one line of it at a
+  time in the report was 250 lines of noise.
+
 ### S06 — the run over two machines asks for almost nothing
 
 PC2 no longer asks for the address of PC1 and for the id of the profile. The address comes
@@ -18,8 +44,8 @@ pairing, so it is not written down anywhere:
 
 ### S06 — the package for the run over two machines is ready
 
-`/home/ubuntu/azalea-projects/s06-two-pc.zip` (4382656 bytes, sha256
-`f822303b163790d8efd4aed0ef707a9ce3aba4b41ab0ede9d6b565d2ee31b684`), built by
+`/home/ubuntu/azalea-projects/s06-two-pc.zip` (4384093 bytes, sha256
+`4d0b5291d1c5b94765e117fa50480046f418f5d9319d6f63b197fb1c6b41f35c`), built by
 `tools/s06/two-pc/make-package.sh`.
 
 The two machines are in two folders, so the files of one are never in the folder of the

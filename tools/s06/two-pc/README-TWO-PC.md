@@ -261,14 +261,33 @@ holds the token and the fingerprint, so it is for the service account only.
 
 **"no server was found on the network"**
 
+**The discovery only works when the two PCs are in the same network.** A broadcast datagram
+does not go out of the network of the machine, so when the two PCs are in two different
+networks — two offices, two routers, one of them behind a VPN — the discovery cannot work,
+and no setting makes it work. It is not a bug.
+
+The run goes on anyway, because the address of PC1 is enough for everything else:
+
+- the pairing, the sending and the state of the job all go over HTTPS, and that crosses
+  the networks.
+- `pc2.cmd` gives the address of PC1 to the discovery as well, so the datagram goes to that
+  one server and not as a broadcast. That works when the port of UDP 47632 of PC1 is open
+  on the router.
+
+The other things to look at:
+
 - The server of PC1 is not running? Check `PC1-SERVER\result\server.log`.
-- The firewall of PC1? See the rules above.
-- The router isolates the two machines from each other? That is the thing that stops a datagram
-  of UDP between two wireless machines. Try the address of PC1 by hand, the client works the
-  same without the discovery:
-  `rusty-client.exe pair --server kasir --address 192.168.1.10 --pin 246810`
-- The two PCs are not in the same network? The address of PC1 has to be one that PC2 can
-  reach.
+- The firewall of PC1? `pc1.cmd` makes the two rules itself when it runs as administrator.
+  When it does not, the rules have to be made by hand, see above.
+- The router isolates the two machines from each other? That is the thing that stops a
+  datagram of UDP between two wireless machines.
+
+**The address of PC1 is a public one, like `19.77.27.119`**
+
+That is the address of a tunnel or of a router, and not the address of the network of the
+office. The other PC can reach it over HTTPS — that is how the print worked — but the
+port of UDP 47632 of it is often closed on the way. `pc1.cmd` asks for the address and
+shows the private one of the machine first, when there is one.
 
 **"the pairing fails"**
 
