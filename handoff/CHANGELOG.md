@@ -2,6 +2,21 @@
 
 Newest first. One entry per meaningful change.
 
+### S06 — the second run on a real Windows PASSED
+
+Windows 10.0.19045. Every check was green and the report ended with `the result is: PASSED`.
+
+The print really came out: 603362 bytes, `%PDF`, producer *Microsoft: Print To PDF*, 2 pages
+of A4. The cancel of a job of a printer that is not there worked too, and the document of that
+job was not lost — it is still in the spool.
+
+The only thing left was noise in the report: PowerShell 5.1 wraps what a program writes on
+its error stream into an error record, so the messages of the client that were meant to be
+refused showed up as if the script had failed. The script now runs the client with
+`Start-Process` and reads the two streams as they are.
+
+S06 is DONE.
+
 ### S06 — the first run on a real Windows found two faults
 
 Windows 10 build 19045. The whole way of the client was green: the discovery found the

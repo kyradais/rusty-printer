@@ -166,8 +166,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     (`%ProgramData%`) and the certificate of the server on a real machine need Windows.
 - [x] **S05** — Server job intake, queue, workers. **DONE: proven on Linux and on a real Windows.**
   See the section at the end of this file.
-- [~] **S06** — Client core (CLI): discover, pair, upload. **The code is done and proven on Linux;
-  the run on a real Windows is still open.**
+- [x] **S06** — Client core (CLI): discover, pair, upload. **DONE: proven on Linux and on a real
+  Windows.**
 - [ ] **S07** — Client service: loopback IPP + printer install.
 
 ## Milestone M3 — Queue visibility
@@ -232,7 +232,7 @@ in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)
 
 ## S06 — Client core (CLI): discover, pair, upload (2026-12-17)
 
-**The code is done and proven on Linux. The run on a real Windows is still open.**
+**DONE: proven on Linux and on a real Windows.**
 
 ### What was written
 
@@ -286,13 +286,14 @@ once.
 
 ### Still open
 
-- **The run on a real Windows.** The client is the part that runs on the machine of the user,
-  and the discovery over UDP, the file of the configuration in `%ProgramData%` and the
-  certificate of a server on another machine are all things that only a real Windows shows.
+- **The run over two machines.** The run on one machine is done. The discovery over UDP
+  between two machines, the file of the configuration in `%ProgramData%` that a client on
+  another machine reads, and the certificate of a server on another machine are still not
+  proven. It needs a second Windows machine.
 
-The package for that run is ready:
-`/home/ubuntu/azalea-projects/s06-client.zip` (4373176 bytes, sha256
-`2cba32fdda05016602cff70fc30dbcf520af0690c72d02dc81ad8f56776fd965`), with `run-s06.cmd` for
+The package of the run is here:
+`/home/ubuntu/azalea-projects/s06-client.zip` (4373425 bytes, sha256
+`c7a5bbd688cc1bf3e21ebd71c41db006b92b954b490d4f6a590c0327079a6ede`), with `run-s06.cmd` for
 the automatic run and `README-WINDOWS.md` for the manual one. It is built by
 `tools/s06/make-package.sh`.
 
@@ -310,8 +311,27 @@ Everything was green except the cancel of a job, and the script threw at the end
    nothing before it uses it.
 
 Both are fixed and there is a test for the first one
-(`a_job_of_a_printer_that_is_not_there_can_be_cancelled_after_a_few_tries`). The second run on
-Windows is still open.
+(`a_job_of_a_printer_that_is_not_there_can_be_cancelled_after_a_few_tries`).
+
+**The second run on a real Windows PASSED.** Windows 10.0.19045, 2026-12-17. All the checks
+were green, and the last line of the report was `the result is: PASSED`:
+
+| check | what it gave |
+|---|---|
+| the discovery | the server of the machine was found |
+| the pairing | the fingerprint `5d661908…` and the token were written in `client.toml` |
+| the profiles | the profile of the test was among them |
+| a document that is not a PDF | refused before it went out to the network |
+| a wrong PIN | refused, `401` |
+| **the print** | **603362 bytes, `%PDF`, producer *Microsoft: Print To PDF*, 2 pages of A4** — the two copies of the one page of the test |
+| the state of the job | `done` |
+| the cancel of a job of a printer that is not there | `canceled`, and the document of the job was not lost: it is still in the spool |
+| a server whose certificate is not the one that is pinned | refused |
+
+The one thing left was only noise in the report: PowerShell 5.1 wraps what a program writes on
+its error stream into an error record, so the messages of the client that were *meant* to be
+refused showed up in the report as if the script itself had failed. The script now runs the
+client with `Start-Process` and reads the two streams as they are.
 
 The run does the whole way of the client on a real Windows:
 

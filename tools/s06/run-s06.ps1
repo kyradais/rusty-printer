@@ -156,15 +156,32 @@ function Run-Client([string[]]$Arguments) {
         $all = $all + @("--config", $ClientConfig)
     }
 
-    $output = & $script:client @all 2> $errFile
-    $code = $LASTEXITCODE
+    # Start-Process and not the call with 2>: PowerShell 5.1 wraps what a program writes on
+    # its error stream into an error record, and that noise lands in the report as if the
+    # script itself had failed.
+    # An argument with a space in it has to be quoted, because Start-Process puts the
+    # arguments in one line without quoting them.
+    $quoted = @()
+    foreach ($argument in $all) {
+        if ($argument -match "\s") { $quoted += ('"{0}"' -f $argument) } else { $quoted += $argument }
+    }
+
+    $process = Start-Process -FilePath $script:client -ArgumentList $quoted `
+        -RedirectStandardOutput $outFile -RedirectStandardError $errFile `
+        -PassThru -WindowStyle Hidden -Wait
+    $code = $process.ExitCode
+
+    $output = ""
+    if (Test-Path $outFile) { $output = Get-Content $outFile -Raw }
+    if ($null -eq $output) { $output = "" }
     $errText = ""
-    if (Test-Path $errFile) { $errText = (Get-Content $errFile -Raw) }
+    if (Test-Path $errFile) { $errText = Get-Content $errFile -Raw }
+    if ($null -eq $errText) { $errText = "" }
 
     Say ("  the client '{0}' answered {1}" -f ($Arguments -join " "), $code)
-    foreach ($line in @($output)) { Say "    out: $line" }
-    if ($errText) { foreach ($line in ($errText -split "`r?`n")) { if ($line.Trim()) { Say "    err: $line" } } }
-    return @{ Code = $code; Out = ($output | Out-String); Err = $errText }
+    foreach ($line in ($output -split "`r?`n")) { if ($line.Trim()) { Say "    out: $line" } }
+    foreach ($line in ($errText -split "`r?`n")) { if ($line.Trim()) { Say "    err: $line" } }
+    return @{ Code = $code; Out = $output; Err = $errText }
 }
 
 # ---- the run ----------------------------------------------------------------

@@ -98,6 +98,7 @@ The last line of `report.txt` is `the result is: PASSED` or `the result is: FAIL
 
 - Two machines. The server and the client run on the same machine, so the discovery goes over
   the loopback and the certificate of the server is the certificate of the loopback. The
-  discovery over a real network and a server on another machine are still open.
+  discovery over a real network and a server on another machine are still open, and they need
+  a second Windows machine.
 - The printers of Windows. The printer of the test is on a file port, so nothing of the
   printers of the user is touched.

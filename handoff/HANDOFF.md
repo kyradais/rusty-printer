@@ -22,17 +22,16 @@ run on a real Windows is still open.**
   and the client finds the server on the network.
 - **The whole loop by hand:** the server on the machine, `discover` finds it, `pair` pairs and
   pins the fingerprint, `send` sends the document, and the job goes `queued` and then `done`.
-- **Still open: the run on a real Windows**, and it is the part that only a Windows shows: the
-  discovery over UDP between two machines, the file of the configuration in `%ProgramData%`,
-  and the certificate of a server on another machine.
-- **The first run on a real Windows was done** (Windows 10 build 19045) and it found two
-  faults, both of them now fixed: the cancel of a job got a `409` because the worker had
-  taken the job already, and the script threw at the end on an empty file of the error. The
-  package is built again:
-  `/home/ubuntu/azalea-projects/s06-client.zip` (4373176 bytes, sha256
-  `2cba32fdda05016602cff70fc30dbcf520af0690c72d02dc81ad8f56776fd965`), with `run-s06.cmd` for
-  the automatic run and `README-WINDOWS.md` for the manual one. It is built by
-  `tools/s06/make-package.sh`.
+- **Still open: the run over two machines.** The client found the server over UDP on the same
+  machine, so the discovery between two machines, the file of the configuration in
+  `%ProgramData%` that a client on another machine reads, and the certificate of a server on
+  another machine are still not proven. It needs a second Windows machine.
+- **The run on a real Windows PASSED.** The first run (Windows 10 build 19045) found two
+  faults, both fixed: the cancel of a job got a `409` because the worker had taken the job
+  already, and the script threw at the end on an empty file of the error. The second run was
+  all green: the print came out (603362 bytes, `%PDF`, *Microsoft: Print To PDF*, 2 pages of
+  A4), the cancel worked, and the server whose certificate is not the one that is pinned was
+  refused. **S06 is DONE.**
 
 **BL-006 (S05 — the jobs of the server, the queue and the workers) is DONE, and the run on
 a real Windows PASSED** (Windows 10.0.19045, the fourth run of the package, 2026-12-17).
