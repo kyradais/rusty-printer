@@ -52,6 +52,8 @@ the options:
                    on Windows, and ~/.config/rusty-printer/client.toml everywhere else.
   --address <host[:port]>   the address of the server. The port is 47631 when it is not given.
   --port <port>     the port of the API of the server. It is 47631 when it is not given.
+  --broadcast <ip>  the broadcast address of a network, like 192.168.1.255. It can be given
+                   more than once. The global broadcast address is always tried as well.
 ";
 
 fn main() -> ExitCode {
@@ -177,7 +179,34 @@ fn discover(args: &[String]) -> Result<(), String> {
             .map_err(|_| format!("the port '{text}' is not a number"))?,
         None => discovery::DISCOVERY_PORT,
     };
-    let found = discovery::discover_on(port).map_err(|e| format!("the discovery fails: {e}"))?;
+
+    // The broadcast addresses that are given by hand, one for every --broadcast.
+    //
+    // The global broadcast address is refused by a lot of the routers and of the firewalls,
+    // and the broadcast address of the network of the machine itself, like 192.168.1.255,
+    // goes through much more often.
+    let mut extra: Vec<std::net::Ipv4Addr> = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--broadcast" {
+            index += 1;
+            let text = args
+                .get(index)
+                .ok_or_else(|| "--broadcast wants an address".to_string())?;
+            let address = text
+                .parse::<std::net::Ipv4Addr>()
+                .map_err(|_| format!("the address '{text}' is not a number"))?;
+            extra.push(address);
+        }
+        index += 1;
+    }
+
+    let found = if extra.is_empty() {
+        discovery::discover_on(port)
+    } else {
+        discovery::discover_with(port, &extra)
+    }
+    .map_err(|e| format!("the discovery fails: {e}"))?;
     if found.is_empty() {
         println!("no server was found on the network");
         return Ok(());

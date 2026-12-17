@@ -287,6 +287,41 @@ async fn a_job_that_is_already_printed_cannot_be_cancelled() {
 }
 
 #[tokio::test]
+async fn the_client_finds_the_server_on_an_address_that_is_given_by_hand() {
+    // The listener of the discovery of the server answers the datagram of UDP of the client.
+    // The address that is given by hand is used as well as the global broadcast address.
+    let listener = rusty_server::discovery::Discovery::bind(
+        47633,
+        "the-server-id",
+        "the server of the test",
+        47631,
+    )
+    .expect("the listener of the discovery is made");
+    let port = listener.port();
+    std::thread::spawn(move || listener.run());
+
+    // The client sends the datagram and waits for the answer.
+    let found =
+        rusty_client::discovery::discover_with(port, &[std::net::Ipv4Addr::new(127, 0, 0, 1)])
+            .expect("the discovery does not fail");
+
+    assert!(
+        found.iter().any(|entry| entry.server_id == "the-server-id"),
+        "the server is found: {found:?}"
+    );
+    let entry = found
+        .iter()
+        .find(|entry| entry.server_id == "the-server-id")
+        .expect("the server is there");
+    assert_eq!(entry.name, "the server of the test");
+    assert_eq!(entry.api_port, 47631);
+    assert!(
+        entry.is_clean(),
+        "the answer of the discovery holds nothing that is secret"
+    );
+}
+
+#[tokio::test]
 async fn a_job_of_a_printer_that_is_not_there_can_be_cancelled_after_a_few_tries() {
     // The worker takes the job and the print fails, because the printer is not there. The job
     // goes back into the line with a wait that grows with the number of tries, so a cancel

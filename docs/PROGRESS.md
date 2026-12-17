@@ -291,6 +291,27 @@ once.
   another machine reads, and the certificate of a server on another machine are still not
   proven. It needs a second Windows machine.
 
+  The package for that run is ready:
+  `/home/ubuntu/azalea-projects/s06-two-pc.zip` (4380625 bytes, sha256
+  `36d46dbd284d0559a6292ae5384bce18077b1d5f830efad59f274fd0bf1d4917`), with the two folders
+  of the two machines apart:
+
+  ```text
+  PC1-SERVER\   the server, and the printer of the office
+  PC2-CLIENT\   the client, and the user
+  ```
+
+  `PC1-SERVER\pc1.cmd` sets the PIN, makes the printer of the test on a file port, makes a
+  profile, starts the server and writes `result\pc1-info.txt` with the address of PC1, the
+  PIN, the id of the profile and the fingerprint of the certificate.
+  `PC2-CLIENT\pc2.cmd` finds the server on the network, pairs with it, sends the document
+  and waits for the job to be done.
+
+  The client got one option for the run: `--broadcast <ip>`. The global broadcast address
+  `255.255.255.255` is refused by a lot of the routers, and the broadcast address of the
+  network of the machine itself, like `192.168.1.255`, goes through much more often. It can
+  be given more than once, and the global one is always tried as well.
+
 The package of the run is here:
 `/home/ubuntu/azalea-projects/s06-client.zip` (4373425 bytes, sha256
 `c7a5bbd688cc1bf3e21ebd71c41db006b92b954b490d4f6a590c0327079a6ede`), with `run-s06.cmd` for

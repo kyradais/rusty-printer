@@ -2,6 +2,38 @@
 
 Newest first. One entry per meaningful change.
 
+### S06 — the package for the run over two machines is ready
+
+`/home/ubuntu/azalea-projects/s06-two-pc.zip` (4380625 bytes, sha256
+`36d46dbd284d0559a6292ae5384bce18077b1d5f830efad59f274fd0bf1d4917`), built by
+`tools/s06/two-pc/make-package.sh`.
+
+The two machines are in two folders, so the files of one are never in the folder of the
+other:
+
+```text
+PC1-SERVER\   rusty-server.exe, rusty-cli.exe, pc1.cmd, README-PC1.md
+PC2-CLIENT\   rusty-client.exe, pc2.cmd, README-PC2.md
+```
+
+`pc1.cmd` sets the PIN, makes the printer of the test on a file port, makes a profile,
+starts the server on the port 47631 with the discovery on 47632, and writes
+`result\pc1-info.txt` with the address of PC1, the PIN, the id of the profile and the
+fingerprint of the certificate. The server keeps running until the window is closed.
+
+`pc2.cmd` finds the server of PC1 over UDP, pairs with it, writes the fingerprint and the
+token, reads the profiles, refuses a document that is not a PDF, refuses a wrong PIN, sends
+the document with two copies, waits for the job to be done, and refuses a server whose
+certificate is not the one that is pinned.
+
+The client got one option for this: `--broadcast <ip>`. The global broadcast address
+`255.255.255.255` is refused by a lot of the routers, and the broadcast address of the
+network of the machine itself goes through much more often. It can be given more than once,
+and the global one is always tried as well. There is a test for it.
+
+PowerShell 7.4.6 is on the build machine now, so the scripts are parsed before they are
+sent: `tools/check-ps-syntax.ps1` says all three scripts of S06 are right.
+
 ### S06 — the second run on a real Windows PASSED
 
 Windows 10.0.19045. Every check was green and the report ended with `the result is: PASSED`.

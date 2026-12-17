@@ -60,17 +60,35 @@ pub fn discover() -> std::io::Result<Vec<Discovered>> {
     discover_on(DISCOVERY_PORT)
 }
 
+/// Find the servers on the network, and also on the broadcast addresses that are given.
+///
+/// The global broadcast address `255.255.255.255` is refused by a lot of the routers and of
+/// the firewalls. The broadcast address of the network of the machine itself, like
+/// `192.168.1.255`, goes through much more often, so it can be given by hand.
+pub fn discover_with(port: u16, extra: &[std::net::Ipv4Addr]) -> std::io::Result<Vec<Discovered>> {
+    let mut targets = broadcast_addresses(port);
+    for address in extra {
+        targets.push(SocketAddr::new(IpAddr::V4(*address), port));
+    }
+    discover_to(targets)
+}
+
 /// Find the servers on the network, on a port that is given.
 ///
 /// The datagram goes to the broadcast address of every network that the machine is in, and
 /// to the loopback for the server that runs on the same machine. The answers of the servers
 /// come back, and the same server that answers twice is kept once.
 pub fn discover_on(port: u16) -> std::io::Result<Vec<Discovered>> {
+    discover_to(broadcast_addresses(port))
+}
+
+/// Find the servers on the network, with the addresses that the datagram goes to.
+fn discover_to(targets: Vec<SocketAddr>) -> std::io::Result<Vec<Discovered>> {
     let socket = UdpSocket::bind("0.0.0.0:0")?;
     socket.set_read_timeout(Some(WAIT))?;
     socket.set_broadcast(true)?;
 
-    for target in broadcast_addresses(port) {
+    for target in targets {
         // A network that is not there gives an error, and that is not a reason to stop.
         let _ = socket.send_to(DISCOVER_TEXT.as_bytes(), target);
     }
