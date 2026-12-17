@@ -525,6 +525,15 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 - **Acceptance:** two clients submit to two profiles concurrently, jobs print in order per profile and in parallel across profiles; killing the server mid-queue loses nothing; cancel works for a queued job.
 - **Verify:** integration tests with the fake backend + manual test with *Microsoft Print to PDF*.
 - **Do not:** add SSE or UI yet.
+- **Status (2026-12-17): the code is done and it is proven on Linux.** The server stood up and
+  answered `curl` over HTTPS: a job was accepted with `{"job_id":1,"position":1}` and the header
+  `X-Applied-Options`; three jobs to one profile came out `done` in the order they came in; a
+  profile that was added while the server was running got its worker; a printer that is not there
+  left the job `queued` with a growing wait; the server was killed and started again and the
+  waiting jobs were still there; a waiting job was cancelled; a job of another client was `403`;
+  a body that is not a PDF was `415`; an option that is not known was `400`. 14 integration tests.
+  **Still open: the run on a real Windows** with the *Microsoft Print to PDF*, where the backend
+  is SumatraPDF and not the fake one that writes the document into a folder.
 
 #### S06 — Client core (CLI): discover, pair, upload
 - **Read:** §3.4, §5.2, §5.8.
