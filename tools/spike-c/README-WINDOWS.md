@@ -46,6 +46,26 @@ any app ──► "rusty-printer Kasir" (Microsoft Print To PDF)
    ```
 4. When it is done, send back the folder `C:\spike-c\result` (zip it).
 
+### The mode that matters: print by hand
+
+```
+run-spike-c.cmd manual
+```
+
+The script does not print anything itself in this mode. It only watches, and it says so on the
+screen. **You** open a document in Word or in the browser, press print, choose
+`rusty-printer kasir` and press print. The script waits 120 seconds for the document and writes
+down what arrived.
+
+This is the path the product has to support, so it is the one that matters. Use this mode when the
+automatic one does not get a document.
+
+```
+run-spike-c.cmd kasir struk manual
+```
+
+for two printers, printed by hand.
+
 **Use the .cmd file, not the .ps1.** The .cmd does not depend on the execution policy and it
 checks that the shell is an administrator one before it starts.
 
@@ -64,6 +84,9 @@ screen. If it still fails, send the text of the error.
 | Line | What it means |
 |---|---|
 | `the driver 'Microsoft Print To PDF' is present: True` | good, go on |
+| `the DEVMODE was written with DocumentProperties: paper=A4 ... copies=1` | the settings of the printer can be set (question 4) |
+| `the DEVMODE reads back: paper='A4' (number 9) ... copies=1` | they can be read back too |
+| `the DEVMODE could not be written with DocumentProperties: ...` | the settings stay at the defaults. Say so, the paper and the colour are then wrong |
 | `ACCEPTED. it reads back as: ...` | one form of a file port was accepted. **Which one?** A = the full file path, B = the folder, C = PORTPROMPT |
 | `REFUSED: ...` | that form was refused, the next one was tried |
 | `no form of a file port was accepted` | **a failure**, report the whole block as it is |
@@ -73,7 +96,9 @@ screen. If it still fails, send the text of the error.
 | `the watcher already moved the document out of the port` | it arrived, the watcher was faster than the script |
 | `it IS a PDF` | the driver wrote a PDF, the path works |
 | `it is NOT a PDF` | the driver wrote something else — report the bytes |
+| `A DOCUMENT ARRIVED: job-000002.pdf  5818 bytes` | a print by hand arrived |
 | `the documents of profile kasir that the watcher took: 2` | **two jobs in a row, both intact** — M1 proven |
+| `the documents of profile kasir that the watcher took: 1` | only one job arrived. If the second print was made by hand right after the first, the file port was overwritten before the watcher took it. That is the race of BLUEPRINT §5.5 |
 | `the port file is still there: True` | the watcher did not take the last document, or the driver wrote after it |
 | `and there ARE windows waiting on the screen: ...` | the driver is asking the user where to save (the PORTPROMPT case) |
 | `the settings could not be written: ...` | the printer works but its paper and colour are the defaults |

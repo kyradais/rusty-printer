@@ -1,16 +1,29 @@
 @echo off
 REM Runs the S02b spike. Use this file, not the .ps1, so nothing depends on the execution policy.
 REM
-REM   run-spike-c.cmd                      one profile
+REM   run-spike-c.cmd                      one profile, the script prints by itself
 REM   run-spike-c.cmd kasir struk          two profiles
+REM   run-spike-c.cmd manual               YOU print by hand from Word or the browser,
+REM                                         the script only watches. This is the path
+REM                                         the product has to support, so it is the one
+REM                                         that matters.
+REM   run-spike-c.cmd kasir struk manual   two profiles, printed by hand
 
 setlocal
 cd /d "%~dp0"
 
 set PROFILE1=kasir
 set PROFILE2=
+set MANUAL=
 if not "%~1"=="" set PROFILE1=%~1
 if not "%~2"=="" set PROFILE2=%~2
+if /i "%~1"=="manual" (
+    set PROFILE1=kasir
+    set PROFILE2=
+    set MANUAL=-Manual
+) else if /i "%~2"=="manual" (
+    set MANUAL=-Manual
+)
 
 REM the watcher has to run as the same user as the print, so it is started here
 set SPOOL=%ProgramData%\RustyPrinter\client\spool
@@ -41,7 +54,7 @@ if not exist "spike_c.exe" (
     exit /b 1
 )
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "run-spike-c.ps1" -ProfileId "%PROFILE1%" -SecondProfileId "%PROFILE2%" -SpoolRoot "%SPOOL%" -WatcherExe "%CD%\spike_c.exe"
+powershell -NoProfile -ExecutionPolicy Bypass -File "run-spike-c.ps1" -ProfileId "%PROFILE1%" -SecondProfileId "%PROFILE2%" -SpoolRoot "%SPOOL%" -WatcherExe "%CD%\spike_c.exe" %MANUAL%
 
 echo.
 echo the run is done. The result folder is:

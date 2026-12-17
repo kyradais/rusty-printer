@@ -175,24 +175,32 @@ Say "shared=$($printer.Shared)  published=$($printer.Published)  status=$($print
 #   - Set-PrintConfiguration, which is the modern way (PowerShell 6 and later)
 #   - System.Drawing.Printing.PrinterSettings, which works on PowerShell 5.1
 # The first one that works wins, and the result is read back either way.
-$paperSizeName = switch ($PaperSize) {
-    "A4"     { "A4" }
-    "Letter" { "Letter" }
-    "Legal"  { "Legal" }
-    "A5"     { "A5" }
-}
-$colorName = if ($ColorMode -eq "monochrome") { "GrayScale" } else { "Color" }
+$paperSizeName = $PaperSize
+$colorName = if ($ColorMode -eq "monochrome") { "monochrome" } else { "color" }
 
+# The DEVMODE is written through the DocumentProperties call of winspool.drv. That call
+# works on every Windows, whatever the version of PowerShell is, and it changes only the
+# settings that are asked for. The old Set-PrintConfiguration and System.Drawing ways are
+# tried after it, because the spike wants to know what works.
 $settingsSet = $false
 
-if (Get-Command Set-PrintConfiguration -ErrorAction SilentlyContinue) {
-    Say "using Set-PrintConfiguration (PowerShell $([int]$PSVersionTable.PSVersion.Major).$( [int]$PSVersionTable.PSVersion.Minor))"
+try {
+    . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "devmode.ps1")
+    Set-PrinterDevMode -PrinterName $PrinterName -PaperSize $paperSizeName `
+        -Orientation $Orientation -ColorMode $colorName -Copies 1
+    Say "the DEVMODE was written with DocumentProperties: paper=$paperSizeName orientation=$Orientation color=$colorName copies=1"
+    $settingsSet = $true
+} catch {
+    Say "the DEVMODE could not be written with DocumentProperties: $($_.Exception.Message)"
+}
+
+if (-not $settingsSet) {
+    Say "trying Set-PrintConfiguration"
     try {
         $cfg = Get-PrintConfiguration -PrinterName $PrinterName -ErrorAction Stop
-        $cfg.Collator = $null
         Set-PrintConfiguration -PrinterName $PrinterName -PaperSize $paperSizeName `
-            -Color $colorName -ErrorAction Stop
-        Say "the settings were written: paper=$paperSizeName color=$colorName"
+            -Color $(if ($colorName -eq "monochrome") { "GrayScale" } else { "Color" }) -ErrorAction Stop
+        Say "the settings were written with Set-PrintConfiguration"
         $settingsSet = $true
     } catch {
         Say "Set-PrintConfiguration failed: $($_.Exception.Message)"
@@ -200,19 +208,14 @@ if (Get-Command Set-PrintConfiguration -ErrorAction SilentlyContinue) {
 }
 
 if (-not $settingsSet) {
-    Say "using System.Drawing.Printing.PrinterSettings"
+    Say "trying System.Drawing.Printing.PrinterSettings"
     try {
         Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-    } catch {
-        Say "the assembly System.Drawing could not be loaded: $($_.Exception.Message)"
-    }
-    try {
         $ps = New-Object System.Drawing.Printing.PrinterSettings
         $ps.PrinterName = $PrinterName
         if (-not $ps.PrinterValid) {
             Say "the printer '$PrinterName' is not valid for PrinterSettings"
         } else {
-            # the paper sizes the driver offers, so we pick the right one by name
             $paper = $ps.PaperSizes | Where-Object { $_.PaperName -eq $paperSizeName } | Select-Object -First 1
             if ($paper) {
                 $ps.PaperSize = $paper
@@ -232,27 +235,22 @@ if (-not $settingsSet) {
             }
             $ps.Copies = 1
             $ps.Save()
-            Say "the settings were written: paper=$paperSizeName orientation=$Orientation color=$ColorMode copies=1"
+            Say "the settings were written with PrinterSettings"
             $settingsSet = $true
         }
     } catch {
-        Say "the settings could not be written: $($_.Exception.Message)"
+        Say "the settings could not be written with PrinterSettings: $($_.Exception.Message)"
         Say "the printer is installed, but its settings are the defaults. Say so in the report."
     }
 }
 
 # --- read the settings back -------------------------------------------------
 try {
-    Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
-    $back = New-Object System.Drawing.Printing.PrinterSettings
-    $back.PrinterName = $PrinterName
-    if ($back.PrinterValid) {
-        Say "the settings read back: paper='$($back.PaperSize.PaperName)' orientation=$($back.Orientation) color=$($back.Color) copies=$($back.Copies) duplex=$($back.Duplex)"
-    } else {
-        Say "the settings could not be read back for '$PrinterName'"
-    }
+    . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "devmode.ps1")
+    $dm = Get-PrinterDevMode -PrinterName $PrinterName
+    Say "the DEVMODE reads back: paper='$($dm.PaperName)' (number $($dm.PaperSize)) form='$($dm.FormName)' orientation=$($dm.Orientation) copies=$($dm.Copies) color=$($dm.Color) duplex=$($dm.Duplex)"
 } catch {
-    Say "reading the settings back failed: $($_.Exception.Message)"
+    Say "reading the DEVMODE back failed: $($_.Exception.Message)"
 }
 
 Say "=== done ==="

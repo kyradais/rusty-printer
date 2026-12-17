@@ -36,7 +36,9 @@ $profileDir = Join-Path $SpoolRoot $ProfileId
 $logPath = Join-Path $profileDir "print-test.log"
 function Say([string]$m) {
     $log.Add($m)
-    Write-Host $m
+    # Write-Output, so the caller captures it through the pipeline. Write-Host does not
+    # go to the success stream, so the caller would see nothing at all.
+    Write-Output $m
     # written as we go, so a crash still leaves a log behind
     try { Add-Content -LiteralPath $script:logPath -Value $m -Encoding UTF8 } catch { }
 }
@@ -63,9 +65,16 @@ function New-TestPdf([string]$Text) {
     return $pdf
 }
 
-$testFile = Join-Path $env:TEMP "rusty-s02b-$ProfileId.pdf"
+# A fresh file every time, so the second print cannot be the first file again and the
+# PDF reader of Windows cannot keep it open from the last print.
+$stamp = Get-Date -Format "HHmmssfff"
+$testFile = Join-Path $env:TEMP "rusty-s02b-$ProfileId-$stamp.pdf"
 [System.IO.File]::WriteAllText($testFile, (New-TestPdf "rusty-printer S02b test $ProfileId"), [System.Text.Encoding]::ASCII)
 Say "the test document is $testFile ($((Get-Item $testFile).Length) bytes)"
+
+# --- how many documents are there already? -----------------------------------
+$jobsBefore = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
+Say "the profile folder holds $($jobsBefore.Count) document(s) already: $(($jobsBefore | ForEach-Object { $_.Name }) -join ', ')"
 
 # --- clear the port so we can see the new file -------------------------------
 if (Test-Path $portPath) {
@@ -136,19 +145,29 @@ if (-not $printed) {
     }
 }
 
+# --- the job in the spooler --------------------------------------------------
+# The print goes through the shell, so the job can sit in the queue for a moment. The
+# job list is watched, so the report says what the spooler did with it.
+Say "the jobs in the spooler before the print:"
+try {
+    $pre = @(Get-PrintJob -PrinterName $PrinterName -ErrorAction SilentlyContinue)
+    foreach ($j in $pre) { Say "  id=$($j.ID) name='$($j.DocumentName)' state=$($j.JobStatus) size=$($j.Size)" }
+    if ($pre.Count -eq 0) { Say "  (none)" }
+} catch { Say "  Get-PrintJob failed: $($_.Exception.Message)" }
+
 # --- watch the port ---------------------------------------------------------
 # The watcher takes the file out of the port within about a second, so the file may show
 # up in the port OR already be moved into the job file. Both count as "it arrived".
 $watchdog = Start-Job -ScriptBlock { param($s) Start-Sleep -Seconds $s; "fired" } -ArgumentList ($WaitSeconds + 30)
+$jobsBeforeCount = $jobsBefore.Count
 $seen = $false
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
-$jobsBefore = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue).Count
 
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 500
 
     $jobsNow = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
-    if (-not (Test-Path $portPath) -and $jobsNow.Count -le $jobsBefore) { continue }
+    if (-not (Test-Path $portPath) -and $jobsNow.Count -le $jobsBeforeCount) { continue }
 
     $inPort = Test-Path $portPath
     if ($inPort) {
@@ -202,6 +221,10 @@ while ((Get-Date) -lt $deadline) {
         }
     }
 
+    $jobsAfter = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
+    Say "the documents of the profile now: $($jobsAfter.Count) (it was $jobsBeforeCount before the print)"
+    foreach ($j in $jobsAfter) { Say "  $($j.Name)  $($j.Length) bytes" }
+
     $seen = $true
     break
 }
@@ -219,7 +242,13 @@ if (-not $seen) {
 }
 
 # --- the spooler -------------------------------------------------------------
-Start-Sleep -Seconds 2
+Start-Sleep -Seconds 3
+Say "the jobs in the spooler after the print:"
+try {
+    $post = @(Get-PrintJob -PrinterName $PrinterName -ErrorAction SilentlyContinue)
+    foreach ($j in $post) { Say "  id=$($j.ID) name='$($j.DocumentName)' state=$($j.JobStatus) size=$($j.Size) submitted=$($j.SubmittedTime)" }
+    if ($post.Count -eq 0) { Say "  (none: the job was already handed over to the port, or it was lost)" }
+} catch { Say "  Get-PrintJob failed: $($_.Exception.Message)" }
 try {
     $jobs = @(Get-PrintJob -PrinterName $PrinterName -ErrorAction SilentlyContinue)
     if ($jobs.Count -gt 0) {

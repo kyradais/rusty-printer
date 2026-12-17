@@ -3,6 +3,27 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-17 Hermes Agent
+- [BL-014] **the Plan C transport is proven on a real Windows 10** (run 2, `result_323`).
+  - The printer was created on the file port, a document arrived (5818 bytes, PDF 1.7), the watcher
+    took it as `job-000001.pdf` and the port was free again. The whole premise of Plan C holds.
+  - What was still broken, and is now fixed:
+    - the output of the print script was lost, because it said everything through `Write-Host`.
+      It uses `Write-Output` now, the same bug as the install script had.
+    - the DEVMODE could not be written. `Set-PrintConfiguration` failed on the `Collator`
+      property and `PrinterSettings` said the printer was not valid. New `devmode.ps1` writes the
+      DEVMODE through the `DocumentProperties` call of `winspool.drv`, which works on every
+      Windows whatever the version of PowerShell is, and it changes only the settings that are
+      asked for.
+    - only one document arrived out of two prints. The watcher needs about a second to take a
+      document, and the second print overwrote the port before that. The run script now waits
+      six seconds between the prints.
+  - **New mode: `run-spike-c.cmd manual`.** The script does not print anything itself, it only
+    watches, and **the human prints from Word or from the browser**. That is the path the
+    product has to support, so it is the one that matters.
+  - The test document gets a fresh name every time, so the second print cannot be the first
+    file again, and the jobs in the spooler are reported before and after every print.
+
+## 2026-12-17 Hermes Agent
 - [BL-014] fix(spike): three script bugs found by the first Windows run.
   - **The human ran the package on Windows 10** (`result_195`). The report was there this time,
     and it says: **the file port was created.** `C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf`

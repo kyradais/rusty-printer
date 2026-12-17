@@ -53,6 +53,32 @@ Send back the `result` folder.
 | Run | Machine | What it showed | Status |
 |---|---|---|---|
 | 1 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **The file port WAS created**: `C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf` is in the list of the ports. So the answer to Q1 is promising: Windows accepted the full path of the file as a port name. But the script did not notice it, so the printer was never made and nothing was printed. Two script bugs, both fixed. | the transport is not proven yet |
+| 2 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **THE TRANSPORT WORKS.** The printer was made on the file port, and a document arrived: `job-000001.pdf`, **5818 bytes**, PDF 1.7, taken out of the port by the watcher. The port was free again afterwards. What is still open: only **one** document arrived out of two prints, the DEVMODE could not be written, and the output of the print script was lost. | the transport is proven, the race is not |
+
+### What run 2 proved
+
+**The Plan C transport works.** The whole chain ran on a real Windows 10 machine:
+
+```
+ShellExecute "printto"  ->  the spooler  ->  the driver wrote
+C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf  (5818 bytes, PDF 1.7)
+                            ->  the watcher took it  ->  job-000001.pdf
+```
+
+The printer `rusty-printer kasir` was created on the file port with the *Microsoft Print To PDF*
+driver, the document came out of the port, the watcher took it, and the port was free again.
+That is the whole premise of Plan C, and it holds on real Windows.
+
+**What is still open after run 2:**
+
+| Question | State |
+|---|---|
+| Q1, does the driver write to the file path | **yes**, the document arrived. No "Save Print Output As" dialog appeared |
+| Q2, which pickup pattern | the **rename** works on Windows. The exclusive open was never reported as LOCKED, so the size check is what decided it |
+| Q3, two jobs in a row | **not proven.** Only one document arrived out of two prints |
+| Q4, the DEVMODE | **not proven.** `Set-PrintConfiguration` failed on the `Collator` property and `PrinterSettings` said the printer was not valid. The settings were not written |
+| Q5, the paper and the colour in the PDF | not checked yet, the settings were never written |
+| Q7, two profiles | not tested yet |
 
 ### What run 1 taught us
 

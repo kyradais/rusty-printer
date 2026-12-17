@@ -1,0 +1,228 @@
+<#
+.SYNOPSIS
+    Reads and writes the DEVMODE of a Windows printer.
+
+.DESCRIPTION
+    The DEVMODE is the set of settings a printer has: paper, orientation, copies, colour,
+    duplex. It is what the Windows print dialog shows, and it is what decides how the
+    driver renders the document.
+
+    Two ways to touch it exist in the world:
+
+      - Set-PrintConfiguration, which is the modern one, but it is not everywhere.
+      - The DocumentProperties call of winspool.drv, which is the old one and is
+        everywhere. This script uses the old one, so the result does not depend on the
+        version of PowerShell.
+
+    This answers question 4 of S02b: can the DEVMODE be read and written?
+
+.EXAMPLE
+    . .\devmode.ps1
+    Get-PrinterDevMode -PrinterName "rusty-printer kasir"
+    Set-PrinterDevMode -PrinterName "rusty-printer kasir" -PaperSize A4 -Orientation portrait -ColorMode color -Copies 1
+#>
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+public static class DevModeApi
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public ushort dmSpecVersion;
+        public ushort dmDriverVersion;
+        public ushort dmSize;
+        public ushort dmDriverExtra;
+        public uint   dmFields;
+        public short  dmOrientation;
+        public short  dmPaperSize;
+        public short  dmPaperLength;
+        public short  dmPaperWidth;
+        public short  dmScale;
+        public short  dmCopies;
+        public short  dmDefaultSource;
+        public short  dmPrintQuality;
+        public short  dmColor;
+        public short  dmDuplex;
+        public short  dmYResolution;
+        public short  dmTTOption;
+        public short  dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public ushort dmLogPixels;
+        public uint   dmBitsPerPel;
+        public uint   dmPelsWidth;
+        public uint   dmPelsHeight;
+        public uint   dmDisplayFlags;
+        public uint   dmDisplayFrequency;
+        public uint   dmICMMethod;
+        public uint   dmICMIntent;
+        public uint   dmMediaType;
+        public uint   dmDitherType;
+        public uint   dmReserved1;
+        public uint   dmReserved2;
+        public uint   dmPanningWidth;
+        public uint   dmPanningHeight;
+    }
+
+    [DllImport("winspool.drv", EntryPoint = "DocumentProperties", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern int DocumentProperties(IntPtr hwnd, IntPtr hPrinter, string device,
+        IntPtr devModeIn, IntPtr devModeOut, int mode);
+
+    [DllImport("winspool.drv", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern IntPtr OpenPrinter(string name, IntPtr defaultDev, IntPtr desired, ref uint session);
+
+    [DllImport("winspool.drv", SetLastError = true)]
+    public static extern bool ClosePrinter(IntPtr hPrinter);
+
+    public const int DM_IN_BUFFER  = 1;
+    public const int DM_OUT_BUFFER = 2;
+}
+"@ -ErrorAction SilentlyContinue
+
+# The paper sizes, by the number Windows uses.
+$script:PaperSizes = @{
+    "Letter" = 1
+    "Legal"  = 5
+    "A4"     = 9
+    "A5"     = 11
+}
+$script:PaperNames = @{
+    1 = "Letter"; 5 = "Legal"; 9 = "A4"; 11 = "A5"
+}
+
+function Get-PrinterDevMode {
+    <#
+    .SYNOPSIS
+        Reads the DEVMODE of a printer.
+    #>
+    param([Parameter(Mandatory = $true)][string]$PrinterName)
+
+    $session = 0
+    $handle = [DevModeApi]::OpenPrinter($PrinterName, [IntPtr]::Zero, [IntPtr]::Zero, [ref]$session)
+    if ($handle -eq [IntPtr]::Zero) {
+        throw "the printer '$PrinterName' could not be opened: $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+    }
+    try {
+        # the first call says how many bytes the DEVMODE of this driver has
+        $size = [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
+                                                [IntPtr]::Zero, [IntPtr]::Zero,
+                                                [DevModeApi]::DM_OUT_BUFFER)
+        if ($size -le 0) {
+            throw "the driver of '$PrinterName' gave no DEVMODE, the size is $size"
+        }
+        $buf = [System.Runtime.InteropServices.Marshal]::AllocHGlobal($size)
+        try {
+            [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
+                                            [IntPtr]::Zero, $buf,
+                                            [DevModeApi]::DM_OUT_BUFFER) | Out-Null
+            $dm = [System.Runtime.InteropServices.Marshal]::PtrToStructure($buf, [type][DevModeApi+DEVMODE])
+            return [pscustomobject]@{
+                DeviceName    = $dm.dmDeviceName
+                PaperSize     = $dm.dmPaperSize
+                PaperName     = $(if ($script:PaperNames.ContainsKey([int]$dm.dmPaperSize)) { $script:PaperNames[[int]$dm.dmPaperSize] } else { "number $($dm.dmPaperSize)" })
+                FormName      = $dm.dmFormName
+                Orientation   = $dm.dmOrientation   # 1 = portrait, 2 = landscape
+                Copies        = $dm.dmCopies
+                Color         = $dm.dmColor        # 1 = monochrome, 2 = colour
+                Duplex        = $dm.dmDuplex       # 1 = simplex, 2 = long edge, 3 = short edge
+                Scale         = $dm.dmScale
+                Fields        = $dm.dmFields
+                Raw           = $dm
+                Buffer        = $buf
+                BufferSize    = $size
+            }
+        } finally {
+            [System.Runtime.InteropServices.Marshal]::FreeHGlobal($buf)
+        }
+    } finally {
+        [DevModeApi]::ClosePrinter($handle) | Out-Null
+    }
+}
+
+function Set-PrinterDevMode {
+    <#
+    .SYNOPSIS
+        Writes the DEVMODE of a printer.
+    .DESCRIPTION
+        Only the settings that are asked for are changed. The rest of the DEVMODE keeps
+        what the driver had, so nothing is lost.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$PrinterName,
+        [string]$PaperSize = "",
+        [ValidateSet("portrait", "landscape")][string]$Orientation = "",
+        [ValidateSet("color", "monochrome")][string]$ColorMode = "",
+        [int]$Copies = 0,
+        [ValidateSet("simplex", "duplex", "duplexshort")][string]$Duplex = ""
+    )
+
+    $session = 0
+    $handle = [DevModeApi]::OpenPrinter($PrinterName, [IntPtr]::Zero, [IntPtr]::Zero, [ref]$session)
+    if ($handle -eq [IntPtr]::Zero) {
+        throw "the printer '$PrinterName' could not be opened: $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+    }
+    try {
+        $size = [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
+                                                [IntPtr]::Zero, [IntPtr]::Zero,
+                                                [DevModeApi]::DM_OUT_BUFFER)
+        if ($size -le 0) { throw "the driver of '$PrinterName' gave no DEVMODE" }
+
+        $buf = [System.Runtime.InteropServices.Marshal]::AllocHGlobal($size)
+        try {
+            [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
+                                            [IntPtr]::Zero, $buf,
+                                            [DevModeApi]::DM_OUT_BUFFER) | Out-Null
+            $dm = [System.Runtime.InteropServices.Marshal]::PtrToStructure($buf, [type][DevModeApi+DEVMODE])
+
+            # DM_ORIENTATION 0x1, DM_PAPERSIZE 0x2, DM_COPIES 0x100, DM_COLOR 0x800, DM_DUPLEX 0x1000
+            $fields = $dm.dmFields
+
+            if ($PaperSize) {
+                $n = $script:PaperSizes[$PaperSize]
+                $dm.dmPaperSize = [short]$n
+                $dm.dmFields = $fields -bor 0x2
+                $fields = $dm.dmFields
+            }
+            if ($Orientation) {
+                $dm.dmOrientation = [short]$(if ($Orientation -eq "landscape") { 2 } else { 1 })
+                $dm.dmFields = $fields -bor 0x1
+                $fields = $dm.dmFields
+            }
+            if ($Copies -gt 0) {
+                $dm.dmCopies = [short]$Copies
+                $dm.dmFields = $fields -bor 0x100
+                $fields = $dm.dmFields
+            }
+            if ($ColorMode) {
+                $dm.dmColor = [short]$(if ($ColorMode -eq "monochrome") { 1 } else { 2 })
+                $dm.dmFields = $fields -bor 0x800
+                $fields = $dm.dmFields
+            }
+            if ($Duplex) {
+                $dm.dmDuplex = [short]$(switch ($Duplex) { "duplex" { 2 } "duplexshort" { 3 } default { 1 } })
+                $dm.dmFields = $fields -bor 0x1000
+                $fields = $dm.dmFields
+            }
+
+            $ptr = [System.Runtime.InteropServices.Marshal]::AllocHGlobal($size)
+            try {
+                [System.Runtime.InteropServices.Marshal]::StructureToPtr($dm, $ptr, $false)
+                $r = [DevModeApi]::DocumentProperties([IntPtr]::Zero, $handle, $PrinterName,
+                                                     $ptr, [IntPtr]::Zero,
+                                                     [DevModeApi]::DM_IN_BUFFER)
+                if ($r -eq 0) {
+                    throw "the DEVMODE of '$PrinterName' was refused: $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+                }
+            } finally {
+                [System.Runtime.InteropServices.Marshal]::FreeHGlobal($ptr)
+            }
+        } finally {
+            [System.Runtime.InteropServices.Marshal]::FreeHGlobal($buf)
+        }
+    } finally {
+        [DevModeApi]::ClosePrinter($handle) | Out-Null
+    }
+}

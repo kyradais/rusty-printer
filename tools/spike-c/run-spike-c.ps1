@@ -25,7 +25,8 @@ param(
     [string]$ProfileId = "kasir",
     [string]$SecondProfileId = "",
     [string]$SpoolRoot = "$env:ProgramData\RustyPrinter\client\spool",
-    [string]$WatcherExe = ".\spike_c.exe"
+    [string]$WatcherExe = ".\spike_c.exe",
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Continue'
@@ -149,7 +150,28 @@ if (Test-Path $WatcherExe) {
 Say ""
 
 # --- 3. print ------------------------------------------------------------
+if ($Manual) {
+    Say "--- 3. MANUAL MODE: the human prints, the script only watches ---"
+    Say "the watcher is running, so the documents will be taken out of the port"
+    Say ""
+    Say ">>> OPEN A DOCUMENT IN WORD OR IN THE BROWSER NOW."
+    Say ">>> Print it to 'rusty-printer $ProfileId'."
+    Say ">>> The script is watching for the document. It waits up to 120 seconds."
+    Say ""
+    & (Join-Path $here "watch-for-print.ps1") -ProfileId $ProfileId -PrinterName "rusty-printer $ProfileId" -SpoolRoot $SpoolRoot -WaitSeconds 120 2>&1 |
+        ForEach-Object { Say "$_" }
+    Say ""
+    Say "--- 3b. the second manual print ---"
+    & (Join-Path $here "watch-for-print.ps1") -ProfileId $ProfileId -PrinterName "rusty-printer $ProfileId" -SpoolRoot $SpoolRoot -WaitSeconds 120 2>&1 |
+        ForEach-Object { Say "$_" }
+    Say ""
+} else {
 Say "--- 3. print the first document ---"
+if ($watcher -and $watcher.HasExited) {
+    Say "THE WATCHER IS DEAD before the first print, the exit code is $($watcher.ExitCode)"
+} elseif ($watcher) {
+    Say "the watcher is alive before the print"
+}
 try {
     & (Join-Path $here "print-test-document.ps1") -ProfileId $ProfileId -PrinterName "rusty-printer $ProfileId" -SpoolRoot $SpoolRoot 2>&1 |
         ForEach-Object { Say "$_" }
@@ -160,6 +182,11 @@ try {
 Say ""
 
 Say "--- 4. print the second document, right after it (the overwrite question) ---"
+if ($watcher -and $watcher.HasExited) {
+    Say "THE WATCHER IS DEAD before the second print, the exit code is $($watcher.ExitCode)"
+}
+Say "waiting 6 seconds, so the watcher has time to take the first document"
+Start-Sleep -Seconds 6
 try {
     & (Join-Path $here "print-test-document.ps1") -ProfileId $ProfileId -PrinterName "rusty-printer $ProfileId" -SpoolRoot $SpoolRoot 2>&1 |
         ForEach-Object { Say "$_" }
@@ -173,6 +200,7 @@ if ($SecondProfileId) {
             ForEach-Object { Say "$_" }
     } catch { Say "THE PRINT SCRIPT THREW: $($_.Exception.Message)" }
     Say ""
+}
 }
 
 # --- 6. collect ----------------------------------------------------------
@@ -203,6 +231,13 @@ if (Test-Path $watcherLog) {
 foreach ($p in $profiles) {
     $dir = Join-Path $SpoolRoot $p
     $taken = @(Get-ChildItem -Path $dir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
+
+    # the documents go into the result folder, so they can be looked at
+    $docDir = Join-Path $resultDir "documents-$p"
+    New-Item -ItemType Directory -Force -Path $docDir | Out-Null
+    foreach ($d in $taken) {
+        Copy-Item $d.FullName (Join-Path $docDir $d.Name) -Force -ErrorAction SilentlyContinue
+    }
     Say "the documents of profile $p that the watcher took: $($taken.Count)"
     foreach ($t in $taken) {
         try {
