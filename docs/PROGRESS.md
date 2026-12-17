@@ -166,7 +166,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     (`%ProgramData%`) and the certificate of the server on a real machine need Windows.
 - [x] **S05** — Server job intake, queue, workers. **DONE: proven on Linux and on a real Windows.**
   See the section at the end of this file.
-- [ ] **S06** — Client core (CLI): discover, pair, upload.
+- [~] **S06** — Client core (CLI): discover, pair, upload. **The code is done and proven on Linux;
+  the run on a real Windows is still open.**
 - [ ] **S07** — Client service: loopback IPP + printer install.
 
 ## Milestone M3 — Queue visibility
@@ -226,6 +227,69 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 (the BLUEPRINT open decisions D1–D4 were answered by the human on 2026-12-16 and are recorded
 in `docs/DECISIONS.md` D-001, D-003, D-004 and D-005.)
 
+
+---
+
+## S06 — Client core (CLI): discover, pair, upload (2026-12-17)
+
+**The code is done and proven on Linux. The run on a real Windows is still open.**
+
+### What was written
+
+| file | what it does |
+|---|---|
+| `crates/rusty-client/src/discovery.rs` | the datagram of UDP `RUSTY-DISCOVER` and the answers of the servers |
+| `crates/rusty-client/src/pairing.rs` | the pairing, the PIN, and the pinning of the certificate |
+| `crates/rusty-client/src/api_client.rs` | the HTTPS calls, with the fingerprint of the certificate checked by hand |
+| `crates/rusty-client/src/config.rs` | the list of the servers the client knows, in TOML |
+| `crates/rusty-client/src/main.rs` | the command line |
+| `crates/rusty-server/src/discovery.rs` | the answer of the server to the datagram of the discovery |
+
+The command line is `rusty-client cli <command>`, and the commands without the word `cli` in
+front are the same commands:
+
+```text
+rusty-client cli discover
+rusty-client cli pair --server kasir --address 192.168.1.10 --pin 123456
+rusty-client cli servers
+rusty-client cli profiles [--server kasir]
+rusty-client cli send --server kasir --profile p1 <document.pdf> [--copies <n>]
+rusty-client cli job --server kasir --id 12
+rusty-client cli cancel --server kasir --id 12
+```
+
+### The trust of the client
+
+The server makes its own certificate, so there is no chain to check. The client pins the
+fingerprint of the certificate at the moment of the pairing, and every call after that refuses
+a server whose certificate is another one. The fingerprint is the SHA-256 of the certificate in
+DER form, in hex without colons — the same value the server writes down and the same value the
+admin reads out loud.
+
+One thing is worth saying plainly: the answer of `/api/v1/info` is read over a connection that
+does not check the certificate, because that answer is the one that carries the fingerprint.
+Nothing is lost in the trust, but the fingerprint of the answer has to be read over the wire
+once.
+
+### What is proven
+
+- **10 integration tests** (`crates/rusty-client/tests/e2e_s06.rs`) against the real server
+  code with the real HTTPS and the real certificate: the pairing pins the fingerprint of the
+  server, a wrong PIN does not pair, a server with another certificate is refused, a document
+  goes in and gets a place in the line, the profiles and the state of a job come back, a job
+  can be canceled, a call without a token is `401`, a document that is not a PDF is `415`, and
+  the client finds the server on the network.
+- **The whole loop by hand**: the server on the machine, `discover` finds it, `pair` pairs and
+  pins the fingerprint, `profiles` lists the profile, `send` sends the document, and the job
+  goes `queued` and then `done` with the document written by the fake backend. The fingerprint
+  that the client pinned is the same one that the server printed when it started.
+
+### Still open
+
+- **The run on a real Windows.** The client is the part that runs on the machine of the user,
+  and the discovery over UDP, the file of the configuration in `%ProgramData%` and the
+  certificate of a server on another machine are all things that only a real Windows shows.
+  The package of S05 has the helpers of the client already, so the run can reuse them.
 
 ---
 

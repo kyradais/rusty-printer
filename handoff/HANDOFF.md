@@ -8,6 +8,24 @@
 
 ## In progress
 
+**S06 (BL-007 — the client core: discover, pair, upload) is written and proven on Linux. The
+run on a real Windows is still open.**
+
+- `crates/rusty-client/src/{discovery,pairing,api_client,config}.rs` and `main.rs`, plus
+  `crates/rusty-server/src/discovery.rs` for the answer of the server.
+- The command line is `rusty-client cli <command>`: `discover`, `pair`, `servers`, `profiles`,
+  `send`, `job`, `cancel`.
+- **Proven by 10 integration tests** against the real server with the real HTTPS: the pairing
+  pins the fingerprint of the certificate, a wrong PIN does not pair, a server with another
+  certificate is refused, a document goes in and gets a place in the line, the profiles and the
+  state of a job come back, a job can be canceled, `401` and `415` fail the way they should,
+  and the client finds the server on the network.
+- **The whole loop by hand:** the server on the machine, `discover` finds it, `pair` pairs and
+  pins the fingerprint, `send` sends the document, and the job goes `queued` and then `done`.
+- **Still open: the run on a real Windows**, and it is the part that only a Windows shows: the
+  discovery over UDP between two machines, the file of the configuration in `%ProgramData%`,
+  and the certificate of a server on another machine.
+
 **BL-006 (S05 — the jobs of the server, the queue and the workers) is DONE, and the run on
 a real Windows PASSED** (Windows 10.0.19045, the fourth run of the package, 2026-12-17).
 

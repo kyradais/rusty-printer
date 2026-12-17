@@ -27,6 +27,8 @@ pub struct Config {
     pub lockout_seconds: u64,
     /// The largest body the API takes, in bytes.
     pub max_body_bytes: usize,
+    /// The port of the discovery of the servers, on UDP.
+    pub discovery_port: u16,
 }
 
 impl Default for Config {
@@ -38,6 +40,7 @@ impl Default for Config {
             max_pair_failures: 5,
             lockout_seconds: 300,
             max_body_bytes: 100 * 1024 * 1024,
+            discovery_port: crate::discovery::DISCOVERY_PORT,
         }
     }
 }

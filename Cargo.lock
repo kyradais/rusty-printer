@@ -1219,8 +1219,20 @@ name = "rusty-client"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "hex",
+ "rustls",
+ "rustls-pki-types",
  "rusty-ipp",
+ "rusty-proto",
+ "rusty-server",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
  "tokio",
+ "tokio-rustls",
+ "toml",
 ]
 
 [[package]]

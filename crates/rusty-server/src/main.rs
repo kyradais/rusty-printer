@@ -134,6 +134,16 @@ fn serve(args: &[String]) -> Result<(), String> {
         println!("the server listens on {}", server.address);
         println!("the certificate: {}", server.tls.fingerprint_plain());
         println!("the data folder: {}", config.data_dir.display());
+
+        // The discovery of the servers is in a thread of its own, because it is UDP and it
+        // does not stop the server when it fails.
+        rusty_server::discovery::spawn(
+            config.discovery_port,
+            server.state.server_id.clone(),
+            server.state.name.clone(),
+            config.listen.port(),
+        );
+
         server::start_workers(&server);
         let address = server::listen(server)
             .await

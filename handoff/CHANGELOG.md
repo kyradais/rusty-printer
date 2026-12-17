@@ -2,6 +2,40 @@
 
 Newest first. One entry per meaningful change.
 
+### S06 — the client core: discover, pair, upload
+
+The client of the product is written and it is proven against the real server code.
+
+- **`crates/rusty-client/src/discovery.rs`**: the datagram of UDP `RUSTY-DISCOVER` goes to the
+  broadcast address and to the loopback, and the answers of the servers come back. The answer
+  says the identity of the server, its name and the port of its API, and nothing else.
+- **`crates/rusty-client/src/pairing.rs`**: the client asks what the server is, gives the PIN,
+  and gets a token. The fingerprint of the certificate is pinned at that moment.
+- **`crates/rusty-client/src/api_client.rs`**: the HTTPS calls, with the fingerprint of the
+  certificate checked by hand in the verification of the certificate. A server whose
+  certificate is not the one that is pinned is refused.
+- **`crates/rusty-client/src/config.rs`**: the list of the servers the client knows, in TOML, in
+  `%ProgramData%\rusty-printer\client.toml` on Windows.
+- **`crates/rusty-client/src/main.rs`**: the command line.
+- **`crates/rusty-server/src/discovery.rs`**: the answer of the server to the datagram.
+
+The command line is `rusty-client cli <command>`: `discover`, `pair`, `servers`, `profiles`,
+`send`, `job`, `cancel`.
+
+**10 integration tests** against the real server with the real HTTPS and the real certificate,
+and the whole loop by hand: the server on the machine, `discover` finds it, `pair` pairs and
+pins the fingerprint, `send` sends the document, and the job goes `queued` and then `done` with
+the document written by the fake backend.
+
+One thing to know: the answer of `/api/v1/info` is read over a connection that does not check
+the certificate, because that answer is the one that carries the fingerprint. The trust of the
+client is the fingerprint and not the chain, so nothing is lost, but the fingerprint has to be
+read over the wire once.
+
+**The run on a real Windows is still open**, and it is the part that only a Windows shows: the
+discovery over UDP between two machines, the file of the configuration in `%ProgramData%`, and
+the certificate of a server on another machine.
+
 ### BL-006 — S05 is DONE, the run on a real Windows PASSED
 
 The fourth run of the package on Windows (10.0.19045) says `the result is: PASSED`.
