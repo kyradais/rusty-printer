@@ -25,6 +25,11 @@ pub struct PrinterInfo {
     pub paper_sizes: Vec<String>,
     /// Whether the printer can print on both sides.
     pub duplex_supported: bool,
+    /// Why the papers and the duplex are not known, when they are not known.
+    ///
+    /// An empty list of papers means that nobody answered the question. Without the reason
+    /// there is only a guess about why, and a guess is not worth writing down.
+    pub abilities_error: Option<String>,
 }
 
 impl PrinterInfo {
@@ -221,6 +226,7 @@ mod tests {
             online: true,
             paper_sizes: paper.iter().map(|s| s.to_string()).collect(),
             duplex_supported: duplex,
+            abilities_error: None,
         }
     }
 

@@ -62,11 +62,24 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     as the number of the `DMPAPER_*` list as well (`paperkind=9`), after the name.
   - The token `ignore-pdf-print-settings` belongs to SumatraPDF 3.7 and is not sent; the
     program that is used is 3.6.1.
-  - **The package is rebuilt:** `/home/ubuntu/azalea-projects/s03-print.zip`, 263187 bytes,
-    sha256 `897a2b5ab5facac73d0ec6ae3f54beea03db9af2b5a075b4fbc556b03dd2e4a5`. The next
-    Windows run has to show the papers of the EPSON printers and the duplex of them.
+  - **The package is rebuilt:** `/home/ubuntu/azalea-projects/s03-print.zip`, 265420 bytes,
+    sha256 `9596c0aafefe0689b45b436d137ac7768fbe208b8f1e73a3ddf60cf603da118f`. The next
+    Windows run has to show the papers of the EPSON printers and the duplex of them, or the
+    reason why nobody answered.
   - `diagnose-printers.cmd` was added: it only reads, and writes down what the machine says
     about its printers from four places, so the next run tells instead of guessing.
+  - **The Windows run of the package PASSED.** SumatraPDF left with the code 0, the PDF came
+    out whole with 603063 bytes and `%PDF-1.7`, and two copies of one page made two pages.
+  - **The papers and the duplex were still empty for every printer.** The report of
+    `diagnose-printers.ps1` says why, and it says that `DeviceCapabilities` works (the printer
+    `rusty-printer kasir` has ten papers: 1, 3, 5, 6, 7, 8, 9, 11, 12, 13) and that the
+    configuration of the printer says `PaperSize = A4` and `DuplexingMode = OneSided`, which
+    is the setting of the printer now and not what the printer can do.
+    - the script is written to a file and run with `-File`, and not given with `-Command`;
+    - the abilities of the printer are the only answer that counts now, and the configuration
+      of the printer is the fallback;
+    - the property is `DuplexingMode`, and not `Duplexing`;
+    - the reason is written down when nobody answers: the field `abilities_error`.
   - **Still open: the duplex on a real printer.** The *Microsoft Print To PDF* printer cannot
     print on both sides, and the backend takes the duplex of the printer over the request. The
     test has `-RealPrinter` for that, off by default because it puts paper on a real printer.

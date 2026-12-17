@@ -69,6 +69,7 @@ fn run(args: &[String]) -> Result<(), String> {
                             "online": p.online,
                             "paper_sizes": p.paper_sizes,
                             "duplex_supported": p.duplex_supported,
+                            "abilities_error": p.abilities_error,
                         }))
                         .collect::<Vec<_>>(),
                 });

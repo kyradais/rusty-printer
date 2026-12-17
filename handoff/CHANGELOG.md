@@ -2,6 +2,44 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-004 — the print system was asked through the wrong door
+
+The Windows run of the package **passed**: SumatraPDF left with the code 0, the PDF came out
+whole with 603063 bytes and the header `%PDF-1.7`, and two copies of one page made two
+pages. The print backend works.
+
+But the list of the printers said `paper: (none reported) | duplex: no` for **every** printer
+of the machine, and the machine has three EPSON printers that really have a duplex.
+
+The report of `diagnose-printers.ps1` says what is really there, and it says two things that
+were not known:
+
+- `DeviceCapabilities` **works**. The printer `rusty-printer kasir` has ten papers, and the
+  numbers are `1, 3, 5, 6, 7, 8, 9, 11, 12, 13`. The duplex is 0 for that printer, which is
+  right, because it is the *Microsoft Print To PDF*.
+- `Get-PrintConfiguration` **works too**, and it says `PaperSize = A4` and
+  `DuplexingMode = OneSided`. But that is the **setting of the printer now**, and not what
+  the printer can do. A printer that is set to one side can still print on both sides.
+- The property of the configuration is called `DuplexingMode`, and not `Duplexing`. The old
+  code asked for `Duplexing`, which is not there, so it always got nothing.
+
+Three things were changed:
+
+- The script is written to a file and run with `-File`, and not given with `-Command`. The
+  script reads the abilities of the printers with a call of the print system, and that call
+  is made from a type that `Add-Type` builds. The same script in a file is proven to work on
+  the machine of the test, and the script that was given with `-Command` gave nothing for
+  every printer.
+- The abilities of the printer are now the **only** answer that counts for the papers and the
+  duplex. The configuration of the printer is a fallback for when the print system does not
+  answer, and WMI is not asked about the duplex at all, because WMI answered nothing for
+  every printer too.
+- The reason is written down when nobody answers. The list of the printers has now the field
+  `abilities_error`, and the test prints it. A guess about why is not worth writing down.
+
+The token `ignore-pdf-print-settings` is not sent. It is a token of SumatraPDF 3.7, and the
+program that is used is 3.6.1.
+
 ### BL-004 — two wrong numbers, found in the source of SumatraPDF
 
 The tokens of SumatraPDF were checked against the source of SumatraPDF 3.6.1 and against the

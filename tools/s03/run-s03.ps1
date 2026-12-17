@@ -139,6 +139,11 @@ try {
                 if ($pr.duplex_supported) { $duplex = "yes" }
                 Say ("  printer: {0} | driver: {1} | paper: {2} | duplex: {3} | port: {4}" -f `
                     $pr.name, $pr.driver, $paper, $duplex, $pr.port)
+                # When nobody answered the question of what the printer can do, the reason is
+                # written down. Without it there is only a guess.
+                if ($pr.abilities_error) {
+                    Say ("    the print system did not answer: {0}" -f $pr.abilities_error)
+                }
             }
         }
     } catch {

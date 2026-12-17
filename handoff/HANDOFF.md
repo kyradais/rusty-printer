@@ -78,6 +78,26 @@ network and knows whether the printer is offline.
 folder: the printers from `Get-Printer`, `Get-PrintConfiguration`, `Win32_Printer` and the
 print system itself. Use it before guessing again.
 
+**The Windows run of the package passed.** SumatraPDF left with the code 0, the PDF came out
+whole with 603063 bytes and `%PDF-1.7`, and two copies of one page made two pages.
+
+**The list of the printers still said no papers and no duplex for every printer.** The report
+of `diagnose-printers.ps1` says what is really there:
+
+- `DeviceCapabilities` works. The printer `rusty-printer kasir` has ten papers, the numbers
+  are `1, 3, 5, 6, 7, 8, 9, 11, 12, 13`, and the duplex is 0, which is right because it is
+  the *Microsoft Print To PDF*.
+- `Get-PrintConfiguration` works too, and says `PaperSize = A4` and `DuplexingMode =
+  OneSided`. But that is the **setting of the printer now**, and not what the printer can do.
+  A printer that is set to one side can still print on both sides.
+- The property is called `DuplexingMode`, and not `Duplexing`. The old code asked for
+  `Duplexing`, which is not there, so it always got nothing.
+
+So three things were changed: the script is written to a file and run with `-File`, and not
+given with `-Command`; the abilities of the printer are the only answer that counts now, and
+the configuration of the printer is the fallback; and the reason is written down when nobody
+answers, in the field `abilities_error`.
+
 **Two wrong numbers were found in the code by reading the source of SumatraPDF, and the
 documentation of Windows.** Both are fixed now:
 

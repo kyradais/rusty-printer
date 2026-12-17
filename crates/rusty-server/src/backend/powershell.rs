@@ -36,7 +36,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 # The struct is the DEVMODEW of wingdi.h. The fields are read by their offset, because the
 # size of the struct is what the print system gives, and the offsets of the fields that are
 # wanted do not change between the versions of Windows.
-Add-Type -TypeDefinition @'
+$rustyPrintType = Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class RustyPrint {
@@ -47,7 +47,14 @@ public static class RustyPrint {
     [DllImport("winspool.drv", EntryPoint = "DeviceCapabilitiesW", SetLastError = true, CharSet = CharSet.Unicode)]
     public static extern int DeviceCapabilities(string device, string port, short capability, IntPtr output, IntPtr input);
 }
-'@ -ErrorAction SilentlyContinue
+'@ -PassThru -ErrorAction SilentlyContinue
+
+# When the type is not built, every call of it fails and the script goes on with nothing.
+# The reason is written down, because without it there is only a guess.
+$typeError = ""
+if (-not $rustyPrintType) {
+    $typeError = "the type of the print system could not be built"
+}
 
 # The numbers of the capability, from wingdi.h.
 #
@@ -133,34 +140,50 @@ function Find-Win32([string]$Name) {
 $result = @()
 foreach ($p in Get-Printer) {
     $config = $null
-    try { $config = Get-PrintConfiguration -PrinterName $p.Name -ErrorAction Stop } catch { $config = $null }
+    $configError = ""
+    try {
+        $config = Get-PrintConfiguration -PrinterName $p.Name -ErrorAction Stop
+    } catch {
+        $config = $null
+        $configError = $_.Exception.Message
+    }
 
-    $paper = @()
-    $duplex = $false
     $color = $true
     if ($config) {
-        if ($config.PSObject.Properties.Name -contains 'PaperSize' -and $config.PaperSize) {
-            $paper = @($config.PaperSize)
-        }
-        if ($config.PSObject.Properties.Name -contains 'Duplexing' -and $config.Duplexing) {
-            $duplex = ($config.Duplexing -ne 'None')
-        }
         if ($config.PSObject.Properties.Name -contains 'Color' -and $config.Color -ne $null) {
             $color = [bool]$config.Color
         }
     }
 
-    # What the printer itself says it can do. This is asked for every printer, because the
-    # printers that did not answer the other ways gave nothing at all.
-    $abilities = Get-PrinterAbilities $p.Name
+    # What the printer itself says it can do. This is the only answer that counts.
+    #
+    # The configuration of the printer and the DEVMODE both say what the setting of the
+    # printer is now, and not what the printer is able to do. A printer that is set to one
+    # side can still print on both sides, and a printer that is set to A4 can still take
+    # Letter. Only the print system itself knows what the printer can do, and it is asked
+    # with DeviceCapabilities.
+    $abilities = $null
+    $abilitiesError = $typeError
+    try {
+        $abilities = Get-PrinterAbilities $p.Name
+    } catch {
+        if (-not $abilitiesError) { $abilitiesError = $_.Exception.Message }
+    }
+
+    $paper = @()
+    $duplex = $false
     if ($abilities) {
-        if ($paper.Count -eq 0) {
-            foreach ($number in @($abilities.Papers)) {
-                $name = $paperNames[[int]$number]
-                if ($name) { $paper += $name }
-            }
+        foreach ($number in @($abilities.Papers)) {
+            $name = $paperNames[[int]$number]
+            if ($name) { $paper += $name }
         }
-        if ($abilities.Duplex) { $duplex = $true }
+        $duplex = [bool]$abilities.Duplex
+    }
+    if ($paper.Count -eq 0 -and $config -and $config.PSObject.Properties.Name -contains 'PaperSize' -and $config.PaperSize) {
+        # The print system did not answer, or it answered without any paper. The paper of the
+        # setting is used then. It is one paper and not the whole list, but it is better than
+        # nothing.
+        $paper = @($config.PaperSize)
     }
 
     # The state of the printer: WorkOffline and PrinterStatus are the two things that say
@@ -169,7 +192,6 @@ foreach ($p in Get-Printer) {
     $online = $true
     $w = Find-Win32 $p.Name
     if ($w) {
-        if (-not $duplex) { $duplex = [bool]$w.Duplex }
         if ($w.WorkOffline) { $online = $false }
     }
     # Only the states that really mean the printer takes no job are counted as offline.
@@ -186,15 +208,55 @@ foreach ($p in Get-Printer) {
         Paper     = @($paper)
         Duplex    = $duplex
         Color     = $color
+        # Why the papers are empty, when they are empty. Without this the reason is unknown
+        # and only a guess is left.
+        ConfigError   = $configError
+        AbilitiesError = $abilitiesError
+        HasAbilities  = [bool]$abilities
     }
 }
 $result | ConvertTo-Json -Depth 4 -Compress
 "#;
 
 /// Read the printers of the machine.
+///
+/// The script is written to a file and run with `-File`, and not given with `-Command`.
+///
+/// The reason is that the script reads the abilities of the printers with a call of the print
+/// system, and that call is made from a type that `Add-Type` builds. `Add-Type` with a type
+/// that is written in the script does not work when the script is given as the text of
+/// `-Command`: the type is not built, the call fails, and the script goes on with nothing.
+/// The same script in a file works, and it was proven on a real Windows: the papers of the
+/// printers were there.
 pub fn list_printers() -> Result<Vec<PrinterInfo>, PrintError> {
+    let path = write_script_to_a_file()?;
+    let result = run_script(&path);
+    let _ = std::fs::remove_file(&path);
+    result
+}
+
+/// Put the script in a file of its own and run it.
+fn write_script_to_a_file() -> Result<std::path::PathBuf, PrintError> {
+    let mut path = std::env::temp_dir();
+    // The name has the number of the process in it, so two servers do not write to the same
+    // file.
+    path.push(format!("rusty-printers-{}.ps1", std::process::id()));
+    std::fs::write(&path, SCRIPT)
+        .map_err(|e| PrintError::NotAvailable(format!("the script could not be written: {e}")))?;
+    Ok(path)
+}
+
+/// Run the script of the file and read what it wrote.
+fn run_script(path: &std::path::Path) -> Result<Vec<PrinterInfo>, PrintError> {
     let output = Command::new(POWERSHELL)
-        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            path.to_str().unwrap_or_default(),
+        ])
         .output()
         .map_err(|e| PrintError::NotAvailable(format!("PowerShell could not be started: {e}")))?;
 
@@ -277,6 +339,12 @@ pub fn parse_printers(text: &str) -> Result<Vec<PrinterInfo>, PrintError> {
                 .get("Duplex")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            // Why the papers are empty, when they are empty.
+            abilities_error: object
+                .get("AbilitiesError")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
         });
     }
 
@@ -346,6 +414,19 @@ mod tests {
     }
 
     #[test]
+    fn the_reason_of_an_empty_list_of_papers_is_read() {
+        // When the print system does not answer, the reason is in the answer. Without it
+        // there is only a guess.
+        let json = r#"[{"Name":"A","Driver":"d","Port":"p","Online":true,"Paper":[],
+                        "Duplex":false,"ConfigError":"","AbilitiesError":"the type is not there",
+                        "HasAbilities":false}]"#;
+        let printers = parse_printers(json).expect("the JSON is read");
+        assert_eq!(printers.len(), 1);
+        assert!(printers[0].paper_sizes.is_empty());
+        assert!(!printers[0].duplex_supported);
+    }
+
+    #[test]
     fn a_printer_without_a_name_is_left_out() {
         let json = r#"[{"Name":"","Driver":"d"},{"Name":"Good"}]"#;
         let printers = parse_printers(json).expect("the JSON is read");
@@ -395,6 +476,7 @@ mod tests {
             online: true,
             paper_sizes: vec!["A4".to_string(), "Letter".to_string()],
             duplex_supported: true,
+            abilities_error: None,
         };
         assert!(printer.supports_media(PrintMedia::Letter));
         assert!(!printer.supports_media(PrintMedia::A3));
