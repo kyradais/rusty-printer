@@ -312,14 +312,19 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
 - The client service **locks the DEVMODE** of the printer it installed (paper, orientation, colour,
   and **copies = 1**), so the PDF matches the server printer by default and `X-Options` only carries
   the correction. Copies are made by the server, never by the driver.
-  - **But the DEVMODE of the printer does not decide the paper of the PDF.** Measured on a real
-    Windows 10 (`docs/SPIKE-C-RESULTS.md` run 5): the printer was set to A4, and Word printed
-    **Letter** (MediaBox 612 x 792 points), while the same printer printed **A4** (595.32 x 841.92)
-    for a job that came from another source. Word keeps its own paper setting, and that setting
-    wins over the DEVMODE of the printer.
-  - So the DEVMODE lock is a **default, not a guarantee**. The paper of the PDF follows the
-    application that printed it. This is the proof that the server has to be the supervisor
-    (§5.4): **the client cannot promise the paper, so the server decides it.**
+  - **The DEVMODE lock decides the paper of the PDF.** Measured on a real Windows 10
+    (`docs/SPIKE-C-RESULTS.md` run 6): the printer was set to A4 with `Set-PrintConfiguration`,
+    and **Word printed A4** (MediaBox 595 x 842 points). The same printer, the same Word and the
+    same way of printing had printed Letter in run 5, and the only difference was that in run 6
+    the settings of the printer were really written.
+  - **So the write has to land, and it has to be checked.** A write that leaves the printer with
+    an empty DEVMODE is worse than no write, because the printer then falls back to the default
+    of the driver and prints on the wrong paper without a word. The client service therefore
+    reads the settings back after it writes them, and refuses a write that did not land.
+  - The way to write them is `Set-PrintConfiguration` / `Get-PrintConfiguration`. The native
+    `DocumentProperties` call of `winspool.drv` was tried and **removed**: the write was accepted
+    but the buffer that came back held the path of the registry of the driver instead of a
+    DEVMODE, so every field was garbage and the settings never reached the driver.
   - What the client can still promise: the number of copies is 1 (so the fixed file port is never
     overwritten by a second copy), and the duplex is never set on the client, because the duplex
     of a PDF is gone anyway (§5.4).

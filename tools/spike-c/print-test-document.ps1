@@ -29,7 +29,8 @@ param(
     [string]$SpoolRoot = "$env:ProgramData\RustyPrinter\client\spool",
     [int]$WaitSeconds = 30,
     # The paper size of Word, as the number of wdPaperSize. 7 is A4, 2 is Letter.
-    [int]$WordPaperSize = 7
+    [int]$WordPaperSize = 7,
+    [string]$Orientation = "portrait"
 )
 
 $ErrorActionPreference = 'Continue'
@@ -125,23 +126,23 @@ try {
     $word.ActivePrinter = $PrinterName
     # The print has to be synchronous, so the script can go on after it.
     try { $word.Options.PrintBackground = $false } catch { }
-    # Word keeps its own paper setting, and it wins over the one of the printer. So it
-    # has to be set to the same paper, otherwise the PDF comes out on the wrong size.
-    # This is the finding of run 5: the PDF was Letter while the printer was A4.
-    try {
-        $word.Options.PaperSize = $WordPaperSize
-        Say "Word paper size set to $WordPaperSize"
-    } catch {
-        Say "the Word paper size could not be set: $($_.Exception.Message)"
-    }
-    try {
-        $word.Options.Orientation = $(if ($Orientation -eq "landscape") { 1 } else { 0 })
-        Say "Word orientation set to $Orientation"
-    } catch {
-        Say "the Word orientation could not be set: $($_.Exception.Message)"
-    }
     $doc = $word.Documents.Add()
     $doc.Content.Text = "rusty-printer S02b test $ProfileId"
+
+    # The paper of a document is a property of the document, not of the application. The
+    # Options of the application have no PaperSize, which is what the run said.
+    try {
+        $doc.PageSetup.PaperSize = $WordPaperSize
+        Say "the paper of the document is set to $WordPaperSize"
+    } catch {
+        Say "the paper of the document could not be set: $($_.Exception.Message)"
+    }
+    try {
+        $doc.PageSetup.Orientation = $(if ($Orientation -eq "landscape") { 1 } else { 0 })
+        Say "the orientation of the document is set to $Orientation"
+    } catch {
+        Say "the orientation of the document could not be set: $($_.Exception.Message)"
+    }
     # PrintOut with no argument at all. The arguments of Word are all by reference, and
     # PowerShell cannot pass a bool to them, which is what failed before.
     $doc.PrintOut()
@@ -201,9 +202,9 @@ while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 500
 
     $jobsNow = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
-    if (-not (Test-Path $portPath) -and $jobsNow.Count -le $jobsBeforeCount) { continue }
-
     $inPort = Test-Path $portPath
+    # Nothing there yet means the print has not landed. Keep waiting.
+    if (-not $inPort -and $jobsNow.Count -le $jobsBeforeCount) { continue }
     if ($inPort) {
         $item = Get-Item $portPath
         Say "the port file appeared: $($item.Length) bytes, last write $($item.LastWriteTime)"
@@ -225,8 +226,9 @@ while ((Get-Date) -lt $deadline) {
         }
         if (-not $locked) { Say "the file is not locked, so the write is over" }
 
-        # wait for the size to settle
-        $last = -1
+        # wait for the size to settle. The first size has to be read, otherwise the loop
+        # compares against -1 and never sees a change, and the report says 0 bytes.
+        $last = (Get-Item $portPath).Length
         for ($i = 0; $i -lt 25; $i++) {
             Start-Sleep -Milliseconds 200
             try { $now = (Get-Item $portPath).Length } catch { break }
@@ -257,6 +259,18 @@ while ((Get-Date) -lt $deadline) {
 
     $jobsAfter = @(Get-ChildItem -Path $profileDir -Filter "job-*.pdf" -ErrorAction SilentlyContinue)
     Say "the port file is free again: $(-not (Test-Path $portPath))"
+    # The newest document is the one that came with this print.
+    $newest = $jobsAfter | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($newest) {
+        try {
+            $head = [System.IO.File]::ReadAllBytes($newest.FullName)
+            $n = [Math]::Min(8, $head.Length)
+            if ($n -gt 0) {
+                $magic = ($head[0..($n - 1)] | ForEach-Object { '{0:X2}' -f $_ }) -join ' '
+                Say "the newest document is $($newest.Name) ($($newest.Length) bytes), first bytes: $magic"
+            }
+        } catch { Say "the newest document could not be read: $($_.Exception.Message)" }
+    }
     Say "the documents of the profile now: $($jobsAfter.Count) (it was $jobsBeforeCount before the print)"
     foreach ($j in $jobsAfter) { Say "  $($j.Name)  $($j.Length) bytes  $($j.LastWriteTime)" }
 

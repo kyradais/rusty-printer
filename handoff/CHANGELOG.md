@@ -3,6 +3,25 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-17 Hermes Agent
+- [BL-014] **Q5 is answered, and run 5 was wrong** (run 6, `result_093`).
+  - With `Set-PrintConfiguration` alone the printer was set to A4 and **Word printed A4**
+    (`job-000005.pdf`, `job-000006.pdf`, MediaBox 595 x 842). The Letter of run 5 was **caused by
+    our own broken DEVMODE write**, which left the printer with no settings, so it fell back to
+    the default of the driver.
+  - **The paper follows the printer**, not the application. The DEVMODE lock of BLUEPRINT §5.5
+    does work, as long as the write lands.
+  - **The native DEVMODE helper is removed.** `tools/spike-c/devmode.ps1` is deleted. Its
+    read-back gave `paper='number 29283'`, which decodes to `/08/printing/devmodemap">` and some
+    XML: that is the path of the registry of the driver, not a DEVMODE. The buffer was never
+    filled. Three runs in a row it "succeeded" while writing nothing.
+  - **The write has to be checked.** A write that leaves the printer with an empty DEVMODE is
+    worse than no write: the printer prints on the wrong paper without a word.
+  - The paper of the document in Word is a property of the **document** (`PageSetup`), not of the
+    application (`Options` has no `PaperSize`).
+  - Two fixes in the print script: the size of the port file started at -1, so the report said
+    "settled at 0 bytes"; and the loop gave up when the watcher had already taken the file.
+
+## 2026-12-17 Hermes Agent
 - [BL-014] **M1 is proven a second time, through Word** (run 5, `result_123`), which is the path
   the product has to support. The job numbering fix works: the older documents were not
   overwritten.

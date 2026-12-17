@@ -53,6 +53,7 @@ Send back the `result` folder.
 | Run | Machine | What it showed | Status |
 |---|---|---|---|
 | 1 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **The file port WAS created**: `C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf` is in the list of the ports. So the answer to Q1 is promising: Windows accepted the full path of the file as a port name. But the script did not notice it, so the printer was never made and nothing was printed. Two script bugs, both fixed. | the transport is not proven yet |
+| 6 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **Q5 is answered, and the answer is the opposite of run 5.** With `Set-PrintConfiguration` alone (the native DEVMODE call was dropped), the printer was set to A4 and **Word printed A4**: `job-000005.pdf` and `job-000006.pdf` are 595 x 842 points. The Letter of run 5 was **caused by our own broken DEVMODE write**, which left the printer with no settings and so it fell back to the default of the driver. So **the paper follows the printer**, and the DEVMODE lock does work. The paper of every document of every run is now measured from the MediaBox. | **Q5 answered, and run 5 was wrong** |
 | 5 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **M1 is proven again, this time through Word**, which is the path the product has to support. `job-000003.pdf` and `job-000004.pdf`, both 27920 bytes, both PDF 1.7. The job numbering fix works: the old jobs were not overwritten. **And a real problem was found for Q5**: the MediaBox of the two documents is 612 x 792 points, that is **Letter**, while the printer was set to A4. The documents of the Out-Printer method were 595.32 x 841.92, that is **A4**. So the paper of the PDF follows the **application**, not the printer. | **M1 proven twice, Q5 has a problem** |
 | 4 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **M1 IS PROVEN.** Two prints in a row, both documents arrived intact: `job-000001.pdf` and `job-000002.pdf`, both 51056 bytes, both PDF 1.7, both with a different md5, so they are two different documents. The port was free again afterwards. The **exclusive open worked too**: the report says `the file is LOCKED, so the spooler is still writing it`, so the authoritative signal of BLUEPRINT §5.5 is real on Windows. | **M1 proven, M7 proven** |
 | 3 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | Two printers installed side by side, each on its own file port (`kasir\out.pdf` and `struk\out.pdf`) — **Q7 is answered**. But no new document arrived: the print went through `ShellExecute`, and that call has no 6 argument overload in the COM binder of PowerShell, so it threw, and the fallback (explorer) does nothing. The DEVMODE was still not written: `OpenPrinter` failed with the error 87, because the handle was not an out parameter. **The 5818 byte document of run 2 was NOT the test file** (the test file is 414 bytes, PDF 1.4); it was PDF 1.7, so the browser had rendered it. | the transport is proven, the automatic print is broken |
@@ -71,6 +72,43 @@ C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf  (5818 bytes, PDF 1.7)
 The printer `rusty-printer kasir` was created on the file port with the *Microsoft Print To PDF*
 driver, the document came out of the port, the watcher took it, and the port was free again.
 That is the whole premise of Plan C, and it holds on real Windows.
+
+### What run 6 found, and what it corrects
+
+**Q5 is answered, and the answer is the opposite of what run 5 said.**
+
+Run 6 used `Set-PrintConfiguration` alone. The native DEVMODE call was dropped, because it had
+failed three times in a row. The printer was set to A4, and **Word printed A4**:
+
+| Document | How it was printed | MediaBox | Paper |
+|---|---|---|---|
+| job-000001, job-000002 | Out-Printer with text | 595 x 842 | **A4** |
+| job-000003, job-000004 | Word | 612 x 792 | **Letter** |
+| job-000005, job-000006 | **Word** | **595 x 842** | **A4** |
+
+The same printer, the same Word, the same way of printing. The only thing that changed is
+**how the printer was set**. So:
+
+**The Letter of run 5 was our own fault.** The native DEVMODE write was accepted by Windows but
+left the printer with an **empty** DEVMODE, so the printer fell back to the default of the
+driver, which is Letter. Run 5 was measuring our bug, not the behaviour of Windows.
+
+**The paper follows the printer.** The DEVMODE lock of BLUEPRINT §5.5 does work, as long as the
+write actually lands.
+
+The proof that the write did not land is in the read-back of run 6. The native helper read
+this back:
+
+```text
+paper='number 29283' (number 29283) form='〯⼸牰湩楴杮搯癥潭敄慭≰ാ 㰠牐灯牥祴丠浡㵥䐢捯浵湥啴敳偲獡睳牯'
+```
+
+Decoded, that is `/08/printing/devmodemap">` and then some XML. That is **the path of the
+registry of the driver**, not a DEVMODE. The buffer was never filled, so every field was
+garbage. Three runs in a row the native helper "succeeded" while writing nothing.
+
+So the native DEVMODE helper is **gone** (`tools/spike-c/devmode.ps1` is deleted). A write that
+the driver takes as empty is worse than no write, because it wipes the settings the driver had.
 
 ### What run 5 found
 
@@ -154,8 +192,8 @@ Three things, all of them about the scripts and not about Plan C:
 | Q2, which pickup pattern | the **rename** works on Windows. The exclusive open was never reported as LOCKED, so the size check is what decided it |
 | Q3, two jobs in a row | **PROVEN in run 4.** Two prints in a row, two documents, both intact, different md5 |
 | Q3b, the exclusive open on Windows | **PROVEN in run 4.** The report saw the file as LOCKED while the spooler wrote it |
-| Q4, the DEVMODE | **not proven.** `Set-PrintConfiguration` failed on the `Collator` property and `PrinterSettings` said the printer was not valid. The settings were not written |
-| Q5, the paper and the colour in the PDF | **A PROBLEM WAS FOUND in run 5.** The paper of the PDF follows the application, not the printer. Word printed Letter while the printer was A4. The server has to decide the paper, not the client |
+| Q4, the DEVMODE | **PROVEN in run 6.** `Set-PrintConfiguration` wrote it and `Get-PrintConfiguration` read back `paper='A4' color=True`, and the paper of the PDF followed it. The native `DocumentProperties` helper is **removed**: it never filled the buffer |
+| Q5, the paper and the colour in the PDF | **ANSWERED in run 6.** The paper follows the **printer**, not the application. Word printed A4 once the printer was really set to A4. The Letter of run 5 was caused by our own broken write. The colour was not measured, so that part is still open |
 | Q7, two profiles | not tested yet |
 
 ### What run 1 taught us
