@@ -291,7 +291,8 @@ try {
         exit 1
     }
 
-    $script:ApiClient = New-ApiClient $fingerprint
+    # The client trusts the certificate of the server and nothing else: that is the pinning.
+    $script:ApiClient = New-ApiClient -Fingerprint $fingerprint -CertFile $certPath
 
     # ---- the info ------------------------------------------------------------
     $info = Invoke-Api -Method "GET" -Path "/api/v1/info"
@@ -477,7 +478,7 @@ try {
         Say "the certificate is kept, so the clients keep trusting the server."
     }
 
-    $script:ApiClient = New-ApiClient $fingerprint2
+    $script:ApiClient = New-ApiClient -Fingerprint $fingerprint2 -CertFile $certPath
     $pair2 = Invoke-Api -Method "POST" -Path "/api/v1/pair" -Body $pairBytes -Headers @{ "content-type" = "application/json" }
     Say "the pairing after the restart: $($pair2.Status)"
     $token2 = Get-Field $pair2.Body "token"

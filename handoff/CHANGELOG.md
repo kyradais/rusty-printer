@@ -2,10 +2,35 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-006 — the client of the API talks with curl now
+
+The first run on Windows stopped at the first call to the API: *"An error occurred while
+sending the request."* Everything before it worked (the printer on the file port, the PIN,
+the two profiles, the server up, the fingerprint read from the disk).
+
+**The transport of the client is `curl.exe` now,** and not `System.Net.Http`:
+
+1. `System.Net.Http` of Windows PowerShell 5.1 (the .NET Framework) takes the proxy of the
+   machine, so a call to `127.0.0.1` goes out to the proxy and comes back as a fault.
+2. The .NET Framework of the machine does not have to know the cipher of the server.
+3. When a call fails, curl says what went wrong with the TLS, so the fault is in the report
+   and not a mystery.
+
+**The trust of the certificate of the server is still the pinning:** the certificate of the
+server is the only one that is trusted (`--cacert`), so the self-signed certificate is taken
+because it is exactly that one. When the trust of the machine refuses it, the fingerprint of
+the certificate is read from the wire and compared by hand, and only then is the call made
+without the check of the chain.
+
+**A fault of PowerShell was found on the way:** the star in an argument of a program of the
+machine is a list of the files of the folder, so `--noproxy "*"` gave curl 136 names to
+resolve and the call failed with *"Could not resolve host: docs"*. The host is given and not
+the star now. The test `tools/s05/test-api-client.ps1` keeps that.
+
 ### BL-006 — the acceptance package for the Windows run
 
-The package `/home/ubuntu/azalea-projects/s05-print.zip` (3243462 bytes, sha256
-`1887f2c6b01ccb88937a7f44ffbeebe173ebd4f1df11886d031b3228aa82de0d`) holds `run-s05.cmd` for
+The package `/home/ubuntu/azalea-projects/s05-print.zip` (3244921 bytes, sha256
+`42e09f2eb972c1422d07dcd75187ab09fdd6d314535ebe01acab335797ac77bb`) holds `run-s05.cmd` for
 the automatic run and `README-WINDOWS.md` for the manual one, next to `rusty-server.exe` and
 `rusty-cli.exe` (both built for Windows). The commit is `d6cb135`.
 

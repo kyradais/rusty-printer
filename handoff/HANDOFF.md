@@ -24,10 +24,15 @@ proven on Linux.**
 - 14 integration tests in `crates/rusty-server/tests/api_s05.rs`.
 - **Still open: the run on a real Windows**, where the backend is SumatraPDF and not the fake one
   that writes the document into a folder. The package is ready:
-  `/home/ubuntu/azalea-projects/s05-print.zip` (3243462 bytes, sha256
-  `1887f2c6b01ccb88937a7f44ffbeebe173ebd4f1df11886d031b3228aa82de0d`), with `run-s05.cmd` for
+  `/home/ubuntu/azalea-projects/s05-print.zip` (3244921 bytes, sha256
+  `42e09f2eb972c1422d07dcd75187ab09fdd6d314535ebe01acab335797ac77bb`), with `run-s05.cmd` for
   the automatic run and `README-WINDOWS.md` for the manual one. The commit of the package is
   `d6cb135`.
+- **The first run on Windows stopped at the first call to the API.** Everything before it
+  worked. The transport of the client is `curl.exe` now, and not `System.Net.Http`, because
+  the .NET Framework of the machine takes the proxy of the machine and fails on `127.0.0.1`.
+  The trust of the certificate of the server is still the pinning: the certificate of the
+  server is the only one that is trusted (`--cacert`).
 
 **BL-005 (S04 — the core of the server) is DONE in the code and proven on Linux.** The run on
 a real Windows is still open, and only two things need it: the folder of the data

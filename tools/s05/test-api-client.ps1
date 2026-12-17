@@ -111,6 +111,21 @@ Check ((Get-Field $answer "token") -eq "abc") "the token is read out of the JSON
 Check ($null -eq (Get-Field $answer "nothing")) "a field that is not there gives nothing"
 Check ($null -eq (Get-Field "this is not JSON" "job_id")) "a text that is not JSON gives nothing, and does not throw"
 
+# ---- the arguments of curl --------------------------------------------------
+
+# The star in an argument of a program of the machine is a list of the files of the folder
+# for PowerShell, so the call gets hundreds of names to resolve and it fails. The client
+# gives the host of the server and not the star, and this test keeps it that way.
+$clientText = Get-Content -Path (Join-Path $PSScriptRoot "api-client.ps1") -Raw
+Check ($clientText -notmatch '--noproxy",\s*"\*"') "the proxy is not switched off with a star"
+Check ($clientText -match '--noproxy",\s*"127\.0\.0\.1"') "the proxy is switched off for the host of the server"
+
+# The command that is used is found on the machine, and curl is the one that comes with
+# Windows 10 and later.
+$curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+if (-not $curl) { $curl = Get-Command curl -ErrorAction SilentlyContinue }
+Check ($curl) "curl is on the machine"
+
 # ---- the report -------------------------------------------------------------
 
 if ($broken -gt 0) {

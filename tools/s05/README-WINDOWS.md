@@ -8,7 +8,11 @@ line of its profile, and really prints it, on a real Windows machine, through Su
 1. **`rusty-server.exe`** — next to `run-s05.cmd`. It is the server binary, built for Windows.
 2. **`rusty-cli.exe`** — next to `rusty-server.exe`. It is only used to list the printers of
    the machine, so the report says what the machine has.
-3. **`SumatraPDF.exe`** — next to `rusty-server.exe`, or given with `-Sumatra`. It is **not**
+3. **`curl.exe`** — it comes with Windows 10 and later, so there is nothing to install. The
+   test talks to the server with it, and not with `System.Net.Http`, because `System.Net.Http`
+   of Windows PowerShell 5.1 goes through the proxy of the machine and fails on a call to
+   `127.0.0.1`, and because it does not say what went wrong with the TLS when a call fails.
+4. **`SumatraPDF.exe`** — next to `rusty-server.exe`, or given with `-Sumatra`. It is **not**
    in this package, because it is GPLv3 and the conditions of that license are not ours to
    settle. Download the **portable** version (a zip of one file, it does not touch the
    machine):
@@ -117,6 +121,8 @@ the result is: PASSED
 | `the job failed` | the print did not work | look at the reason in the report, and at `server.log` |
 | `NO PDF came out` | the print did not work | the same |
 | `the fingerprint in the answer is ... and the file says ...` | the certificate on the disk is not the one the server uses | look at `server.log`; the data folder may be from an older run |
+| `the call failed: ...` | the call to the server did not get through | the details of the TLS are in the report; the usual cause is a proxy of the machine, and the client already says that it does not use one |
+| `curl.exe is not on the machine` | curl is not there | Windows 10 and later have it in `C:\Windows\System32\curl.exe` |
 
 ## The options that are used
 
@@ -183,22 +189,20 @@ the certificate: 3755cc83f7653e17a26b19b4948bb83e758dbee136f9049bd05999f94dc470a
 
 ### 4. Pair and send a job
 
-Open a **second** PowerShell window. The certificate of the server is self-signed, so
-`Invoke-RestMethod` will not take it. The test script does this with a callback that checks
-the fingerprint; for the manual run the simplest way is to trust the certificate of the
-server for this run:
+Open a **second** PowerShell window. The certificate of the server is self-signed, so the
+call has to name it. The certificate of the server is the only one that is trusted, so this
+is the pinning and not "everything is accepted":
 
 ```powershell
-# The certificate of the server, so the call works in this window only.
-$serverCert = New-Object System.Net.Http.HttpClientHandler
-$serverCert.ServerCertificateCustomValidationCallback = { $true }
-$client = New-Object System.Net.Http.HttpClient($serverCert)
+$cert = "C:\rusty-s05\data\tls\cert.pem"
 
+# The certificate of the server is the only one that is trusted, and the proxy is not used.
+$curl = "curl.exe --silent --noproxy 127.0.0.1 --cacert $cert"
+
+# The pairing.
 $pair = '{"pin":"246810","client_name":"manual"}'
-$answer = $client.PostAsync(
-    "https://127.0.0.1:47631/api/v1/pair",
-    (New-Object System.Net.Http.StringContent($pair, [Text.Encoding]::UTF8, "application/json"))
-).Result.Content.ReadAsStringAsync().Result
+$answer = & $curl -X POST -H "content-type: application/json" `
+    --data-binary $pair "https://127.0.0.1:47631/api/v1/pair"
 $answer
 $token = ($answer | ConvertFrom-Json).token
 ```
@@ -206,21 +210,20 @@ $token = ($answer | ConvertFrom-Json).token
 ### 5. Send a job
 
 ```powershell
-$pdf = [System.IO.File]::ReadAllBytes("C:\rusty-s05\test.pdf")
+$cert = "C:\rusty-s05\data\tls\cert.pem"
+$curl = "curl.exe --silent --noproxy 127.0.0.1 --cacert $cert"
 
-$request = New-Object System.Net.Http.HttpRequestMessage(
-    [System.Net.Http.HttpMethod]::Post,
-    "https://127.0.0.1:47631/api/v1/profiles/<the id of Kasir>/jobs")
-[void]$request.Headers.TryAddWithoutValidation("authorization", "Bearer $token")
-[void]$request.Headers.TryAddWithoutValidation("x-doc-name", "test.pdf")
-[void]$request.Headers.TryAddWithoutValidation("x-options", '{"copies":2,"sides":"duplexlong","media":"a4"}')
-$request.Content = New-Object System.Net.Http.ByteArrayContent(, $pdf)
-
-$job = $client.SendAsync($request).Result
-$job.StatusCode
-foreach ($h in $job.Headers) { "$($h.Key): $($h.Value -join ', ')" }
-$job.Content.ReadAsStringAsync().Result
+& $curl -X POST `
+    -H ("authorization: Bearer " + $token) `
+    -H "x-doc-name: test.pdf" `
+    -H 'x-options: {"copies":2,"sides":"duplexlong","media":"a4"}' `
+    --data-binary "@C:\rusty-s05\test.pdf" `
+    -D - `
+    "https://127.0.0.1:47631/api/v1/profiles/<the id of Kasir>/jobs"
 ```
+
+The `-D -` makes curl print the headers of the answer, so the header `X-Applied-Options` is
+visible too.
 
 The answer is `202 Accepted` with `{"job_id":1,"position":1}`, and the header
 `X-Applied-Options` says what the server will really use.
@@ -229,7 +232,7 @@ The answer is `202 Accepted` with `{"job_id":1,"position":1}`, and the header
 
 ```powershell
 Start-Sleep -Seconds 5
-$client.GetAsync("https://127.0.0.1:47631/api/v1/jobs/1").Result.Content.ReadAsStringAsync().Result
+& $curl -H ("authorization: Bearer " + $token) "https://127.0.0.1:47631/api/v1/jobs/1"
 ```
 
 The state goes `queued` → `printing` → `done`.

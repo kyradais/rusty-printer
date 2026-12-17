@@ -16,7 +16,7 @@ function Check($ok, $what) { if ($ok) { Write-Host "ok      $what" } else { Writ
 $fingerprint = Get-PemFingerprint $CertFile
 Write-Host "the fingerprint is $fingerprint"
 
-$script:ApiClient = New-ApiClient $fingerprint
+$script:ApiClient = New-ApiClient -Fingerprint $fingerprint -CertFile $CertFile
 
 $info = Invoke-Api -Method "GET" -Path "/api/v1/info"
 Check ($info.Status -eq 200) "the info answers 200 (it is $($info.Status))"
@@ -24,12 +24,12 @@ $infoFp = Get-Field $info.Body "fingerprint"
 Check ($infoFp -eq $fingerprint) "the fingerprint of the answer is the same as the one of the file"
 
 # a wrong certificate must be refused
-$script:ApiClient = New-ApiClient ("00" * 32)
+$script:ApiClient = New-ApiClient -Fingerprint ("00" * 32) -CertFile $CertFile
 $bad = Invoke-Api -Method "GET" -Path "/api/v1/info"
 Check ($bad.Status -ne 200) "a wrong fingerprint is refused (it is $($bad.Status))"
 
 # the right one again
-$script:ApiClient = New-ApiClient $fingerprint
+$script:ApiClient = New-ApiClient -Fingerprint $fingerprint -CertFile $CertFile
 
 $body = [System.Text.Encoding]::UTF8.GetBytes('{"pin":"' + $Pin + '","client_name":"pwsh test"}')
 $pair = Invoke-Api -Method "POST" -Path "/api/v1/pair" -Body $body -Headers @{ "content-type" = "application/json" }
