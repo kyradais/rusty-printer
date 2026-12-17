@@ -26,7 +26,8 @@ param(
     [string]$SecondProfileId = "",
     [string]$SpoolRoot = "$env:ProgramData\RustyPrinter\client\spool",
     [string]$WatcherExe = ".\spike_c.exe",
-    [switch]$Manual
+    [switch]$Manual,
+    [switch]$Browser
 )
 
 $ErrorActionPreference = 'Continue'
@@ -150,7 +151,17 @@ if (Test-Path $WatcherExe) {
 Say ""
 
 # --- 3. print ------------------------------------------------------------
-if ($Manual) {
+if ($Browser) {
+    Say "--- 3. BROWSER MODE: the page is printed through Microsoft Edge ---"
+    & (Join-Path $here "print-from-browser.ps1") -ProfileId $ProfileId -PrinterName "rusty-printer $ProfileId" -SpoolRoot $SpoolRoot 2>&1 |
+        ForEach-Object { Say "$_" }
+    Say ""
+    Say "--- 3b. the second page ---"
+    Start-Sleep -Seconds 6
+    & (Join-Path $here "print-from-browser.ps1") -ProfileId $ProfileId -PrinterName "rusty-printer $ProfileId" -SpoolRoot $SpoolRoot -Url "https://www.wikipedia.org" 2>&1 |
+        ForEach-Object { Say "$_" }
+    Say ""
+} elseif ($Manual) {
     Say "--- 3. MANUAL MODE: the human prints, the script only watches ---"
     Say "the watcher is running, so the documents will be taken out of the port"
     Say ""

@@ -71,8 +71,11 @@ public static class DevModeApi
     public static extern int DocumentProperties(IntPtr hwnd, IntPtr hPrinter, string device,
         IntPtr devModeIn, IntPtr devModeOut, int mode);
 
+    // The handle is an OUT parameter. Leaving it as a plain IntPtr is what made
+    // OpenPrinter fail with the error 87 (ERROR_INVALID_PARAMETER): the handle was never
+    // written back, so the call got an invalid parameter.
     [DllImport("winspool.drv", SetLastError = true, CharSet = CharSet.Unicode)]
-    public static extern IntPtr OpenPrinter(string name, IntPtr defaultDev, IntPtr desired, ref uint session);
+    public static extern bool OpenPrinter(string name, out IntPtr handle, IntPtr defaultDev, ref uint session);
 
     [DllImport("winspool.drv", SetLastError = true)]
     public static extern bool ClosePrinter(IntPtr hPrinter);
@@ -101,8 +104,8 @@ function Get-PrinterDevMode {
     param([Parameter(Mandatory = $true)][string]$PrinterName)
 
     $session = 0
-    $handle = [DevModeApi]::OpenPrinter($PrinterName, [IntPtr]::Zero, [IntPtr]::Zero, [ref]$session)
-    if ($handle -eq [IntPtr]::Zero) {
+    $handle = [IntPtr]::Zero
+    if (-not [DevModeApi]::OpenPrinter($PrinterName, [ref]$handle, [IntPtr]::Zero, [ref]$session)) {
         throw "the printer '$PrinterName' could not be opened: $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())"
     }
     try {
@@ -160,8 +163,8 @@ function Set-PrinterDevMode {
     )
 
     $session = 0
-    $handle = [DevModeApi]::OpenPrinter($PrinterName, [IntPtr]::Zero, [IntPtr]::Zero, [ref]$session)
-    if ($handle -eq [IntPtr]::Zero) {
+    $handle = [IntPtr]::Zero
+    if (-not [DevModeApi]::OpenPrinter($PrinterName, [ref]$handle, [IntPtr]::Zero, [ref]$session)) {
         throw "the printer '$PrinterName' could not be opened: $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())"
     }
     try {

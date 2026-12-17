@@ -53,6 +53,7 @@ Send back the `result` folder.
 | Run | Machine | What it showed | Status |
 |---|---|---|---|
 | 1 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **The file port WAS created**: `C:\ProgramData\RustyPrinter\client\spool\kasir\out.pdf` is in the list of the ports. So the answer to Q1 is promising: Windows accepted the full path of the file as a port name. But the script did not notice it, so the printer was never made and nothing was printed. Two script bugs, both fixed. | the transport is not proven yet |
+| 3 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | Two printers installed side by side, each on its own file port (`kasir\out.pdf` and `struk\out.pdf`) — **Q7 is answered**. But no new document arrived: the print went through `ShellExecute`, and that call has no 6 argument overload in the COM binder of PowerShell, so it threw, and the fallback (explorer) does nothing. The DEVMODE was still not written: `OpenPrinter` failed with the error 87, because the handle was not an out parameter. **The 5818 byte document of run 2 was NOT the test file** (the test file is 414 bytes, PDF 1.4); it was PDF 1.7, so the browser had rendered it. | the transport is proven, the automatic print is broken |
 | 2 | DESKTOP-8RI6UE3, Windows 10 Pro 19045, admin | **THE TRANSPORT WORKS.** The printer was made on the file port, and a document arrived: `job-000001.pdf`, **5818 bytes**, PDF 1.7, taken out of the port by the watcher. The port was free again afterwards. What is still open: only **one** document arrived out of two prints, the DEVMODE could not be written, and the output of the print script was lost. | the transport is proven, the race is not |
 
 ### What run 2 proved
@@ -69,7 +70,23 @@ The printer `rusty-printer kasir` was created on the file port with the *Microso
 driver, the document came out of the port, the watcher took it, and the port was free again.
 That is the whole premise of Plan C, and it holds on real Windows.
 
-**What is still open after run 2:**
+### What run 3 taught us
+
+Three things, all of them about the scripts and not about Plan C:
+
+1. **The document of run 2 was not the test file.** The test file is 414 bytes and PDF 1.4. The
+   document that arrived was 5818 bytes and PDF 1.7. So the browser had rendered the file and
+   handed a PDF of its own to the printer. That means the transport was proven, but **through the
+   browser**, not through the driver alone. The automatic print has to be proven on its own.
+2. **`ShellExecute` has no 6 argument overload in the COM binder of PowerShell.** The call threw
+   every time. The `Start-Process -Verb printto` form and the `Word.Application` form are used now.
+3. **`OpenPrinter` needs the handle as an out parameter.** Without it the call fails with the error
+   87 (ERROR_INVALID_PARAMETER), which is why the DEVMODE was never written. Fixed in
+   `tools/spike-c/devmode.ps1`.
+4. **Two printers on one client, each on its own file port, both work.** `kasir\out.pdf` and
+   `struk\out.pdf` were created and the printers were made on them. **Q7 is answered.**
+
+### What is still open after run 2:**
 
 | Question | State |
 |---|---|

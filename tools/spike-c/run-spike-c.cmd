@@ -8,6 +8,10 @@ REM                                         the script only watches. This is the
 REM                                         the product has to support, so it is the one
 REM                                         that matters.
 REM   run-spike-c.cmd kasir struk manual   two profiles, printed by hand
+REM   run-spike-c.cmd browser              the page is printed through Microsoft Edge,
+REM                                         the way a user does it. This is the path
+REM                                         the product has to support.
+REM   run-spike-c.cmd browser manual       both: the automatic page and a print by hand
 
 setlocal
 cd /d "%~dp0"
@@ -15,6 +19,7 @@ cd /d "%~dp0"
 set PROFILE1=kasir
 set PROFILE2=
 set MANUAL=
+set BROWSER=
 if not "%~1"=="" set PROFILE1=%~1
 if not "%~2"=="" set PROFILE2=%~2
 if /i "%~1"=="manual" (
@@ -23,6 +28,13 @@ if /i "%~1"=="manual" (
     set MANUAL=-Manual
 ) else if /i "%~2"=="manual" (
     set MANUAL=-Manual
+)
+if /i "%~1"=="browser" (
+    set PROFILE1=kasir
+    set PROFILE2=
+    set BROWSER=-Browser
+) else if /i "%~2"=="browser" (
+    set BROWSER=-Browser
 )
 
 REM the watcher has to run as the same user as the print, so it is started here
@@ -54,7 +66,7 @@ if not exist "spike_c.exe" (
     exit /b 1
 )
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "run-spike-c.ps1" -ProfileId "%PROFILE1%" -SecondProfileId "%PROFILE2%" -SpoolRoot "%SPOOL%" -WatcherExe "%CD%\spike_c.exe" %MANUAL%
+powershell -NoProfile -ExecutionPolicy Bypass -File "run-spike-c.ps1" -ProfileId "%PROFILE1%" -SecondProfileId "%PROFILE2%" -SpoolRoot "%SPOOL%" -WatcherExe "%CD%\spike_c.exe" %MANUAL% %BROWSER%
 
 echo.
 echo the run is done. The result folder is:

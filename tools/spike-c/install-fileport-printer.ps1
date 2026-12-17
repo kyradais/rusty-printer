@@ -198,10 +198,23 @@ if (-not $settingsSet) {
     Say "trying Set-PrintConfiguration"
     try {
         $cfg = Get-PrintConfiguration -PrinterName $PrinterName -ErrorAction Stop
-        Set-PrintConfiguration -PrinterName $PrinterName -PaperSize $paperSizeName `
-            -Color $(if ($colorName -eq "monochrome") { "GrayScale" } else { "Color" }) -ErrorAction Stop
-        Say "the settings were written with Set-PrintConfiguration"
-        $settingsSet = $true
+        # On the PowerShell 5.1 of Windows 10 the -Color of this cmdlet is a BOOLEAN, not a
+        # name like GrayScale. So the boolean form is tried first and the name form after it.
+        $colorSwitch = @(
+            @{ name = "the boolean form"; value = ($colorName -ne "monochrome") },
+            @{ name = "the name form";     value = $(if ($colorName -eq "monochrome") { "GrayScale" } else { "Color" }) }
+        )
+        foreach ($cs in $colorSwitch) {
+            try {
+                Set-PrintConfiguration -PrinterName $PrinterName -PaperSize $paperSizeName `
+                    -Color $cs.value -ErrorAction Stop
+                Say "the settings were written with Set-PrintConfiguration ($($cs.name))"
+                $settingsSet = $true
+                break
+            } catch {
+                Say "  Set-PrintConfiguration with $($cs.name) failed: $($_.Exception.Message)"
+            }
+        }
     } catch {
         Say "Set-PrintConfiguration failed: $($_.Exception.Message)"
     }

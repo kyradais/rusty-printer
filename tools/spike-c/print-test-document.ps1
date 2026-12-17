@@ -108,24 +108,37 @@ if ($dialogsBefore.Count -gt 0) {
 # job for this printer at all.
 $printed = $false
 
-Say "--- method A: ShellExecute printto ---"
+# Method A: Word, if the machine has it. A real document, printed to a named printer
+#             without any dialog. This is the closest to what a user does.
+# Method B: Out-Printer with text. The driver turns the text into a PDF. It always works,
+#             and it proves that the port receives a document from the spooler.
+# Method C: the printto verb of the shell. On a PDF this opens the PDF application, so
+#             it is the last one.
+Say "--- method A: Word ---"
 try {
-    $verb = "printto"
-    $file = $testFile
-    $printer = $PrinterName
-    $sh = New-Object -ComObject Shell.Application
-    $sh.ShellExecute($file, $verb, "`"$printer`"", "", "", 0)
-    Say "ShellExecute was called with the verb '$verb' and the printer '$printer'"
+    $word = New-Object -ComObject Word.Application
+    $word.Visible = $false
+    $word.ActivePrinter = $PrinterName
+    $doc = $word.Documents.Add()
+    $doc.Content.Text = "rusty-printer S02b test $ProfileId"
+    $doc.PrintOut([ref]$false, [ref]$false, [ref]0, [ref]"", [ref]$false)
+    $doc.Close([ref]0)
+    $word.Quit()
+    Say "Word printed the document to '$PrinterName'"
     $printed = $true
 } catch {
-    Say "method A failed: $($_.Exception.Message)"
+    Say "method A (Word) failed: $($_.Exception.Message)"
+    try { $word.Quit() } catch { }
 }
 
 if (-not $printed) {
-    Say "--- method B: Explorer printto ---"
+    Say "--- method B: a text job through Out-Printer ---"
     try {
-        Start-Process -FilePath "explorer.exe" -ArgumentList @("/c,", "`"$testFile`"") | Out-Null
-        Say "explorer was started with the file"
+        $job = Start-Process -FilePath "powershell.exe" `
+            -ArgumentList @("-NoProfile", "-NonInteractive", "-Command",
+                "'rusty-printer S02b test $ProfileId' | Out-Printer -Name '$PrinterName'") `
+            -PassThru -WindowStyle Hidden
+        Say "the print was started, the process id is $($job.Id)"
         $printed = $true
     } catch {
         Say "method B failed: $($_.Exception.Message)"
@@ -133,13 +146,11 @@ if (-not $printed) {
 }
 
 if (-not $printed) {
-    Say "--- method C: a text job through Out-Printer ---"
+    Say "--- method C: the printto verb of the shell ---"
     try {
-        $job = Start-Process -FilePath "powershell.exe" `
-            -ArgumentList @("-NoProfile", "-NonInteractive", "-Command",
-                "'rusty-printer S02b test $ProfileId' | Out-Printer -Name '$PrinterName'") `
-            -PassThru -WindowStyle Hidden
-        Say "the print was started, the process id is $($job.Id)"
+        Start-Process -FilePath $testFile -Verb printto -ArgumentList "`"$PrinterName`"" -WindowStyle Hidden
+        Say "Start-Process was called with the verb 'printto' and the printer '$PrinterName'"
+        $printed = $true
     } catch {
         Say "method C failed: $($_.Exception.Message)"
     }

@@ -3,6 +3,21 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-17 Hermes Agent
+- [BL-014] fix(spike): three more script bugs, found by run 3 (`result_500`).
+  - **`ShellExecute` has no 6 argument overload in the COM binder of PowerShell**, so the print
+    threw every time and nothing arrived. The print now goes through `Word.Application` first
+    (a real document, printed to a named printer without a dialog), then `Out-Printer` with text
+    (the driver turns it into a PDF, and it always works), and only then the `printto` verb.
+  - **`OpenPrinter` needs the handle as an out parameter.** Without it the call fails with the
+    error 87, which is why the DEVMODE was never written. `tools/spike-c/devmode.ps1` is fixed.
+  - **`Set-PrintConfiguration -Color` is a boolean on the PowerShell 5.1 of Windows 10**, not a
+    name like GrayScale. Both forms are tried now.
+  - **Q7 is answered:** two printers on one client, each on its own file port, both created.
+  - **And a correction:** the 5818 byte document of run 2 was **not** the test file (414 bytes,
+    PDF 1.4). It was PDF 1.7, so the browser had rendered it. The transport was proven **through
+    the browser**, not through the driver alone.
+
+## 2026-12-17 Hermes Agent
 - [BL-014] **the Plan C transport is proven on a real Windows 10** (run 2, `result_323`).
   - The printer was created on the file port, a document arrived (5818 bytes, PDF 1.7), the watcher
     took it as `job-000001.pdf` and the port was free again. The whole premise of Plan C holds.
