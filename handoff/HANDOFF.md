@@ -28,6 +28,12 @@ proven on Linux.**
   `7cbdd278442a9d330fdf9f6955b340c7a3db025715bcb1d5e3ee3668b78867d8`), with `run-s05.cmd` for
   the automatic run and `README-WINDOWS.md` for the manual one. The commit of the package is
   `d6cb135`.
+- **The third run on Windows got as far as the print.** The PDF came out (602723 bytes), the
+  two jobs came out in the order they came in, the certificate was kept over the restart,
+  and `415`, `400` and `401` all failed the way they should. The one fault was in the test:
+  after the restart it read the job of before the restart with the token of a new client,
+  and the server said `403`, which is the right answer, because a job belongs to the client
+  that sent it. The job was never gone: the token of the owner still reads it with `200`.
 - **The second run on Windows stopped at the first job.** The pairing worked, and the JSON
   of the options came to the server without its marks: Windows PowerShell 5.1 takes the marks
   out of an argument of a program of the machine. The headers go into a file now

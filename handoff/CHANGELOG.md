@@ -2,6 +2,26 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-006 — the job of before the restart is read with the token of its own client
+
+The third run on Windows got as far as the print: the PDF came out (602723 bytes, a real
+`%PDF`), the two jobs came out in the order they came in, the printer that was not there
+kept its job in the line and it could be cancelled, the certificate was kept over the
+restart, and the three faults that have to fail did fail (`415`, `400`, `401`).
+
+**One check was wrong and not the server.** After the restart the test paired again, got a
+new client, and read the job of before the restart with the token of that new client. The
+server answered `403`, and that is the right answer: a job belongs to the client that sent
+it, and a new client has no right on it.
+
+**The job was never gone.** The token of the client that sent it still works over the
+restart, because the hash of the token is in the database and the database is on the disk.
+This was proven on this machine: the old token reads the job with `200` after the restart,
+and the new token gets `403`.
+
+The test reads the job with the token of its own client now, and it also checks that a
+client that is not the owner of the job gets `403`.
+
 ### BL-006 — the marks of the JSON survive the trip to the server
 
 The second run on Windows got as far as the pairing and stopped at the first job: `400`,

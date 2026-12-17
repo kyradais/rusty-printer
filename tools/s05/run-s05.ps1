@@ -479,14 +479,31 @@ try {
     }
 
     $script:ApiClient = New-ApiClient -Fingerprint $fingerprint2 -CertFile $certPath
+
+    # The pairing works after the restart too, and it gives a new client.
     $pair2 = Invoke-Api -Method "POST" -Path "/api/v1/pair" -Body $pairBytes -Headers @{ "content-type" = "application/json" }
     Say "the pairing after the restart: $($pair2.Status)"
     $token2 = Get-Field $pair2.Body "token"
+    if ($pair2.Status -ne 201) { Say "the pairing does not work after the restart."; $ok = $false }
 
-    $afterRestart = Invoke-Api -Method "GET" -Path "/api/v1/jobs/$job1Id" -Token $token2
+    # The job of before the restart is still there, and it is still the job of the client
+    # that sent it, so it is read with the token of that client and not with the new one.
+    # A new client has no right on the jobs of another client, and the server says so with
+    # "403", and that is the right answer.
+    $afterRestart = Invoke-Api -Method "GET" -Path "/api/v1/jobs/$job1Id" -Token $token
     Say "the first job after the restart: $($afterRestart.Status) $(Get-Field $afterRestart.Body 'state')"
     if ($afterRestart.Status -ne 200) {
         Say "the job of before the restart is gone."
+        $ok = $false
+    } else {
+        Say "the job of before the restart is still there, with the token of the client that sent it."
+    }
+
+    # The new client has no right on the job of the other client.
+    $otherClient = Invoke-Api -Method "GET" -Path "/api/v1/jobs/$job1Id" -Token $token2
+    Say "the job of the other client after the restart: $($otherClient.Status)"
+    if ($otherClient.Status -ne 403) {
+        Say "the new client was allowed to read the job of another client."
         $ok = $false
     }
 
