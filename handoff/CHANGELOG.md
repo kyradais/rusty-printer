@@ -30,9 +30,10 @@ the star now. The test `tools/s05/test-api-client.ps1` keeps that.
 ### BL-006 — the acceptance package for the Windows run
 
 The package `/home/ubuntu/azalea-projects/s05-print.zip` (3244921 bytes, sha256
-`42e09f2eb972c1422d07dcd75187ab09fdd6d314535ebe01acab335797ac77bb`) holds `run-s05.cmd` for
+`e4c56523c934078152ac9185d374cb54bca62b62bd786521955d3cfad8c42d26`) holds `run-s05.cmd` for
 the automatic run and `README-WINDOWS.md` for the manual one, next to `rusty-server.exe` and
-`rusty-cli.exe` (both built for Windows). The commit is `d6cb135`.
+`rusty-cli.exe` (both built for Windows). The commit is `d6cb135`. The zip is built with the
+same time in every file, so its hash is the same every time it is built.
 
 **Four faults were found before the package went to Windows,** by running the helpers of the
 client against the real server on this machine:

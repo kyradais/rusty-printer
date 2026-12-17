@@ -25,7 +25,7 @@ proven on Linux.**
 - **Still open: the run on a real Windows**, where the backend is SumatraPDF and not the fake one
   that writes the document into a folder. The package is ready:
   `/home/ubuntu/azalea-projects/s05-print.zip` (3244921 bytes, sha256
-  `42e09f2eb972c1422d07dcd75187ab09fdd6d314535ebe01acab335797ac77bb`), with `run-s05.cmd` for
+  `e4c56523c934078152ac9185d374cb54bca62b62bd786521955d3cfad8c42d26`), with `run-s05.cmd` for
   the automatic run and `README-WINDOWS.md` for the manual one. The commit of the package is
   `d6cb135`.
 - **The first run on Windows stopped at the first call to the API.** Everything before it
