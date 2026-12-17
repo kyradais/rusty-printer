@@ -27,7 +27,14 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 ## Milestone M1 — The server can print
 
-- [ ] **S03** — PrintBackend, printer list, SumatraPDF printing.
+- [~] **S03** — PrintBackend, printer list, SumatraPDF printing. **IN_PROGRESS 2026-12-17.**
+  - The code is done: the `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, the printer
+    list through PowerShell and JSON, the supervisor of §5.4, the print options in
+    `rusty-proto`, and `rusty-cli printers --json` / `rusty-cli print`.
+  - The tokens of SumatraPDF were taken from the documentation of SumatraPDF, not guessed.
+  - The manual test and the package `/home/ubuntu/azalea-projects/s03-print.zip` are ready.
+  - **What is missing: the Windows run.** The acceptance of S03 wants a PDF that comes out of
+    the printer, and that needs Windows. So S03 is not done yet.
 
 ## Milestone M2 — Pair and print end-to-end (no GUI)
 

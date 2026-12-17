@@ -1,0 +1,361 @@
+//! The print backend that prints through SumatraPDF.
+//!
+//! SumatraPDF is a separate program, so it is started as a child process. It is not part of
+//! this project and it is not linked into it: it is only called (BLUEPRINT §4).
+//!
+//! The command is:
+//!
+//! ```text
+//! SumatraPDF.exe -print-to "<printer>" -print-settings "<settings>" -silent <document>
+//! ```
+//!
+//! The tokens of `-print-settings` are the ones of the SumatraPDF documentation:
+//!
+//! | Option | Token |
+//! |---|---|
+//! | copies | `3x` |
+//! | duplex, long edge | `duplexlong` |
+//! | duplex, short edge | `duplexshort` |
+//! | one side | `simplex` |
+//! | colour | `color` |
+//! | grey | `monochrome` |
+//! | paper | `paper=A4` |
+//! | orientation | `portrait` / `landscape` |
+//! | fit on the paper | `fit` |
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use rusty_proto::options::PrintOptions;
+
+use super::{supervise, PrintBackend, PrintError, PrintResult, PrinterInfo};
+
+/// How long a print may take before the process is killed.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The name of the program, when it is on the path.
+pub const SUMATRA_NAME: &str = "SumatraPDF.exe";
+
+/// Turn the options into the list of tokens of `-print-settings`.
+///
+/// The list is a comma-separated list, so the order does not matter, but it is kept in a fixed
+/// order so a test can compare it and so a log is readable.
+pub fn build_settings(options: &PrintOptions) -> String {
+    let mut tokens: Vec<String> = Vec::new();
+
+    // The number of copies is a token of its own: "3x" means three copies. It is not "copies=3".
+    if options.copies > 1 {
+        tokens.push(format!("{}x", options.copies));
+    }
+
+    tokens.push(options.sides.as_sumatra().to_string());
+    tokens.push(options.color.as_sumatra().to_string());
+    tokens.push(format!("paper={}", options.media.as_sumatra()));
+    tokens.push(options.orientation.as_sumatra().to_string());
+
+    // The document is scaled onto the paper, so it is never cropped. Without this the paper of
+    // the printer would win by cropping the page.
+    tokens.push("fit".to_string());
+
+    tokens.join(",")
+}
+
+/// The backend that prints through SumatraPDF.
+pub struct SumatraBackend {
+    /// The program. It is a path, so the server can put its own copy next to it.
+    program: PathBuf,
+    /// How long a print may take.
+    timeout: Duration,
+    /// The printers of the machine. SumatraPDF has its own list, but the list of Windows is
+    /// the one that has the state of the printer, so that is the one that is used.
+    printers: Box<dyn PrinterLister>,
+}
+
+/// The list of the printers of the machine.
+pub trait PrinterLister {
+    /// The printers of the machine.
+    fn list(&self) -> Result<Vec<PrinterInfo>, PrintError>;
+}
+
+impl SumatraBackend {
+    /// A backend that uses the SumatraPDF of the path given.
+    pub fn new(program: impl Into<PathBuf>, printers: Box<dyn PrinterLister>) -> Self {
+        SumatraBackend {
+            program: program.into(),
+            timeout: DEFAULT_TIMEOUT,
+            printers,
+        }
+    }
+
+    /// A backend that uses SumatraPDF from the path of the environment, or the one that is
+    /// next to the server.
+    pub fn with_default_path(printers: Box<dyn PrinterLister>) -> Self {
+        let program = std::env::var_os("RUSTY_SUMATRA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(SUMATRA_NAME));
+        SumatraBackend::new(program, printers)
+    }
+
+    /// Set the time a print may take.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// The program this backend calls.
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
+    /// The command that would be run for the given print.
+    ///
+    /// It is built here and not inside the run, so a test can look at it.
+    pub fn command(&self, printer: &str, document: &Path, options: &PrintOptions) -> Command {
+        let mut command = Command::new(&self.program);
+        command
+            .arg("-print-to")
+            .arg(printer)
+            .arg("-print-settings")
+            .arg(build_settings(options))
+            .arg("-silent")
+            .arg(document);
+        command
+    }
+}
+
+impl PrintBackend for SumatraBackend {
+    fn list_printers(&self) -> Result<Vec<PrinterInfo>, PrintError> {
+        self.printers.list()
+    }
+
+    fn print(
+        &self,
+        printer: &str,
+        document: &Path,
+        options: &PrintOptions,
+    ) -> Result<PrintResult, PrintError> {
+        if !document.exists() {
+            return Err(PrintError::MissingDocument(document.display().to_string()));
+        }
+
+        // The printer has to be on the machine, and the request is corrected against it. This
+        // is asked before the program is looked for, because a printer that is not there is a
+        // mistake of the caller, while a missing program is a mistake of the installation.
+        let printers = self.printers.list()?;
+        let info = printers
+            .iter()
+            .find(|p| p.name == printer)
+            .ok_or_else(|| PrintError::UnknownPrinter(printer.to_string()))?;
+        let (applied, notes) = supervise(info, options, false);
+
+        if !self.program.exists() {
+            return Err(PrintError::NotAvailable(format!(
+                "{} is not at {}",
+                SUMATRA_NAME,
+                self.program.display()
+            )));
+        }
+
+        let mut child = self
+            .command(printer, document, &applied)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| {
+                PrintError::NotAvailable(format!(
+                    "{} could not be started: {e}",
+                    self.program.display()
+                ))
+            })?;
+
+        // SumatraPDF has no output on success, so the wait is done with a deadline. The child
+        // is killed when the deadline passes, so a print that hangs does not hang the worker.
+        let deadline = Instant::now() + self.timeout;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let mut detail = format!("SumatraPDF finished with {status}");
+                    if notes.is_empty() {
+                        detail.push_str(", nothing was changed");
+                    } else {
+                        detail.push_str(", changed: ");
+                        detail.push_str(&notes.join("; "));
+                    }
+                    if status.success() {
+                        return Ok(PrintResult { applied, detail });
+                    }
+                    return Err(PrintError::Failed(detail));
+                }
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        return Err(PrintError::Timeout(self.timeout));
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => return Err(PrintError::Failed(format!("the wait failed: {e}"))),
+            }
+        }
+    }
+
+    fn supervise(
+        &self,
+        printer: &PrinterInfo,
+        options: &PrintOptions,
+    ) -> (PrintOptions, Vec<String>) {
+        supervise(printer, options, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusty_proto::options::{PrintColor, PrintMedia, PrintOrientation, PrintSides};
+
+    fn options() -> PrintOptions {
+        PrintOptions::default()
+    }
+
+    #[test]
+    fn the_plain_options_are_one_copy_simplex_colour_a4_portrait() {
+        assert_eq!(
+            build_settings(&options()),
+            "simplex,color,paper=A4,portrait,fit"
+        );
+    }
+
+    #[test]
+    fn the_number_of_copies_is_a_token_of_its_own() {
+        let options = PrintOptions {
+            copies: 3,
+            ..options()
+        };
+        assert_eq!(
+            build_settings(&options),
+            "3x,simplex,color,paper=A4,portrait,fit"
+        );
+    }
+
+    #[test]
+    fn one_copy_is_left_out_because_it_is_the_default() {
+        let options = PrintOptions {
+            copies: 1,
+            ..options()
+        };
+        let settings = build_settings(&options);
+        assert!(!settings.contains("1x"), "the settings were {settings}");
+    }
+
+    #[test]
+    fn the_duplex_tokens_are_the_ones_of_the_documentation() {
+        let long = PrintOptions {
+            sides: PrintSides::DuplexLong,
+            ..options()
+        };
+        assert!(build_settings(&long).contains("duplexlong"));
+
+        let short = PrintOptions {
+            sides: PrintSides::DuplexShort,
+            ..options()
+        };
+        assert!(build_settings(&short).contains("duplexshort"));
+    }
+
+    #[test]
+    fn the_grey_and_the_colour_are_tokens_of_their_own() {
+        let grey = PrintOptions {
+            color: PrintColor::Monochrome,
+            ..options()
+        };
+        assert!(build_settings(&grey).contains("monochrome"));
+        assert!(!build_settings(&grey).contains("color"));
+    }
+
+    #[test]
+    fn the_paper_is_a_token_with_a_value() {
+        let letter = PrintOptions {
+            media: PrintMedia::Letter,
+            ..options()
+        };
+        assert!(build_settings(&letter).contains("paper=letter"));
+    }
+
+    #[test]
+    fn the_orientation_is_a_token_of_its_own() {
+        let landscape = PrintOptions {
+            orientation: PrintOrientation::Landscape,
+            ..options()
+        };
+        assert!(build_settings(&landscape).contains("landscape"));
+    }
+
+    #[test]
+    fn the_document_is_scaled_onto_the_paper_so_it_is_never_cropped() {
+        assert!(build_settings(&options()).contains("fit"));
+    }
+
+    #[test]
+    fn the_command_has_the_arguments_in_the_order_of_the_documentation() {
+        let backend = SumatraBackend::new("SumatraPDF.exe", Box::new(EmptyLister));
+        let command = backend.command(
+            "Office Printer",
+            Path::new("doc.pdf"),
+            &PrintOptions {
+                copies: 2,
+                ..options()
+            },
+        );
+        let args: Vec<String> = command
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert_eq!(
+            args,
+            vec![
+                "-print-to",
+                "Office Printer",
+                "-print-settings",
+                "2x,simplex,color,paper=A4,portrait,fit",
+                "-silent",
+                "doc.pdf",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_document_that_is_not_there_is_refused_before_anything_is_started() {
+        let backend = SumatraBackend::new("SumatraPDF.exe", Box::new(EmptyLister));
+        let error = backend
+            .print("p", Path::new("no-such-file.pdf"), &options())
+            .expect_err("the print has to fail");
+        assert!(
+            matches!(error, PrintError::MissingDocument(_)),
+            "it was {error:?}"
+        );
+    }
+
+    #[test]
+    fn a_printer_that_is_not_on_the_machine_is_refused() {
+        let backend = SumatraBackend::new("SumatraPDF.exe", Box::new(EmptyLister));
+        let path = std::env::temp_dir().join("rusty-sumatra-test.pdf");
+        std::fs::write(&path, b"%PDF-1.4").expect("the test file is written");
+        let error = backend
+            .print("no such printer", &path, &options())
+            .expect_err("the print has to fail");
+        assert!(
+            matches!(error, PrintError::UnknownPrinter(_)),
+            "it was {error:?}"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    struct EmptyLister;
+
+    impl PrinterLister for EmptyLister {
+        fn list(&self) -> Result<Vec<PrinterInfo>, PrintError> {
+            Ok(Vec::new())
+        }
+    }
+}

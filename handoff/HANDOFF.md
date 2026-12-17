@@ -8,7 +8,16 @@
 
 ## In progress
 
-**Nothing is in progress.** BL-003 (S02) is closed and BL-014 (S02b) is done.
+**BL-004 (S03 — the print backend).** The code is done. What is missing is the **Windows run**.
+
+- The `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, the printer list through
+  PowerShell and JSON, the supervisor of BLUEPRINT §5.4, the print options in `rusty-proto`, and
+  `rusty-cli printers --json` / `rusty-cli print` are all written and tested on Linux.
+- The tokens of SumatraPDF were taken from the documentation of SumatraPDF itself, not guessed.
+- The manual test is `tools/s03/run-s03.cmd`, and the package is
+  `/home/ubuntu/azalea-projects/s03-print.zip`.
+
+BL-003 (S02) is closed and BL-014 (S02b) is done.
 
 BL-003 (S02) is closed because it failed on purpose. Seven Windows runs showed that the IPP path
 needs the optional Windows feature *Internet Printing Client* (`ippmon.dll`), and that file was
@@ -19,8 +28,22 @@ BL-014 (S02b) is done. It passed on 2026-12-17 on **Windows 10 build 19045** and
 build 26300**. The chain works on both, with no change to the scripts or the binary. All seven
 questions of `docs/SPIKE-C-RESULTS.md` are answered with evidence.
 
-The next item is **BL-004 (S03 — PrintBackend, the printer list, SumatraPDF printing)**, and it
-waits for the approval of the human.
+The next item is **BL-005 (S04 — the server core: config, DB, TLS, pairing)**, and it waits for
+the approval of the human.
+
+### BL-004 (S03) is waiting for a Windows run
+
+1. The human downloads the **portable** SumatraPDF 3.6.1 64-bit:
+   `https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip`, unzips it, and
+   puts `SumatraPDF-3.6.1-64.exe` next to `rusty-cli.exe` in the package, renamed to
+   `SumatraPDF.exe`.
+2. The human runs `run-s03.cmd` **as administrator** and sends back `result.zip`.
+3. What the run has to show: the printers are listed, the print is done, and
+   `printed\printed.pdf` is a PDF that starts with `%PDF` and has **two pages**, because two
+   copies of one page must give two pages. The report has to say `the result is: PASSED`.
+4. The duplex cannot be proven with the *Microsoft Print to PDF* printer, because it cannot print
+   on both sides and the backend takes the duplex of the printer over the request. The duplex of
+   a real printer is a manual test later.
 
 ## Next steps (ordered, concrete)
 

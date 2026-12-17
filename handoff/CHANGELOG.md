@@ -3,6 +3,33 @@
 Newest first. One entry per meaningful change.
 
 ## 2026-12-17 Hermes Agent
+- [BL-004] **feat(server): the print backend, the printer list and the command line** (S03).
+  - `crates/rusty-proto/src/options.rs`: the print options that travel next to the document.
+    Every value is an enum, and the number of copies is checked.
+  - `crates/rusty-server/src/backend/mod.rs`: the `PrintBackend` trait and the **supervisor**.
+    The paper of the printer wins over the paper that was asked for, the duplex support of the
+    printer wins over the duplex that was asked for, the copies are always honoured. Every
+    change is returned, so it can be shown to the user and stored with the job.
+  - `crates/rusty-server/src/backend/sumatra.rs`: the SumatraPDF backend, with a timeout that
+    kills the process.
+  - `crates/rusty-server/src/backend/fake.rs`: the fake backend for Linux and CI.
+  - `crates/rusty-server/src/backend/powershell.rs`: the printers of the machine, read with
+    PowerShell and JSON.
+  - `crates/rusty-server/src/bin/rusty-cli.rs`: `printers --json` and `print`.
+  - `tools/s03/**` and `third_party/README.md`: the manual test on Windows, and how to get
+    SumatraPDF.
+  - **The tokens of SumatraPDF were taken from its documentation, not guessed:** the copies are
+    `3x` and not `copies=3`, and the duplex is `duplexlong` (long edge) or `duplexshort`.
+  - The `fit` token is always sent, so a document is scaled onto the paper and never cropped.
+  - Verification: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -D
+    warnings`, `cargo test --workspace` (18 suites green), the Windows GNU release build, and the
+    command line was run on Linux: `printers`, `print` with every option, and the two paths of
+    error.
+  - **Not done: the Windows run.** The acceptance of S03 wants a PDF out of the printer. The
+    package is `/home/ubuntu/azalea-projects/s03-print.zip`; `SumatraPDF.exe` (GPLv3, so it is
+    not in the package) has to be put next to `rusty-cli.exe` first.
+
+## 2026-12-17 Hermes Agent
 - [BL-014] **WINDOWS 11 IS PROVEN** (run 7, `result_569`). `DESKTOP-3T8SQQ6`, Windows 11 Pro
   10.0.26300 build 26300, admin. The whole Plan C chain works on Windows 11 with no change at
   all: the file port was accepted, the printer was made on it, `Set-PrintConfiguration` wrote A4

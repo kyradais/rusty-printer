@@ -9,7 +9,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-001 | FEATURE | P1 | Workspace scaffold | S00 | DONE | Hermes Agent | 2026-12-16 |
 | BL-002 | FEATURE | P1 | `rusty-ipp`: minimal IPP codec | S01 | DONE | Hermes Agent | 2026-12-16 |
 | BL-003 | FEATURE | P0 | Loopback IPP spike (GATE) — **CLOSED, the path did not survive** | S02 | DONE | Hermes Agent | 2026-12-16 |
-| BL-004 | FEATURE | P1 | PrintBackend, printer list, SumatraPDF printing | S03 | PROPOSED | - | 2026-12-16 |
+| BL-004 | FEATURE | P1 | PrintBackend, printer list, SumatraPDF printing | S03 | IN_PROGRESS | Hermes Agent | 2026-12-17 |
 | BL-005 | FEATURE | P1 | Server core: config, DB, TLS, pairing | S04 | PROPOSED | - | 2026-12-16 |
 | BL-006 | FEATURE | P1 | Server job intake, queue, workers | S05 | PROPOSED | - | 2026-12-16 |
 | BL-007 | FEATURE | P1 | Client core (CLI): discover, pair, upload | S06 | PROPOSED | - | 2026-12-16 |
@@ -139,5 +139,35 @@ printer surviving a reboot and a driver uninstall needs the service, so it is pr
 ### BL-004 PrintBackend, printer list, SumatraPDF printing (S03)
 - Description: `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, PowerShell printer listing, `rusty-cli print`/`printers`.
 - Done criteria: `rusty-cli print --printer "Microsoft Print to PDF" file.pdf` produces a PDF; duplex/copies verified manually.
-- Related files: `crates/rusty-server/src/backend/**`, `crates/rusty-server/src/bin/rusty-cli.rs`
-- Status history: 2026-12-16: PROPOSED
+- Related files: `crates/rusty-server/src/backend/**`, `crates/rusty-server/src/bin/rusty-cli.rs`, `crates/rusty-proto/src/options.rs`, `tools/s03/**`, `third_party/README.md`
+- Status history: 2026-12-16: PROPOSED → 2026-12-17: READY (the human said "lanjut") → **IN_PROGRESS**
+
+**What is done (2026-12-17):**
+- `crates/rusty-proto/src/options.rs` — the print options that travel next to the document:
+  `PrintOptions`, `PrintSides`, `PrintColor`, `PrintMedia`, `PrintOrientation`. Every value is an
+  enum, and the number of copies is checked.
+- `crates/rusty-server/src/backend/mod.rs` — the `PrintBackend` trait, `PrinterInfo`, `PrintError`,
+  `PrintResult`, and the **supervisor** (`supervise`): the paper of the printer wins over the
+  paper that was asked for, the duplex support of the printer wins over the duplex that was
+  asked for, the copies are always honoured, and the colour is only forced when the profile
+  says so. Every change is returned, so it can be shown to the user.
+- `crates/rusty-server/src/backend/sumatra.rs` — `SumatraBackend`. It builds
+  `-print-to <printer> -print-settings <settings> -silent <document>`, and the timeout kills the
+  process when the print takes too long.
+- `crates/rusty-server/src/backend/fake.rs` — `FakePrintBackend`, for Linux and CI.
+- `crates/rusty-server/src/backend/powershell.rs` — the printers of the machine, read with
+  PowerShell and JSON. The papers and the duplex come from the DEVMODE of each printer.
+- `crates/rusty-server/src/bin/rusty-cli.rs` — `printers --json` and `print`.
+- `tools/s03/**` — the manual test on a real Windows machine, and the package
+  `/home/ubuntu/azalea-projects/s03-print.zip`.
+
+**The tokens of SumatraPDF were taken from the documentation of SumatraPDF itself**, not guessed:
+the number of copies is `3x` and not `copies=3`, and the duplex is `duplexlong` for the long
+edge and `duplexshort` for the short one. The `fit` token is always sent, so a document is
+scaled onto the paper and never cropped.
+
+**What is still missing:** the **Windows run**. The acceptance of S03 says
+`rusty-cli print --printer "Microsoft Print to PDF" file.pdf` has to produce a PDF, and that
+needs Windows. So BL-004 is **IN_PROGRESS**, not DONE. The package is
+`/home/ubuntu/azalea-projects/s03-print.zip`; `SumatraPDF.exe` has to be put next to
+`rusty-cli.exe` first, because it is GPLv3 and it is not ours to redistribute.

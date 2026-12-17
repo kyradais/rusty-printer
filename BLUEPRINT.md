@@ -135,7 +135,7 @@ Both apps stay running in the background with a tray icon.
 | Logging | `tracing` + file appender | Never log tokens, PINs or document contents. |
 | Errors | `thiserror` (libs), `anyhow` (bins) | |
 | Printing on server | **SumatraPDF.exe** as a child process (`-print-to`, `-print-settings`, `-silent`) | Separate process, GPLv3 license file bundled. Behind the `PrintBackend` trait so it can be replaced. |
-| Printer list on server | PowerShell `Get-Printer \| ConvertTo-Json` | No Win32 enumeration code. |
+| Printer list on server | PowerShell `Get-Printer | ConvertTo-Json`, plus `Get-PrintConfiguration` for the papers and the duplex | No Win32 enumeration code. The papers and the duplex come from the DEVMODE of each printer, because the supervisor of 5.4 needs them. |
 | Printer install on client | PowerShell `Add-PrinterPort` (a file path) + `Add-Printer` with the *Microsoft Print To PDF* driver, and `Remove-Printer` | decided in S02, see §5.6 |
 | Job intake on client | A file in the client spool that the service watches | decided in S02, see §5.5 |
 | Print options | Travel next to the document in the `X-Options` header; the server reassembles them | see §5.1 and §5.4 |
@@ -246,7 +246,16 @@ On start, jobs left in `printing` go back to `queued` (or `failed` after N attem
 
 - One worker task per enabled profile. FIFO by job id. One job at a time.
 - `trait PrintBackend { fn list_printers() -> Vec<PrinterInfo>; fn print(printer, file, format, options) -> Result<()>; }`
-- `SumatraBackend`: `SumatraPDF.exe -print-to "<printer>" -print-settings "<settings>" -silent <file>`; settings map: `copies` → `Nx`, `sides` → `duplex` / `duplexshort` / `simplex`, `media` → `paper=A4` etc., `color` → `color` / `monochrome`, `orientation` → `landscape` / `portrait`. Timeout per job (configurable); kill the process on timeout.
+- `SumatraBackend`: `SumatraPDF.exe -print-to "<printer>" -print-settings "<settings>" -silent <file>`.
+  The settings are the tokens of the **documentation of SumatraPDF itself**, and the case matters:
+  - `copies` -> `3x` (the number of copies is a token of its own, **not** `copies=3`)
+  - `sides` -> `simplex` / `duplexlong` (long edge) / `duplexshort` (short edge)
+  - `media` -> `paper=A4`, `paper=letter`, `paper=legal`, `paper=A3`, `paper=A5`, `paper=A6`,
+    `paper=A2`, `paper=tabloid`, `paper=statement`, `paper=auto`
+  - `color` -> `color` / `monochrome`
+  - `orientation` -> `portrait` / `landscape`
+  - `fit` is **always** sent, so the document is scaled onto the paper and never cropped.
+  Timeout per job (configurable); kill the process on timeout.
 - `FakePrintBackend`: copies the file to an output folder (used on Linux/CI and for queue tests).
 - The document format is **always PDF**: the client sends what the *Microsoft Print To PDF* driver wrote. A body that is not a PDF is rejected with a clear reason, never converted on the server.
 - **The backend is the supervisor** (see §5.1). It knows what the real printer can do, so it overrides the request:
@@ -470,7 +479,10 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 #### S03 — PrintBackend, printer list, SumatraPDF printing
 - **Read:** §4, §5.4.
 - **Write:** `crates/rusty-server/src/backend/{mod.rs,sumatra.rs,fake.rs,powershell.rs}`, `crates/rusty-server/src/bin/rusty-cli.rs` (or a `cli` subcommand), `docs/SPIKE-RESULTS.md` (append), `third_party/README.md` (how to obtain SumatraPDF; do not commit the binary unless the human decides).
-- **Specification:** `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, printer listing via PowerShell JSON. CLI: `printers --json` and `print --printer "<name>" file.pdf --copies N --sides duplex|duplexshort|simplex --color color|monochrome --media A4`. Unit tests for the options → Sumatra settings mapping (runnable on Linux).
+- **Specification:** `PrintBackend` trait, `SumatraBackend`, `FakePrintBackend`, printer listing via PowerShell JSON. CLI: `printers --json` and `print --printer "<name>" file.pdf --copies N --sides duplex|duplexshort|simplex --color color|monochrome --media A4`. Unit tests for the options -> Sumatra settings mapping (runnable on Linux).
+- **What was built (2026-12-17):** `crates/rusty-proto/src/options.rs` (the options that travel next to the document), `crates/rusty-server/src/backend/{mod,sumatra,fake,powershell}.rs`, `crates/rusty-server/src/bin/rusty-cli.rs`, `tools/s03/**`, `third_party/README.md`.
+- **The tokens of SumatraPDF were taken from its documentation, not guessed.** The number of copies is `3x` and not `copies=3`, and the duplex is `duplexlong` for the long edge and `duplexshort` for the short one. `fit` is always sent, so a document is scaled onto the paper and never cropped.
+- **Still missing: the Windows run.** The acceptance below needs Windows. The package is `/home/ubuntu/azalea-projects/s03-print.zip`.
 - **Acceptance:** `rusty-cli print --printer "Microsoft Print to PDF" file.pdf` produces a PDF; on a real printer, duplex and copies work (manual test).
 - **Verify:** unit tests + manual test; record results in PROGRESS.
 - **Do not:** add networking, database or UI.
