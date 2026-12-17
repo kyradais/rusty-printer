@@ -24,8 +24,8 @@ proven on Linux.**
 - 14 integration tests in `crates/rusty-server/tests/api_s05.rs`.
 - **Still open: the run on a real Windows**, where the backend is SumatraPDF and not the fake one
   that writes the document into a folder. The package is ready:
-  `/home/ubuntu/azalea-projects/s05-print.zip` (3244921 bytes, sha256
-  `e4c56523c934078152ac9185d374cb54bca62b62bd786521955d3cfad8c42d26`), with `run-s05.cmd` for
+  `/home/ubuntu/azalea-projects/s05-print.zip` (3245623 bytes, sha256
+  `7cbdd278442a9d330fdf9f6955b340c7a3db025715bcb1d5e3ee3668b78867d8`), with `run-s05.cmd` for
   the automatic run and `README-WINDOWS.md` for the manual one. The commit of the package is
   `d6cb135`.
 - **The second run on Windows stopped at the first job.** The pairing worked, and the JSON
