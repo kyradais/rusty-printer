@@ -37,9 +37,9 @@ function Test-Component($name) {
 Write-Section "the state before the repair"
 foreach ($file in @("ippmon.dll", "ippclass.dll", "inetpp.dll", "inetppui.dll", "tcpmon.dll")) {
     if (Test-Component $file) {
-        Write-Output "  $file: there"
+        Write-Output "  ${file}: there"
     } else {
-        Write-Output "  $file: MISSING"
+        Write-Output "  ${file}: MISSING"
     }
 }
 $feature = "Printing-Foundation-InternetPrinting-Client"
@@ -89,9 +89,9 @@ Write-Section "the state after the repair"
 $missing = $false
 foreach ($file in @("ippmon.dll", "ippclass.dll", "inetpp.dll", "inetppui.dll")) {
     if (Test-Component $file) {
-        Write-Output "  $file: there"
+        Write-Output "  ${file}: there"
     } else {
-        Write-Output "  $file: MISSING"
+        Write-Output "  ${file}: MISSING"
         $missing = $true
     }
 }

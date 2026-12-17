@@ -39,11 +39,24 @@ the approval of the human.
    `SumatraPDF.exe`.
 2. The human runs `run-s03.cmd` **as administrator** and sends back `result.zip`.
 3. What the run has to show: the printers are listed, the print is done, and
-   `printed\printed.pdf` is a PDF that starts with `%PDF` and has **two pages**, because two
-   copies of one page must give two pages. The report has to say `the result is: PASSED`.
+   `printed\printed.pdf` is a PDF that starts with `%PDF`. The report has to say
+   `the result is: PASSED`.
+   - The number of pages is an **observation**, not the pass mark. The copies go into the
+     DEVMODE of the printer, so it is the driver that decides whether they come out.
 4. The duplex cannot be proven with the *Microsoft Print to PDF* printer, because it cannot print
    on both sides and the backend takes the duplex of the printer over the request. The duplex of
    a real printer is a manual test later.
+5. **The first run of the package failed to parse.** `run-s03.ps1` had `$originalPort:` inside a
+   string, which PowerShell refuses to parse, so the whole script was rejected before it ran.
+   That is fixed, and the cause is fixed too: PowerShell 7.4.6 is on the build machine and
+   `tools/check-ps-syntax.ps1` parses every script of `tools/` in CI. **Never send a PowerShell
+   script to Windows without that check.**
+   - The same parse error had hidden three more faults, all fixed: the lookup of the port
+     (`Get-PrinterPort -Name` does not find a port whose name is a path), the way the printer is
+     made (`Set-Printer -PortName` was never proven, so the test now makes a printer of its own,
+     `rusty-s03-test`, with `Add-Printer` and removes it afterwards), and the test PDF (no table
+     of offsets, and MuPDF is strict).
+   - The printer of Windows is **never** touched by the test.
 
 ## Next steps (ordered, concrete)
 

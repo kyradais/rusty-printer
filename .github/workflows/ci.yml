@@ -29,6 +29,8 @@ jobs:
         run: cargo test --workspace
       - name: Build
         run: cargo build --workspace
+      - name: PowerShell syntax check
+        run: pwsh -NoProfile -File tools/check-ps-syntax.ps1
 
   windows:
     name: build (windows-latest)
@@ -46,3 +48,6 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      - name: PowerShell syntax check
+        shell: pwsh
+        run: ./tools/check-ps-syntax.ps1

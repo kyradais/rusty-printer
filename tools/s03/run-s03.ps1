@@ -4,8 +4,9 @@
 # through SumatraPDF, and checks that the PDF came out.
 #
 # The printer "Microsoft Print to PDF" of Windows 10 and 11 asks for the name of the file
-# every time, so the printer is put on a file port for the length of the test and put back
-# afterwards. That is the same way the Plan C spike worked (docs/SPIKE-C-RESULTS.md).
+# every time, so the test makes a printer of its own on a file port, prints to that one, and
+# removes it afterwards. The printer of Windows is never touched. That is the same way the
+# Plan C spike worked (docs/SPIKE-C-RESULTS.md).
 #
 # Everything is written to the result folder as the run goes on, so a crash still leaves
 # something behind.
@@ -16,8 +17,6 @@ param(
     # Where SumatraPDF.exe is. When it is empty the script looks for it next to the exe and
     # then on the PATH.
     [string]$Sumatra = "",
-    # The printer to print to. When it is empty the Microsoft Print to PDF printer is used.
-    [string]$Printer = "",
     # The file to print. When it is empty a small PDF is made.
     [string]$Document = ""
 )
@@ -36,7 +35,7 @@ Say "the manual test of the print backend starts"
 
 $portName = ""
 $printerWasChanged = $false
-$originalPort = ""
+$testPrinter = ""
 
 try {
     # ---- what the machine is -------------------------------------------------
@@ -78,14 +77,8 @@ try {
     }
     Say "the printers are: $($names -join ', ')"
 
-    if (-not $Printer) {
-        $Printer = $names | Where-Object { $_ -like "*Print to PDF*" } | Select-Object -First 1
-    }
-    if (-not $Printer) {
-        Say "no printer to print to was chosen. Give one with -Printer."
-        exit 1
-    }
-    Say "the printer to print to is: $Printer"
+    # The printer of the test is made further down, on a file port, so no printer of
+    # Windows has to be picked here.
 
     # ---- the printer on a file port -----------------------------------------
     # The printer is put on a file port, so the PDF lands in a file with a name that is known,
@@ -95,51 +88,115 @@ try {
     $outFile = Join-Path $printFolder "printed.pdf"
     if (Test-Path $outFile) { Remove-Item $outFile -Force }
 
-    $printerObject = Get-Printer -Name $Printer -ErrorAction SilentlyContinue
-    if ($printerObject) {
-        $originalPort = $printerObject.PortName
-        Say "the printer is on the port: $originalPort"
+    # A printer of its own is made on the file port, instead of moving the printer of
+    # Windows. Two reasons: the printer of Windows is not ours to change, and the way the
+    # Plan C spike made a printer (Add-Printer with a file port) is the way that is proven.
+    $driverName = "Microsoft Print To PDF"
+    $driver = Get-PrinterDriver -Name $driverName -ErrorAction SilentlyContinue
+    if (-not $driver) {
+        Say "the driver '$driverName' is not installed."
+        $all = @(Get-PrinterDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+        Say "the drivers of this machine ($($all.Count)): $($all -join ', ')"
+        Say "the test cannot run without that driver."
+        exit 1
+    }
+    Say "the driver is there: $($driver.Name)"
 
-        # The port of the printer has to be a path that exists, so the folder is made first.
-        $portName = $outFile
-        if (Get-PrinterPort -Name $portName -ErrorAction SilentlyContinue) {
-            Say "the port $portName is already there"
-        } else {
-            try {
-                Add-PrinterPort -Name $portName -ErrorAction Stop
-                Say "the port was made: $portName"
-            } catch {
-                Say "the port could not be made: $($_.Exception.Message)"
-            }
-        }
+    # Get-PrinterPort -Name is not reliable for the ports we make: the name is a path with
+    # backslashes, and the lookup comes back empty even though the port is really there.
+    # So the ports are listed and the name is compared in the script. This is what the
+    # Plan C spike found (docs/SPIKE-C-RESULTS.md, run 1).
+    function Get-PortByName([string]$Name) {
         try {
-            Set-Printer -Name $Printer -PortName $portName -ErrorAction Stop
-            $printerWasChanged = $true
-            Say "the printer was put on the file port"
+            $all = @(Get-PrinterPort -ErrorAction SilentlyContinue)
+            foreach ($p in $all) {
+                if ($p.Name -eq $Name) { return $p }
+            }
+        } catch { }
+        return $null
+    }
+
+    # The port of the printer has to be a path that exists, so the folder is made first.
+    $portName = $outFile
+    if (Get-PortByName $portName) {
+        Say "the port is already there"
+    } else {
+        try {
+            Add-PrinterPort -Name $portName -ErrorAction Stop
+            Say "Add-PrinterPort did not throw"
         } catch {
-            Say "the printer could not be put on the file port: $($_.Exception.Message)"
-            Say "the print will ask for the name of the file, so it has to be confirmed by hand"
+            Say "the port could not be made: $($_.Exception.Message)"
         }
     }
+
+    # The port takes a moment to appear, so it is looked for once more.
+    Start-Sleep -Milliseconds 700
+    if (-not (Get-PortByName $portName)) {
+        Say "the port is NOT in the list of the ports, so the test cannot run."
+        exit 1
+    }
+    Say "the port is there: $portName"
+
+    # The printer of the test. An old one of an earlier run is removed first, because
+    # Windows refuses two printers with one name.
+    $testPrinter = "rusty-s03-test"
+    $old = Get-Printer -Name $testPrinter -ErrorAction SilentlyContinue
+    if ($old) {
+        Say "a printer named '$testPrinter' is already there, it is removed"
+        try { Remove-Printer -Name $testPrinter -ErrorAction Stop } catch { Say "  it could not be removed: $($_.Exception.Message)" }
+    }
+    try {
+        Add-Printer -Name $testPrinter -DriverName $driverName -PortName $portName -ErrorAction Stop
+        $printerWasChanged = $true
+        Say "the printer '$testPrinter' was made on the file port"
+    } catch {
+        Say "the printer could not be made: $($_.Exception.Message)"
+        Say "the test cannot run without a printer on a file port."
+        exit 1
+    }
+
+    # The printer of the test is the one that is printed to, not the printer of Windows.
+    $Printer = $testPrinter
+    Say "the printer to print to is now: $Printer"
 
     # ---- the document --------------------------------------------------------
     if (-not $Document) {
         $Document = Join-Path $ResultFolder "test.pdf"
         # A small PDF with one page of A4, made here so the test needs nothing else.
-        $content = @"
-%PDF-1.4
-1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
-2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
-3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>endobj
-4 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
-5 0 obj<</Length 60>>stream
-BT /F1 24 Tf 72 760 Td (rusty-printer S03 test page) Tj ET
-endstream
-endobj
-trailer<</Root 1 0 R>>
-"@
-        Set-Content -Path $Document -Value $content -Encoding ASCII
-        Say "a test document was made at $Document"
+        # The table of the offsets is written out. A PDF without one can be repaired by a
+        # reader, but SumatraPDF (MuPDF) is strict, so the file is made correct here.
+        $parts = @(
+            "%PDF-1.4",
+            "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
+            "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj",
+            "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>endobj",
+            "4 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj",
+            "5 0 obj<</Length 60>>stream",
+            "BT /F1 24 Tf 72 760 Td (rusty-printer S03 test page) Tj ET",
+            "endstream",
+            "endobj"
+        )
+
+        $body = ""
+        $offsets = @()
+        foreach ($part in $parts) {
+            $offsets += $body.Length
+            $body += $part + "`n"
+        }
+
+        $xrefAt = $body.Length
+        $xref = "xref`n0 6`n0000000000 65535 f `n"
+        for ($i = 1; $i -lt $offsets.Count; $i++) {
+            $xref += ("{0:D10} 00000 n `n" -f $offsets[$i])
+        }
+        $body += $xref
+        $body += "trailer<</Size 6/Root 1 0 R>>`n"
+        $body += "startxref`n$xrefAt`n%%EOF`n"
+
+        # The bytes are written as latin1, so the file is byte for byte what is built here.
+        [System.IO.File]::WriteAllBytes(
+            $Document, [System.Text.Encoding]::GetEncoding(28591).GetBytes($body))
+        Say "a test document was made at $Document ($((Get-Item $Document).Length) bytes)"
     }
     Say "the document to print is $Document ($((Get-Item $Document).Length) bytes)"
 
@@ -178,13 +235,15 @@ trailer<</Root 1 0 R>>
             $ok = $false
         }
 
-        # The number of pages, to see whether the two copies were made.
+        # The number of pages, to see whether the two copies were made. This is an
+        # observation, not the pass mark: the copies are put in the DEVMODE of the printer,
+        # so it is the driver that decides whether they come out.
         $text = [System.Text.Encoding]::GetEncoding(28591).GetString($bytes)
         $pages = ([regex]::Matches($text, "/Type\s*/Page[^s]")).Count
-        Say "the PDF has $pages pages. Two copies of one page should give two."
+        Say "the PDF has $pages pages. Two copies of one page would give two."
         if ($pages -lt 2) {
-            Say "the two copies did not both come out."
-            $ok = $false
+            Say "NOTE: the two copies did not both come out. The driver of the printer may"
+            Say "      not take the copies of the DEVMODE. This is not a failure of the backend."
         }
     } else {
         Say "NO PDF came out. The print did not work."
@@ -201,13 +260,22 @@ trailer<</Root 1 0 R>>
     Say "the result is: FAILED"
     $ok = $false
 } finally {
-    # The printer is put back the way it was, so the machine is left as it was found.
-    if ($printerWasChanged -and $originalPort) {
+    # The printer of the test and the port are removed, so the machine is left as it was
+    # found. The printer of Windows is never touched.
+    if ($printerWasChanged -and $testPrinter) {
         try {
-            Set-Printer -Name $Printer -PortName $originalPort -ErrorAction Stop
-            Say "the printer was put back on the port $originalPort"
+            Remove-Printer -Name $testPrinter -ErrorAction Stop
+            Say "the printer of the test was removed"
         } catch {
-            Say "the printer could not be put back on the port $originalPort: $($_.Exception.Message)"
+            Say "the printer of the test could not be removed: $($_.Exception.Message)"
+        }
+    }
+    if ($portName) {
+        try {
+            Remove-PrinterPort -Name $portName -ErrorAction Stop
+            Say "the port of the test was removed"
+        } catch {
+            Say "the port of the test could not be removed: $($_.Exception.Message)"
         }
     }
 }

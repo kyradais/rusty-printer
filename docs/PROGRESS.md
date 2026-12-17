@@ -33,6 +33,13 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     `rusty-proto`, and `rusty-cli printers --json` / `rusty-cli print`.
   - The tokens of SumatraPDF were taken from the documentation of SumatraPDF, not guessed.
   - The manual test and the package `/home/ubuntu/azalea-projects/s03-print.zip` are ready.
+  - The first Windows run failed to parse: `run-s03.ps1` had `$originalPort:` in a string,
+    so the whole script was refused before it ran. It is fixed, and PowerShell is now on the
+    build machine: `tools/check-ps-syntax.ps1` parses every script of `tools/` and runs in CI.
+  - Three more faults that the parse error had hidden are fixed too: the lookup of the port
+    (`Get-PrinterPort -Name` does not find a port whose name is a path), the way the printer
+    is made (`Set-Printer -PortName` was never proven, so the test makes a printer of its own
+    with `Add-Printer`), and the test PDF (no table of offsets, and MuPDF is strict).
   - **What is missing: the Windows run.** The acceptance of S03 wants a PDF that comes out of
     the printer, and that needs Windows. So S03 is not done yet.
 

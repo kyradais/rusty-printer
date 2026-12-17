@@ -2,6 +2,31 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-004 — the first Windows run of the print backend failed to parse
+
+The run gave nothing: `run-s03.ps1` had a parser error, so the whole script was refused
+before a single line ran.
+
+- `run-s03.ps1`: `$originalPort:` inside a string was a parse error in PowerShell. It is
+  `${originalPort}` now.
+- `repair-printing-components.ps1`: the same mistake with `$file:`. It is `${file}` now.
+- The parser was the reason nothing was found, and it was never run on the build machine.
+  PowerShell 7.4.6 is now installed here and `tools/check-ps-syntax.ps1` parses every
+  script of `tools/`. It runs in CI, on Linux and on Windows.
+- `run-s03.ps1` had three more faults that the parse error had hidden:
+  - it used `Get-PrinterPort -Name`, which does not find a port whose name is a path. The
+    ports are listed and the name is compared instead, the way the Plan C spike does it;
+  - it moved the printer of Windows with `Set-Printer -PortName`. That way was never
+    proven. The test now makes a printer of its own (`rusty-s03-test`) on the file port
+    with `Add-Printer`, the way the spike does it, and removes it afterwards. The printer
+    of Windows is never touched;
+  - the test PDF had no table of offsets. SumatraPDF (MuPDF) is strict, so the offsets are
+    written out now. The file was checked with `pdfinfo`: one page, A4, the text readable.
+- The number of pages is an observation now, not the pass mark: the copies go into the
+  DEVMODE of the printer, so it is the driver that decides whether they come out.
+- The package is built again: `~/azalea-projects/s03-print.zip`. The first build of it
+  did not replace the old zip, because the archive name already had the `.zip`.
+
 ## 2026-12-17 Hermes Agent
 - [BL-004] **feat(server): the print backend, the printer list and the command line** (S03).
   - `crates/rusty-proto/src/options.rs`: the print options that travel next to the document.

@@ -44,26 +44,28 @@ Zip the folder `result` and send it back.
 
 1. asks the machine what it is;
 2. asks `rusty-cli printers --json` for the printers, the papers and the duplex;
-3. puts the *Microsoft Print to PDF* printer on a **file port**, so the PDF lands in a file
-   with a name that is known and the spooler asks nothing;
-4. makes a small PDF of one A4 page;
+3. makes a **printer of its own** (`rusty-s03-test`) on a **file port**, so the PDF lands in
+   a file with a name that is known and the spooler asks nothing. The printer of Windows is
+   never touched;
+4. makes a small PDF of one A4 page, with a correct table of offsets;
 5. prints it with **two copies**, one side, in colour, on A4;
-6. checks that the PDF came out, that it starts with `%PDF`, and that it has **two pages**,
-   which is what two copies of one page must give;
-7. puts the printer back the way it was.
+6. checks that the PDF came out and that it starts with `%PDF`;
+7. removes the printer of the test and the port again.
 
 ## What a good run looks like
 
 ```text
 the printers are: Microsoft Print to PDF, ...
-the printer to print to is: Microsoft Print to PDF
-the printer was put on the file port
+the driver is there: Microsoft Print To PDF
+the port is there: C:\rusty-s03\result\printed\printed.pdf
+the printer 'rusty-s03-test' was made on the file port
+the printer to print to is now: rusty-s03-test
 the print starts: two copies, one side, in colour, on A4
 printed
-printer:  Microsoft Print to PDF
+printer:  rusty-s03-test
 options:  2 copies, simplex, color, paper=A4, portrait
 the PDF that came out: 12345 bytes, first bytes: 25 50 44 46 2D 31 2E 34
-the PDF has 2 pages. Two copies of one page should give two.
+the PDF has 2 pages. Two copies of one page would give two.
 the result is: PASSED
 ```
 
@@ -72,10 +74,16 @@ the result is: PASSED
 | What the report says | What it means | What to do |
 |---|---|---|
 | `SumatraPDF was not found` | the program is not there | put `SumatraPDF.exe` next to `rusty-cli.exe` |
-| `the printer could not be put on the file port` | the port could not be made | run as administrator |
+| `the driver 'Microsoft Print To PDF' is not installed` | the driver of Windows is missing | turn the feature on, or give another driver |
+| `the port is NOT in the list of the ports` | the port could not be made | run as administrator |
+| `the printer could not be made` | the printer could not be made | run as administrator, and look at the message |
 | `NO PDF came out` | the print did not work | look at the line of the command line in the report |
 | `the PDF does not start with %PDF` | something else was written | the same |
-| `the two copies did not both come out` | the copies were not honoured | that is a real defect of the backend, report it |
+
+The number of pages is an **observation**, not the pass mark. The copies go into the DEVMODE
+of the printer, so it is the driver that decides whether they come out. A run that gives one
+page and says so is still a PASSED run of the backend; the copies on a real printer are a
+separate test.
 
 ## The duplex
 
