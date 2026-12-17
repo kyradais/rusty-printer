@@ -81,6 +81,31 @@ print system itself. Use it before guessing again.
 **The Windows run of the package passed.** SumatraPDF left with the code 0, the PDF came out
 whole with 603063 bytes and `%PDF-1.7`, and two copies of one page made two pages.
 
+**The run of the new package failed at the very first step: the process died without a
+word.** The error was empty and the exit code was not zero, and that is the shape of a
+process that died, and not of a script that failed. The reason was the buffer of the sizes of
+the papers: the print system writes a `POINT` per paper, and a `POINT` is two `LONG`, so
+every paper takes eight bytes and not four. The buffer was four bytes per paper, the print
+system overran it, and the process was killed. The buffer is eight bytes per paper now, and
+the numbers are read as two `Int32`.
+
+Two things were done so that this cannot be silent again: the exit code is written down when
+the script dies without saying anything, and the error of the program and its answer are kept
+apart in the test script, because they were mixed with `2>&1` and the error line came in the
+way of the JSON.
+
+**The diagnostic measured every printer of the machine**, and the counts of the papers, the
+names and the sizes are the same for all of them, so SumatraPDF will not give up on any of
+them: `EPSON L3210 Series` 28, `EPSON L360 Series` 22, `EPSON L3210 Series` (network) 28,
+`Microsoft Print to PDF` 10, `Microsoft XPS Document Writer` 107, `Fax` 69,
+`OneNote (Desktop)` 10, `OneNote for Windows 10` 2, `rusty-printer kasir` 10,
+`rusty-printer struk` 10.
+
+**The duplex is 0 for every printer**, and the `Fax` answers -1, which is the sign that the
+print system could not answer. Whether a printer can print on both sides on its own is not
+answered by the driver, and it has to be answered by a test on the printer itself, with paper
+and a pair of hands.
+
 **The papers are there now.** Every one of the ten printers of the machine has them, and
 `abilities_error` is `null` for all of them, so the print system answered every time. The
 real printers say A4, A6, A5, Letter, Legal, A3, A2.

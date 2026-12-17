@@ -123,9 +123,16 @@ try {
 
     # ---- the printers --------------------------------------------------------
     Say "the printers of the machine:"
-    $printersRaw = & $cli printers --json 2>&1
+    # The error of the program is kept apart from its answer. When the two are mixed, the
+    # error line comes in the way of the JSON, and the JSON cannot be read at all.
+    $stderrFile = Join-Path $outDir "rusty-cli-printers.err"
+    $printersRaw = & $cli printers --json 2> $stderrFile
+    $printersErr = ""
+    if (Test-Path $stderrFile) { $printersErr = (Get-Content $stderrFile -Raw) }
     Add-Content -Path $report -Value ($printersRaw | Out-String)
+    if ($printersErr) { Add-Content -Path $report -Value ("the program said: " + $printersErr) }
     $printersRaw | ForEach-Object { Say "  $_" }
+    if ($printersErr) { Say ("  the program said: {0}" -f $printersErr.Trim()) }
 
     $names = @()
     try {

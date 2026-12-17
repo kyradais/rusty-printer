@@ -240,6 +240,27 @@ foreach ($name in $toMeasure) {
                 }
             }
 
+            # The size of every paper. DC_PAPERSIZE gives an array of POINT, and a POINT is
+            # two LONG, so every paper takes eight bytes and not four. A buffer of four bytes
+            # per paper is too small, the print system writes eight bytes into it, and the
+            # process dies without a word.
+            if ($sizeCount -gt 0 -and $sizeCount -eq $count) {
+                $buf = [Runtime.InteropServices.Marshal]::AllocHGlobal($sizeCount * 8)
+                try {
+                    $got = [DevMode]::DeviceCapabilities($name, $null, 3, $buf, [IntPtr]::Zero)
+                    $list = @()
+                    for ($i = 0; $i -lt $got; $i++) {
+                        $at = $i * 8
+                        $w = [Runtime.InteropServices.Marshal]::ReadInt32($buf, $at)
+                        $h = [Runtime.InteropServices.Marshal]::ReadInt32($buf, $at + 4)
+                        $list += ("{0}x{1}" -f $w, $h)
+                    }
+                    Say ("  '{0}': the sizes are {1}" -f $name, ($list -join ' | '))
+                } finally {
+                    [Runtime.InteropServices.Marshal]::FreeHGlobal($buf)
+                }
+            }
+
             # DC_DUPLEX is 7. The number 6 is DC_BINS, the number of the paper trays.
             $duplexWays = [DevMode]::DeviceCapabilities($name, $null, 7, [IntPtr]::Zero, [IntPtr]::Zero)
             Say ("  '{0}': DC_DUPLEX is {1}" -f $name, $duplexWays)

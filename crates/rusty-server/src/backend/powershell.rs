@@ -104,6 +104,8 @@ function Get-PrinterAbilities([string]$Name) {
         $names = @()
         $nameCount = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_PAPERNAMES, [IntPtr]::Zero, [IntPtr]::Zero)
         $sizeCount = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_PAPERSIZE, [IntPtr]::Zero, [IntPtr]::Zero)
+        # The number that is -1 is the sign that the print system could not answer. Nothing is
+        # written into a buffer then, and nothing is read from it.
         if ($nameCount -gt 0 -and $nameCount -eq $count) {
             # Every name has a room of 64 characters. The names come one after the other.
             $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal($nameCount * 64 * 2)
@@ -119,17 +121,22 @@ function Get-PrinterAbilities([string]$Name) {
                 [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)
             }
         }
-        # The size of every paper, in tenths of a millimeter, as a pair of numbers.
+        # The size of every paper, as a pair of numbers.
+        #
+        # DC_PAPERSIZE gives an array of POINT, and a POINT is two LONG, so every paper takes
+        # eight bytes and not four. A buffer of four bytes per paper is too small, the print
+        # system writes eight bytes into it, and the process dies without a word. That is
+        # what happened: the list of the printers failed with an empty error.
         $sizes = @()
         if ($sizeCount -gt 0 -and $sizeCount -eq $count) {
-            $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal($sizeCount * 4)
+            $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal($sizeCount * 8)
             try {
                 $got = [RustyPrint]::DeviceCapabilities($Name, $null, $DC_PAPERSIZE, $buffer, [IntPtr]::Zero)
                 if ($got -gt 0) {
                     for ($i = 0; $i -lt $got; $i++) {
-                        $at = $i * 4
-                        $w = [Runtime.InteropServices.Marshal]::ReadInt16($buffer, $at)
-                        $h = [Runtime.InteropServices.Marshal]::ReadInt16($buffer, $at + 2)
+                        $at = $i * 8
+                        $w = [Runtime.InteropServices.Marshal]::ReadInt32($buffer, $at)
+                        $h = [Runtime.InteropServices.Marshal]::ReadInt32($buffer, $at + 4)
                         $sizes += ("{0}x{1}" -f $w, $h)
                     }
                 }
@@ -325,9 +332,20 @@ fn run_script(path: &std::path::Path) -> Result<Vec<PrinterInfo>, PrintError> {
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        let reason = stderr.trim();
+        if reason.is_empty() {
+            // The script died without a word. That happens when the print system writes more
+            // into a buffer than the buffer can hold, and the process is killed. So the
+            // number of the exit is written down, and the empty error is not left alone.
+            return Err(PrintError::Failed(format!(
+                "the list of the printers failed: the script died with the exit code {} and \
+                 said nothing",
+                output.status.code().unwrap_or(-1)
+            )));
+        }
         return Err(PrintError::Failed(format!(
             "the list of the printers failed: {}",
-            stderr.trim()
+            reason
         )));
     }
 

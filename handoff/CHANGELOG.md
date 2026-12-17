@@ -70,6 +70,64 @@ Three things were read out of the source of SumatraPDF 3.6.1, and they are in th
 
 The numbers of the capabilities were checked against `wingdi.h` of the mingw-w64 headers.
 
+### BL-004 — the process died without a word
+
+The Windows run of the new package failed at the very first step: the list of the printers
+failed with an empty error, and the print failed with the same empty error. The report said:
+
+```
+error: the print failed: the list of the printers failed:
+```
+
+The error was empty and the exit code was not zero. That is the shape of a process that died,
+and not of a script that failed. And the reason was in the buffer of the papers: the print
+system writes the size of every paper as a `POINT`, and a `POINT` is two `LONG`, so every
+paper takes **eight** bytes and not four. The buffer was four bytes per paper, so the print
+system wrote eight bytes into it, overran it, and killed the process.
+
+The size of the papers is now read with a buffer of eight bytes per paper, and the numbers are
+read as two `Int32`.
+
+Two things were done so that this cannot be silent again:
+
+- When the script dies without a word, the exit code is written down in the error. An empty
+  error is not left alone.
+- The error of the program and its answer are kept apart in the test script. They were mixed
+  with `2>&1`, and the error line came in the way of the JSON, so the JSON could not be read
+  at all and the report said "Invalid JSON primitive: error".
+
+**What the diagnostic proved meanwhile.** Every printer of the machine was measured, and the
+counts of the papers, the names of the papers and the sizes of the papers are the same for
+every one of them, so SumatraPDF will not give up on any of them:
+
+| Printer | papers | counts agree | DC_DUPLEX |
+|---|---|---|---|
+| `EPSON L3210 Series` | 28 | yes | 0 |
+| `\\19.77.27.237\\EPSON L360 Series` | 22 | yes | 0 |
+| `\\19.77.27.40\\EPSON L3210 Series` | 28 | yes | 0 |
+| `Microsoft Print to PDF` | 10 | yes | 0 |
+| `Microsoft XPS Document Writer` | 107 | yes | 0 |
+| `Fax` | 69 | yes | **-1** |
+| `OneNote (Desktop)` | 10 | yes | 0 |
+| `OneNote for Windows 10` | 2 | yes | 0 |
+| `rusty-printer kasir` | 10 | yes | 0 |
+| `rusty-printer struk` | 10 | yes | 0 |
+
+The names of the papers of the EPSON are the names of the driver, and they are what SumatraPDF
+matches exactly: `A4 210 x 297 mm`, `A6 105 x 148 mm`, `A5 148 x 210 mm`, `B5 182 x 257 mm`,
+`Letter 8.5 x 11 in (216 x 279 mm)`, `Legal 8.5 x 14 in (216 x 356 mm)`, `A3 297 x 420 mm`,
+`A2 420 x 594 mm`, `B4 257 x 364 mm`, `B3 364 x 515 mm`.
+
+**The duplex of the EPSON printers is 0.** That is what the driver of those printers says,
+and it is the same answer that SumatraPDF would get. Whether the printer can print on both
+sides on its own is not answered by this: the driver reports one way of printing, and what
+the printer can do with a sheet of paper is a fact about the printer, and not about the
+driver. It has to be answered by a test on the printer itself, and that test needs paper and
+a pair of hands.
+
+The `Fax` printer answers -1 for the duplex, and -1 is the sign that the print system could
+not answer at all.
+
 ### BL-004 — two wrong numbers, found in the source of SumatraPDF
 
 The tokens of SumatraPDF were checked against the source of SumatraPDF 3.6.1 and against the

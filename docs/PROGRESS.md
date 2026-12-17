@@ -62,10 +62,27 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     as the number of the `DMPAPER_*` list as well (`paperkind=9`), after the name.
   - The token `ignore-pdf-print-settings` belongs to SumatraPDF 3.7 and is not sent; the
     program that is used is 3.6.1.
-  - **The package is rebuilt:** `/home/ubuntu/azalea-projects/s03-print.zip`, 267154 bytes,
-    sha256 `2a8b6b44e4cd99a259be9465152a040616c8d14d39f783637c00908647699703`. The next
-    Windows run has to show the duplex of the EPSON printers, and the names of the papers as
-    the driver writes them.
+  - **The run of the new package FAILED at the first step: the process died without a word.**
+    The error was empty and the exit code was not zero. The reason was the buffer of the
+    sizes of the papers: the print system writes a `POINT` per paper, and a `POINT` is two
+    `LONG`, so every paper takes eight bytes and not four. The buffer was four bytes per
+    paper, the print system overran it, and the process was killed. The buffer is eight bytes
+    per paper now.
+  - **An empty error is not left alone any more:** the exit code is written down when the
+    script dies without saying anything. And the error of the program and its answer are kept
+    apart in the test script, because they were mixed with `2>&1` and the error line came in
+    the way of the JSON.
+  - **The diagnostic measured every printer of the machine.** The counts of the papers, the
+    names and the sizes are the same for all of them, so SumatraPDF will not give up on any:
+    `EPSON L3210 Series` 28, `EPSON L360 Series` 22, `EPSON L3210 Series` (network) 28,
+    `Microsoft Print to PDF` 10, `Microsoft XPS Document Writer` 107, `Fax` 69,
+    `OneNote (Desktop)` 10, `OneNote for Windows 10` 2, `rusty-printer kasir` 10,
+    `rusty-printer struk` 10.
+  - **The duplex is 0 for every printer**, and the `Fax` answers -1, which is the sign that
+    the print system could not answer. Whether a printer can print on both sides on its own
+    is not answered by the driver, and it has to be answered by a test on the printer itself.
+  - **The package is rebuilt:** `/home/ubuntu/azalea-projects/s03-print.zip`, 267815 bytes,
+    sha256 `18203b40f225ca18ff0368ef48c2ebdbcb12b3ebbc8b5f12e08253f019b066c6`.
   - `diagnose-printers.cmd` was added: it only reads, and writes down what the machine says
     about its printers from four places, so the next run tells instead of guessing.
   - **The Windows run of the package PASSED.** SumatraPDF left with the code 0, the PDF came
