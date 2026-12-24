@@ -702,6 +702,8 @@ try {
         foreach ($line in ($status.Out -split "`r?`n")) { if ($line.Trim()) { Say "  the service says: $line" } }
 
         Say "the service is started by the service manager of Windows"
+        # The start of the service is given a time, so a call that hangs does not stop the
+        # run. The manager of Windows gives up after thirty seconds anyway.
         $startService = Run-Client @("service", "start")
         if ($startService.Code -ne 0) {
             Say "the service cannot be started."
@@ -712,8 +714,13 @@ try {
         }
 
         # The service needs a moment to come up, and then its state has to be `running`.
+        # The manager of Windows waits thirty seconds for the answer of the service, and the
+        # service needs a moment on top of that to find the server and the profiles. So the
+        # run waits a good while, and the log of the service is shown while it waits, so a
+        # service that does not come up says why.
         $running = $false
-        for ($try = 1; $try -le 10; $try++) {
+        $serviceLog = "C:\ProgramData\RustyPrinter\client\client.log"
+        for ($try = 1; $try -le 30; $try++) {
             Start-Sleep -Seconds 1
             $status = Run-Client @("service", "status")
             foreach ($line in ($status.Out -split "`r?`n")) { if ($line.Trim()) { Say "  the service says: $line" } }
@@ -721,6 +728,17 @@ try {
             if ($status.Err) {
                 foreach ($line in ($status.Err -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } }
             }
+            # The log of the service is copied into the folder of the run, so it can be
+            # looked at afterwards.
+            if (Test-Path $serviceLog) {
+                Copy-Item -Path $serviceLog -Destination (Join-Path $result "client-service.log") -Force -ErrorAction SilentlyContinue
+            }
+        }
+        if (-not $running -and (Test-Path $serviceLog)) {
+            Say "the log of the service is at $serviceLog"
+            Copy-Item -Path $serviceLog -Destination (Join-Path $result "client-service.log") -Force -ErrorAction SilentlyContinue
+            $lines = @(Get-Content $serviceLog -Tail 20 -ErrorAction SilentlyContinue)
+            foreach ($line in $lines) { if ($line.Trim()) { Say "  the service wrote: $line" } }
         }
         Check "the service is running" $running
         if ($running) {

@@ -422,25 +422,51 @@ pub fn install(
     })?;
 
     let out = run_powershell(&install_script(printer_name, &port))?;
-    let mut name = printer_name.to_string();
-    let mut port_name = port.to_string_lossy().to_string();
-    for line in out.lines() {
-        let line = line.trim();
-        if line == "PRINTER_OK" {
-            continue;
-        }
-        if name == printer_name && !line.is_empty() {
-            name = line.to_string();
-            continue;
-        }
-        if port_name == port.to_string_lossy() && !line.is_empty() {
-            port_name = line.to_string();
-        }
-    }
+    let (name, port_name) = take_name_and_port(&out, printer_name, &port.to_string_lossy());
     Ok(InstalledPrinter {
         name,
         port: port_name,
     })
+}
+
+/// Take the name of the printer and the name of the port out of what the script said.
+///
+/// The script of the install says three things: the word `PRINTER_OK`, the name of the
+/// printer that Windows made, and the name of the port it made. The name and the port are
+/// taken by the place they have in the list, and not by a comparison with the name that was
+/// asked for.
+///
+/// The reason is the name of the port. It is a path, and a path has a backslash in it, and
+/// Windows does not allow a backslash in the name of a printer. So when the name of the
+/// port was taken for the name of the printer, the printer could never be taken away again,
+/// and the run said that the printer was still there.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn take_name_and_port(out: &str, printer_name: &str, port: &str) -> (String, String) {
+    let mut name = printer_name.to_string();
+    let mut port_name = port.to_string();
+    let mut seen_ok = false;
+    let mut after: Vec<&str> = Vec::new();
+    for line in out.lines().map(|line| line.trim()) {
+        if line.is_empty() {
+            continue;
+        }
+        if line == "PRINTER_OK" {
+            seen_ok = true;
+            continue;
+        }
+        if seen_ok {
+            after.push(line);
+        }
+    }
+    // The first of the two lines is the name of the printer, and the second is the name of
+    // the port. The place of the line is what says what the line is.
+    if let Some(first) = after.first() {
+        name = (*first).to_string();
+    }
+    if let Some(second) = after.get(1) {
+        port_name = (*second).to_string();
+    }
+    (name, port_name)
 }
 
 /// Install the printer of a profile, on a machine that is not Windows.
@@ -530,6 +556,19 @@ mod tests {
         assert!(check_printer_name("a<b").is_err());
         assert!(check_printer_name("a>b").is_err());
         assert!(check_printer_name("a|b").is_err());
+    }
+
+    #[test]
+    fn the_name_of_the_printer_and_the_name_of_the_port_are_taken_by_their_place() {
+        // The script of the install says three things: the word `PRINTER_OK`, the name of
+        // the printer, and the name of the port. The name of the port is a path, and a path
+        // has a backslash in it, and Windows does not allow a backslash in the name of a
+        // printer. So when the name of the port was taken for the name of the printer, the
+        // printer could never be taken away again.
+        let out = "PRINTER_OK\nrusty-printer-test\nC:\\ProgramData\\spool\\abc\\out.pdf\n";
+        let (name, port) = take_name_and_port(out, "rusty-printer-test", "C:\\spool\\abc\\out.pdf");
+        assert_eq!(name, "rusty-printer-test");
+        assert_eq!(port, "C:\\ProgramData\\spool\\abc\\out.pdf");
     }
 
     #[test]

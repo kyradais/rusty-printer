@@ -13,7 +13,68 @@
 //!
 //! On the platforms that are not Windows there is no service, and the functions here say so.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use std::sync::{Mutex, OnceLock};
+
+/// The file where the service writes what it does.
+///
+/// The service runs as the local system and its output on the screen goes to the log of the
+/// Service Control Manager of Windows, where a person cannot read it. So the service writes
+/// its own lines in a file of its own.
+#[cfg(windows)]
+static LOG: OnceLock<Mutex<Option<std::fs::File>>> = OnceLock::new();
+
+/// The path of the log of the service.
+#[cfg(windows)]
+static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+/// Say where the service writes its log.
+#[cfg(windows)]
+pub fn set_log_path(path: PathBuf) {
+    let _ = LOG_PATH.set(path.clone());
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .ok();
+    let _ = LOG.set(Mutex::new(file));
+}
+
+/// Write one line in the log of the service.
+///
+/// A line that cannot be written is not a fault: the log is there to help a person, and the
+/// service must keep running even when the log is not there.
+#[cfg(windows)]
+fn log_line(text: &str) {
+    use std::io::Write;
+    if let Some(lock) = LOG.get() {
+        if let Ok(mut guard) = lock.lock() {
+            if let Some(file) = guard.as_mut() {
+                let _ = writeln!(file, "{text}");
+                let _ = file.flush();
+            }
+        }
+    }
+    if let Some(path) = LOG_PATH.get() {
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .map(|mut file| {
+                use std::io::Write;
+                let _ = writeln!(file, "{text}");
+                let _ = file.flush();
+            });
+    }
+}
+
+/// Say where the service writes its log, on a machine that is not Windows.
+///
+/// There is no service here, so there is no log of a service.
+#[cfg(not(windows))]
+pub fn set_log_path(_path: PathBuf) {}
 
 /// The state of a service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,6 +364,8 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
         SERVICE_STATUS_HANDLE, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW,
     };
 
+    log_line(&format!("the service '{name}' is starting"));
+
     // The handle of the status of the service is kept where the handler can find it.
     static mut STATUS_HANDLE: SERVICE_STATUS_HANDLE = std::ptr::null_mut();
 
@@ -315,6 +378,7 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
         if control == SERVICE_CONTROL_STOP {
             // The service is asked to stop. The flag is set, and the state is told to the
             // manager, so it does not have to kill the program.
+            log_line("the service is asked to stop");
             STOP.store(true, Ordering::SeqCst);
             let status = SERVICE_STATUS {
                 dwServiceType: 16,
@@ -348,8 +412,12 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
             // manager. Then the caller runs the loop itself.
             let code = GetLastError();
             if code == 1063 {
+                log_line("the program was not started by the service manager");
                 return Ok(false);
             }
+            log_line(&format!(
+                "the service cannot register its handler: the error is {code}"
+            ));
             return Err(format!(
                 "the service cannot register its handler: the error is {code}"
             ));
@@ -357,6 +425,11 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
         STATUS_HANDLE = status_handle;
 
         // The service is starting.
+        //
+        // The wait hint says how long the manager of Windows waits before it asks again.
+        // A wait hint of zero means that the manager gives up at once, and then it says
+        // that the service did not answer in time, and the error is 1053. So the hint is
+        // put at thirty seconds, the same as the time the manager itself waits.
         let starting = SERVICE_STATUS {
             dwServiceType: 16,
             dwCurrentState: SERVICE_START_PENDING,
@@ -364,12 +437,14 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
             dwWin32ExitCode: 0,
             dwServiceSpecificExitCode: 0,
             dwCheckPoint: 0,
-            dwWaitHint: 0,
+            dwWaitHint: 30000,
         };
         SetServiceStatus(status_handle, &starting);
+        log_line("the service says that it is starting");
 
         unsafe extern "system" fn main(_args: u32, _argv: *mut windows_sys::core::PWSTR) {
             // The service is running now.
+            log_line("the service is running");
             let status = SERVICE_STATUS {
                 dwServiceType: 16,
                 dwCurrentState: SERVICE_RUNNING,
@@ -395,6 +470,7 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
             while !must_stop() {
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }
+            log_line("the service stops");
         }
 
         // The table of the service: the name and the function that runs it. The function
@@ -425,7 +501,9 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
             let ok = StartServiceCtrlDispatcherW(table);
             if ok == 0 {
                 let code = GetLastError();
-                eprintln!("the service cannot talk to the service manager: the error is {code}");
+                log_line(&format!(
+                    "the service cannot talk to the service manager: the error is {code}"
+                ));
             }
         });
     }

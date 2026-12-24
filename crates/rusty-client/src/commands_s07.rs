@@ -49,13 +49,23 @@ fn log_path(args: &[String]) -> PathBuf {
 }
 
 /// Write one line in the log of the service, and show it too.
+///
+/// The text is written in the file of the log first, because a service of Windows has no
+/// screen: the standard output of a service is not there, and `println!` panics when it
+/// cannot write. A panic kills the service, and the manager of Windows then says that the
+/// service did not answer in time, and the error is 1053. So the text is written in the
+/// file of the log, and the standard output is only written when it is there.
 fn say_to_log(log: &mut Option<std::fs::File>, text: &str) {
-    println!("{text}");
     if let Some(file) = log.as_mut() {
         use std::io::Write;
         let _ = writeln!(file, "{text}");
         let _ = file.flush();
     }
+    use std::io::Write;
+    let out = std::io::stdout();
+    let mut handle = out.lock();
+    let _ = writeln!(handle, "{text}");
+    let _ = handle.flush();
 }
 
 /// How often the ports are looked at by the service.
@@ -314,6 +324,19 @@ pub fn client_of(entry: &crate::config::ServerEntry) -> Option<ApiClient> {
 /// This is the mode that the Windows service uses: it runs until it is told to stop. It is
 /// also the mode that is used to try it out by hand, without installing anything.
 pub async fn service_run(args: &[String]) -> Result<(), String> {
+    // The log of the service is opened first of all, so that even the fault of the start is
+    // written down and can be read by a person.
+    let the_log = log_path(args);
+    let log_file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&the_log)
+        .ok();
+    let mut log = log_file;
+    // The service of Windows has its own log here, so that the steps of the service of
+    // Windows itself are written down too.
+    crate::windows_service::set_log_path(the_log);
+
     // The Service Control Manager has to be told at once that the service is alive. The
     // manager waits only a short while for that answer, and it kills the program when the
     // answer does not come. So the talk with the manager is the first thing that happens,
@@ -321,19 +344,16 @@ pub async fn service_run(args: &[String]) -> Result<(), String> {
     let by_the_manager = crate::windows_service::run_as_service(SERVICE_NAME)
         .map_err(|e| format!("the service cannot be started: {e}"))?;
     if by_the_manager {
-        println!("the service is started by the service manager of Windows.");
+        say_to_log(
+            &mut log,
+            "the service is started by the service manager of Windows.",
+        );
     } else {
-        println!("the service is started by hand, and not by the service manager of Windows.");
+        say_to_log(
+            &mut log,
+            "the service is started by hand, and not by the service manager of Windows.",
+        );
     }
-
-    // The log of the service is opened first of all, so that even the fault of the start is
-    // written down and can be read by a person.
-    let log_file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path(args))
-        .ok();
-    let mut log = log_file;
 
     let path = config_path(args);
     let config = match config::load(&path) {

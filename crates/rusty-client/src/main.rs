@@ -84,7 +84,15 @@ fn main() -> ExitCode {
     match runtime.block_on(run(&args)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("error: {message}");
+            // The text is written with a writer that is not allowed to fail the program.
+            // A service of Windows has no screen, and `eprintln!` panics when the standard
+            // error cannot be written. A panic kills the service, and the manager of Windows
+            // then says that the service did not answer in time, and the error is 1053.
+            use std::io::Write;
+            let out = std::io::stderr();
+            let mut handle = out.lock();
+            let _ = writeln!(handle, "error: {message}");
+            let _ = handle.flush();
             ExitCode::FAILURE
         }
     }

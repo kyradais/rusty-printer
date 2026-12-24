@@ -2,6 +2,41 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the service of PC2 did not start, and the printer was never taken away
+
+PC1 passed all six checks. PC2 got as far as pairing, reading the profiles and installing the
+printer, and then two things went wrong.
+
+**The name of the printer that was written down was the path of the port.** The script of the
+install says three things: the word `PRINTER_OK`, the name of the printer, and the name of the
+port. The name and the port were taken by comparing them with the names that were asked for,
+and the name of the printer was the name that was asked for, so the name of the port was taken
+for the name of the printer. The name of the port is a path, and a path has a backslash in it,
+and Windows does not allow a backslash in the name of a printer. So `remove-profile` refused
+to take the printer away, and the run said that the printer was still there. The name and the
+port are now taken by the place they have in the list.
+
+**The service did not start, and the manager of Windows gave the error 1053.** The error 1053
+says that the service did not answer the request to start in time. The reason was that
+`println!` was called in a service of Windows: a service has no screen, and `println!` panics
+when it cannot write, and a panic kills the service. Every text of the service is now written
+in the file of the log first, and the standard output is only written when it is there. The
+wait hint of the service is now thirty seconds, because a wait hint of zero says to the
+manager of Windows that the service gave up at once. The service writes its own steps in the
+log of the client, and the run copies that log in the folder of the run, so a service that
+does not come up says why.
+
+The run of PC2 waits thirty seconds for the service, and not ten, because the manager of
+Windows waits thirty seconds itself.
+
+The client is now built for Windows here, with
+`cargo build --release --target x86_64-pc-windows-gnu`. The code of Windows is behind a
+`#[cfg(windows)]`, and it was never compiled on this machine, so the fault of the panic was
+never seen. 76 tests pass.
+
+The package was made again: 4502692 bytes, sha256
+`1be0b799b8f30326b425d8b6247809045ea25cdab96dd26b21f4d20080b9c474`.
+
 ### S07 — the calls of the programs had no code of the exit
 
 The run on PC1 came to the PIN of the server and stopped there. The check said `the PIN of
