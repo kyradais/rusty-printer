@@ -66,10 +66,12 @@ This package has two folders:
 3. It asks whether the address it found is the one that PC2 can reach. If it is not, give it
    the right one.
 4. It says the id of the profile. Leave the window open.
-5. On PC2: right-click `PC2-CLIENT\pc2.cmd` and run it as an administrator.
-6. It asks for the same PIN. The PIN is never written in a file.
-7. The report is in `PC2-CLIENT\result\report.txt`. The last line says `the result is: PASSED`
-   or `the result is: FAILED`.
+5. On PC2: right-click `PC2-CLIENT\pc2-repeat.cmd` and run it as an administrator. It does
+   three turns in a row, so a fault that comes and goes is seen.
+6. It asks for the same PIN, once. The PIN is never written in a file.
+7. The summary of the turns is in `PC2-CLIENT\result\summary.txt`. It says how many turns
+   passed. The report of one turn is in `PC2-CLIENT\result\run-01\report.txt`, and the last
+   line of it says `the result is: PASSED` or `the result is: FAILED`.
 
 ## What the run proves
 
@@ -139,6 +141,26 @@ takes the printer away again.
 
 Give the same PIN that was given on PC1. The PIN is asked for in a way that it is not shown,
 and it is never written in a file.
+
+## The run of many turns
+
+`pc2.cmd` does one turn. `pc2-repeat.cmd` does three turns, one after the other, and it says
+at the end how many of them passed. It is the better way to run the acceptance, because a
+fault that comes and goes is only seen when the run is done more than once.
+
+The PIN is asked for once, and it is used for every turn. It is never written in a file.
+
+Give the switch `-Turns 5` to do more turns, or `-Turns 1` to go back to a single turn.
+
+The result of every turn is in a folder of its own under `result`: `run-01`, `run-02`, and so
+on. The summary of all the turns is in `result\summary.txt`, and it says for every turn
+whether it passed and which checks did not pass.
+
+After the first turn the file of the configuration of the client is kept, so the turns after
+the first one do not take the time of the pairing again. When a turn does not pair with the
+server, the next turn pairs again.
+
+## The result of one turn
 
 The result is in the folder `result`:
 

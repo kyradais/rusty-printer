@@ -30,12 +30,29 @@ param(
     [int]$WaitSeconds = 90,
     # The number of the seconds one call of the client is given. A call that does not come
     # back in this time is stopped, and the step is told that it failed.
-    [int]$TimeoutSeconds = 120
+    [int]$TimeoutSeconds = 120,
+    # The folder where the result of the run is put. The folder `result` next to this
+    # script is the normal one. A run that is done many times needs a folder of its own for
+    # every turn, so the turns can be looked at one by one.
+    [string]$ResultFolder = "",
+    # Keep the file of the configuration of the client, and do not pair again. A run of
+    # many turns uses this after the first turn, so the turns after the first one do not
+    # take the time of the pairing.
+    [switch]$KeepConfig
 )
 
 $ErrorActionPreference = "Continue"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$result = Join-Path $here "result"
+if ($ResultFolder) {
+    # A folder that is given is used as it is, so a run of many turns keeps every turn in a
+    # folder of its own.
+    $result = $ResultFolder
+    if (-not [System.IO.Path]::IsPathRooted($result)) {
+        $result = Join-Path $here $result
+    }
+} else {
+    $result = Join-Path $here "result"
+}
 New-Item -ItemType Directory -Force -Path $result | Out-Null
 $report = Join-Path $result "report.txt"
 
@@ -434,8 +451,12 @@ try {
     }
     Say "the file of the configuration of the client is $ClientConfig"
     if (Test-Path $ClientConfig) {
-        Say "the file is already there, it is moved out of the way"
-        Move-Item -Path $ClientConfig -Destination "$ClientConfig.old" -Force
+        if ($KeepConfig) {
+            Say "the file is already there, and it is kept"
+        } else {
+            Say "the file is already there, it is moved out of the way"
+            Move-Item -Path $ClientConfig -Destination "$ClientConfig.old" -Force
+        }
     }
 
     # ---- the discovery -------------------------------------------------------
@@ -489,6 +510,15 @@ try {
         if (-not $Address) { $Address = Read-Host "the address of PC1 (the IPv4 of ipconfig on PC1)" }
         Say "the address of PC1 is $Address"
 
+        # The address and the profile are written in a file of the run, so a run of many
+        # turns does not have to ask the person for them again and again.
+        $infoLines = @(
+            "the address of PC1 is $Address",
+            "the port of the API of the server is $Port",
+            "the name of the server is $Server"
+        )
+        Set-Content -Path (Join-Path $result "pc2-info.txt") -Value $infoLines -Encoding UTF8
+
         } catch {
             Say "the step 'the PIN' threw: $($_.Exception.Message)"
             $ok = $false
@@ -501,17 +531,44 @@ try {
         try {
 
 
-        Say "the client pairs with the server of PC1"
-        $pair = Run-Client @("cli", "pair", "--server", $Server, "--address", $Address, "--port", "$Port", "--pin", $Pin, "--client-name", "PC2")
-        Check "the client pairs with the server" ($pair.Code -eq 0)
-        if ($pair.Code -ne 0) {
-            Say "the pairing of the client failed."
-            $ok = $false
-            Step-Failed "the pairing"
-            # The steps that need a paired client cannot be done, but the run goes on to its end
-            # and says what was done and what was not.
+        if ($KeepConfig) {
+            # The client is already paired from an earlier turn, and the file of the
+            # configuration is kept. The pairing is not done again, but it is checked: the
+            # list of the servers is read, and the server of PC1 has to be in it with a
+            # token and a fingerprint.
+            Say "the client is already paired from an earlier turn, and the pairing is not done again"
+            $servers = Run-Client @("cli", "servers")
+            foreach ($line in ($servers.Out -split "`r?`n")) { if ($line.Trim()) { Say "  $line" } }
+            $paired = $false
+            foreach ($line in ($servers.Out -split "`r?`n")) {
+                # The line of the server of PC1 has to be there, and it has to say that the
+                # client is paired with it. A line that says 'not paired' is not good
+                # enough, and the word 'paired' is inside that line too.
+                if ($line -match [regex]::Escape($Server) -and $line -match "paired" -and $line -notmatch "not paired") {
+                    $paired = $true
+                }
+            }
+            Check "the client pairs with the server" $paired
+            if (-not $paired) {
+                Say "the client is not paired with the server '$Server'."
+                $ok = $false
+                Step-Failed "the pairing"
+            } else {
+                Say "the client is paired."
+            }
         } else {
-            Say "the client is paired."
+            Say "the client pairs with the server of PC1"
+            $pair = Run-Client @("cli", "pair", "--server", $Server, "--address", $Address, "--port", "$Port", "--pin", $Pin, "--client-name", "PC2")
+            Check "the client pairs with the server" ($pair.Code -eq 0)
+            if ($pair.Code -ne 0) {
+                Say "the pairing of the client failed."
+                $ok = $false
+                Step-Failed "the pairing"
+                # The steps that need a paired client cannot be done, but the run goes on to its end
+                # and says what was done and what was not.
+            } else {
+                Say "the client is paired."
+            }
         }
 
         } catch {
@@ -539,6 +596,9 @@ try {
                 if (-not $line.Trim()) { continue }
                 $parts = $line -split "`t"
                 if ($parts.Count -ge 1 -and $parts[0].Trim()) { $ids += $parts[0].Trim() }
+            }
+            if ($Profile) {
+                Add-Content -Path (Join-Path $result "pc2-info.txt") -Value "the id of the profile is $Profile" -Encoding UTF8
             }
             if (-not $Profile) {
                 if ($ids.Count -eq 0) {
@@ -676,7 +736,14 @@ try {
 
 
         #
-        # The service is a real Windows service, so it is installed, started and stopped with the
+        # The log of the service is taken away before the run, so the log of this turn is the
+        # log of this turn and not the log of a turn before it.
+        $serviceLogOld = "C:\ProgramData\RustyPrinter\client\client.log"
+        if (Test-Path $serviceLogOld) {
+            Remove-Item -Path $serviceLogOld -Force -ErrorAction SilentlyContinue
+        }
+
+        # The service of Windows is installed, started and stopped with the
         # Service Control Manager. That is the only way to prove that the service starts by
         # itself when the machine starts.
         # A service of an earlier run may still be there, and it points at a program that is not

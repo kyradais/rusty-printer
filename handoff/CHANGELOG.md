@@ -2,6 +2,30 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the run of PC2 can be done many times in a row
+
+One turn of the run proves that the program works once. A fault that comes and goes, like the
+service that stopped by itself, is only seen when the run is done more than once. So there is
+a new script, `PC2-CLIENT/pc2-repeat.cmd`, that does three turns in a row and says at the
+end how many of them passed.
+
+The PIN is asked for once and is used for every turn. It is never written in a file.
+
+After the first turn the file of the configuration of the client is kept, so the turns after
+the first one do not take the time of the pairing again. The pairing of the later turns is
+checked by reading the list of the servers, and the line of the server of PC1 has to say that
+the client is paired with it. When a turn does not pair, the next turn pairs again.
+
+The result of every turn is in a folder of its own under `result`: `run-01`, `run-02`, and so
+on. The summary is in `result/summary.txt`, and it says for every turn whether it passed and
+which checks did not pass.
+
+The log of the service is taken away at the start of every turn, so the log of a turn is the
+log of that turn and not the log of the turn before it.
+
+The scripts were checked with the parser of PowerShell 7.4.6, and the reading of the report
+was checked with a report that has a check that did not pass and a check that was not done.
+
 ### S07 — the service of PC2 stopped by itself, and the reason was the rule of Microsoft
 
 The service of Windows was running, and then it was gone without anybody asking it to stop,
