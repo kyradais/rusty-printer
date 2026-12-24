@@ -2,6 +2,30 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the run of PC1 was cut in the middle, and now the proof of it stays
+
+The run of PC2 was good again: nine checks passed, the service stop gave the exit code 0,
+and the file of the run had the id of the profile in it.
+
+The run of PC1 was not finished. The report stopped at "the server is running. Leave this
+window open.", and there was no part with the checks and no verdict. The window had been
+closed with the key of the mouse, so the part of the script that runs at the end was never
+run. The printer of the test and its port were still on the machine, and the PDF of the
+print was still in the folder of the run.
+
+Three things are done about this:
+
+1. The summary of the checks is written in `checks.txt` after every check, and not only at
+   the end of the run. So the file says how the run is going on at every moment, and it is
+   there even when the window was closed in the middle.
+2. The port of the test is taken away and made again every run. The port is a path to a
+   file, and the file is deleted at the end of a run, so a port that is left over points to
+   a file that is not there any more. The printer of the test was already taken away and
+   made again.
+3. The flag of the run is now `$script:ok` everywhere. A function in PowerShell does not
+   see the variables of the script around it on its own, so the summary of the checks read
+   an empty flag and every run would have said FAILED.
+
 ### S07 — the fix of the service works on a real machine
 
 The run of PC1 gave six checks that passed and the run of PC2 gave nine checks that passed,

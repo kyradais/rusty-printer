@@ -30,6 +30,12 @@ $info = Join-Path $ResultFolder "pc1-info.txt"
 # flag, because a run that is cut in the middle still has to say that it did not finish.
 $script:checks = New-Object System.Collections.ArrayList
 
+# The run is good until it is not good. It starts as good, and the flag is set to not good
+# when something goes wrong. The summary of the checks uses this flag, so the flag has to be
+# there before the first check. The name has the `script:` in front of it, so the function
+# that writes the summary sees it too.
+$script:ok = $true
+
 function Check([string]$Name, [bool]$Passed, [string]$Note = "") {
     $mark = "no"
     if ($Passed) { $mark = "yes" }
@@ -37,6 +43,38 @@ function Check([string]$Name, [bool]$Passed, [string]$Note = "") {
     if ($Note) { $line = $line + ": $Note" }
     Say $line
     $null = $script:checks.Add([pscustomobject]@{ Name = $Name; Passed = $Passed })
+    Write-CheckSummary
+}
+
+# The summary of the checks is written again after every check, and not only at the end of
+# the run.
+#
+# The run waits for a person, and the window can be closed with the key of the mouse. When
+# the window is closed, the part of the script that runs at the end is never run, and the
+# report of the run has no verdict in it. So the summary is written into a file of its own
+# after every check, and that file says how the run is going on at every moment.
+function Write-CheckSummary {
+    $lines = @()
+    $lines += "the checks of the run:"
+    foreach ($check in $script:checks) {
+        $mark = "no"
+        if ($check.Passed) { $mark = "yes" }
+        $lines += "  $mark  $($check.Name)"
+    }
+    $bad = @($script:checks | Where-Object { -not $_.Passed })
+    if ($bad.Count -gt 0) {
+        $lines += "these checks did not pass:"
+        foreach ($check in $bad) { $lines += "  - $($check.Name)" }
+    }
+    # The flag of the run is read with its full name, because a function does not see the
+    # variables of the script around it on its own. Without the full name the flag is
+    # always empty here, and every run would say FAILED.
+    if ($bad.Count -eq 0 -and $script:checks.Count -gt 0 -and $script:ok) {
+        $lines += "the result is: PASSED"
+    } else {
+        $lines += "the result is: FAILED"
+    }
+    Set-Content -Path (Join-Path $ResultFolder "checks.txt") -Value $lines -Encoding UTF8
 }
 
 function Say($text) {
@@ -224,7 +262,7 @@ function New-TestPdf([string]$Path) {
     [System.IO.File]::WriteAllBytes($Path, [System.Text.Encoding]::GetEncoding(28591).GetBytes($body))
 }
 
-$ok = $true
+$script:ok = $true
 $serverProcess = $null
 $portName = ""
 
@@ -270,7 +308,7 @@ try {
     Check "the PIN is six digits" ($Pin.Length -eq 6 -and $Pin -match "^[0-9]{6}$")
     if ($Pin.Length -ne 6 -or $Pin -notmatch "^[0-9]{6}$") {
         Say "the PIN is not six digits. The run cannot start."
-        $ok = $false
+        $script:ok = $false
         throw "the PIN is not six digits"
     }
 
@@ -340,7 +378,7 @@ try {
     $spooler = Get-Service -Name "Spooler" -ErrorAction SilentlyContinue
     if (-not $spooler) {
         Say "the print spooler of Windows is not on this machine."
-        $ok = $false
+        $script:ok = $false
         throw "the print spooler of Windows is not on this machine"
     }
     if ($spooler.Status -ne "Running") {
@@ -352,7 +390,7 @@ try {
             Say "the print spooler of Windows is now '$($spooler.Status)'."
         } catch {
             Say "the print spooler of Windows cannot be started: $($_.Exception.Message)"
-            $ok = $false
+            $script:ok = $false
             throw "the print spooler of Windows cannot be started"
         }
     } else {
@@ -360,8 +398,28 @@ try {
     }
 
     $portName = $outFile
-    if (-not (Get-PortByName $portName)) {
-        $made = Invoke-WithTimeout {
+
+    # The port of the test is made again every time, and it is not used when it is already
+    # there.
+    #
+    # The port is a path to a file of the print system of Windows. The file is deleted at
+    # the end of a run, so a port that is left over points to a file that is not there any
+    # more, and the print goes nowhere. So a port that is already there is taken away first,
+    # and then it is made again, and the printer is made on the port that is really there.
+    $oldPort = Invoke-WithTimeout {
+        param($wanted)
+        Get-PrinterPort -Name $wanted -ErrorAction SilentlyContinue
+    } 45 @($portName)
+    if ($oldPort.Done -and $oldPort.Value) {
+        Say "a port named '$portName' is already there, it is taken away and made again"
+        Invoke-WithTimeout {
+            param($wanted)
+            Remove-PrinterPort -Name $wanted -ErrorAction SilentlyContinue
+        } 45 @($portName) | Out-Null
+        Start-Sleep -Milliseconds 500
+    }
+
+    $made = Invoke-WithTimeout {
             param($wanted)
             try {
                 Add-PrinterPort -Name $wanted -ErrorAction Stop
@@ -372,11 +430,10 @@ try {
         } 45 @($portName)
         if (-not $made.Done) {
             Say "the call of the print system of Windows did not answer in time."
-            $ok = $false
+            $script:ok = $false
         } else {
             Say "the port is made: $($made.Value)"
         }
-    }
     Start-Sleep -Milliseconds 700
     Check "the port of the test is made" ($null -ne (Get-PortByName $portName))
     if (-not (Get-PortByName $portName)) {
@@ -385,7 +442,7 @@ try {
         Say "The ports that are there are:"
         $allPorts = Invoke-WithTimeout { @(Get-PrinterPort -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) } 45
         foreach ($one in ($allPorts.Value -split " ")) { if ($one) { Say "  $one" } }
-        $ok = $false
+        $script:ok = $false
         throw "the port of the test is not made"
     }
 
@@ -412,7 +469,7 @@ try {
     } 45 @($PrinterName, "Microsoft Print To PDF", $portName)
     if (-not $made.Done) {
         Say "the call of the print system of Windows did not answer in time, so the printer of the test is not made."
-        $ok = $false
+        $script:ok = $false
     } else {
         Say "the printer '$PrinterName' is made on the file port: $($made.Value)"
         $printerMade = ($made.Value -eq "made")
@@ -433,7 +490,7 @@ try {
     Check "the PIN of the server is set" ($pinAnswer.Code -eq 0)
     if ($pinAnswer.Code -ne 0) {
         Say "the PIN could not be set. The code of the exit of the server is $($pinAnswer.Code)."
-        $ok = $false
+        $script:ok = $false
         throw "the PIN of the server could not be set"
     }
     Say "the PIN of the server is set"
@@ -453,7 +510,7 @@ try {
     Check "the profile of the test is made" ([bool]$profileId)
     if (-not $profileId) {
         Say "the profile could not be read back."
-        $ok = $false
+        $script:ok = $false
         throw "the profile of the test could not be made"
     }
     Say "the id of the profile is $profileId"
@@ -484,12 +541,12 @@ try {
         }
     } catch {
         Say "the server cannot be started: $($_.Exception.Message)"
-        $ok = $false
+        $script:ok = $false
         throw "the server cannot be started"
     }
     if (-not $serverProcess) {
         Say "the server did not start."
-        $ok = $false
+        $script:ok = $false
         throw "the server did not start"
     }
     Say "the server has the pid $($serverProcess.Id)"
@@ -507,7 +564,7 @@ try {
     if (-not (Test-Path $certPath)) {
         Say "the certificate of the server did not appear. The server did not start."
         if (Test-Path $serverErr) { Say ("the server said: " + (Get-Content $serverErr -Raw)) }
-        $ok = $false
+        $script:ok = $false
         throw "the server did not start"
     }
 
@@ -566,7 +623,7 @@ try {
 
 } catch {
     Say "the run threw: $($_.Exception.Message)"
-    $ok = $false
+    $script:ok = $false
 } finally {
     if ($serverProcess) {
         try { Stop-Process -Id $serverProcess.Id -Force -ErrorAction Stop } catch { }
@@ -638,7 +695,7 @@ try {
         Say "these checks did not pass:"
         foreach ($check in $failed) { Say "  - $($check.Name)" }
     }
-    if ($ok -and $failed.Count -eq 0) {
+    if ($script:ok -and $failed.Count -eq 0) {
         Say "the result is: PASSED"
     } else {
         Say "the result is: FAILED"

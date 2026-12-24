@@ -113,15 +113,25 @@ Give the switch `-KeepData` when the data of the run has to be looked at afterwa
 The keys Ctrl+C do not cut the run in the middle. The run sees them in the next moment, stops
 the server, cleans up, and says its verdict.
 
+**Do not close the window with the key of the mouse.** Closing the window ends the run in the
+middle, and the printer of the test and its port stay on the machine. The next run takes them
+away and makes them again, so a run that follows such a run is still good. But the run that
+was cut has no verdict in it.
+
 ## The verdict
 
 The verdict comes from a list of checks and not from a single flag, so a run that was cut in
 the middle says FAILED and says what was not done. The checks are in `report.txt` under
 `the checks of the run:`.
 
+The summary of the checks is written in `checks.txt` after every check, and not only at the
+end of the run. So the file says how the run is going on at every moment, and it is there
+even when the window was closed in the middle.
+
 The result is in the folder `result`:
 
 - `report.txt` — what the run did, in order,
+- `checks.txt` — the checks of the run and the verdict, written after every check,
 - `pc1-info.txt` — the address, the profile, the fingerprint and the printer of the server.
   **The PIN is not in this file.** It is given by a person on both machines.
 - `server.log`, `server.err` — what the server said,
