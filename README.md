@@ -9,7 +9,26 @@ The authoritative technical specification is [`BLUEPRINT.md`](BLUEPRINT.md). Rea
 
 ## Status
 
-Design complete, scaffold only. The step roadmap is in `BLUEPRINT.md` §6; progress is tracked in [`docs/PROGRESS.md`](docs/PROGRESS.md).
+**The server prints, and the client on another machine sends to it over the real network.**
+The step roadmap is in `BLUEPRINT.md` §6; progress is tracked in
+[`docs/PROGRESS.md`](docs/PROGRESS.md).
+
+- **[`docs/CHECKLIST.md`](docs/CHECKLIST.md) — what has been reached**, what was proven on a
+  real Windows machine, and what is still open with the reason for it.
+- S00–S06 are done. S07 (the client service: the spool watcher and the printer install) is
+  the next step.
+- The last run over two real Windows machines says `the result is: PASSED`: the pairing, the
+  pinning of the certificate, the sending, the print and the state of the job all work.
+
+What works today is the command line:
+
+```bash
+rusty-client cli discover --broadcast 192.168.1.255
+rusty-client cli pair --server kasir --address 192.168.1.10 --pin 246810
+rusty-client cli send --server kasir --profile <id> document.pdf
+```
+
+and the document comes out of the printer of the server.
 
 ## Layout
 

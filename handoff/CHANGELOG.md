@@ -2,6 +2,25 @@
 
 Newest first. One entry per meaningful change.
 
+### S06 — the checklist of what has been reached
+
+`docs/CHECKLIST.md` is new. It says what works, what was proven on a real Windows machine, and
+what is still open, with the reason for each thing that is still open.
+
+S06 is marked as **DONE** in `BLUEPRINT.md`, in `handoff/BACKLOG.md` (BL-007) and in
+`docs/PROGRESS.md`.
+
+The last run of the client says `the result is: PASSED`. It was the third run over two
+machines, and it was the first one where the three fixes of the previous round were seen
+working:
+
+- the token of the client is masked in the report: `token = "******"`,
+- the list of the printers of the machine is said as names and ports, and not as the whole
+  answer of the CLI,
+- the discovery is tried again at the address of the server, and the datagram goes to that one
+  server and not as a broadcast. It found nothing, because the port of UDP 47632 is closed on
+  the way out of the network, but the try itself is proven to happen.
+
 ### S06 — the run over two machines PASSED
 
 The second run of PC2 says `the result is: PASSED`. The pairing, the pinning of the

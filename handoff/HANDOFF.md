@@ -28,7 +28,11 @@ run on a real Windows is still open.**
   `printed.pdf`, 601628 bytes, `%PDF-1.7`, `Microsoft: Print To PDF`.
   The discovery did not find anything, because the address of PC1 is a public address of a
   tunnel and the two machines are not in the same network. A broadcast does not cross that,
-  so it is not a bug. The package for the run is
+  so it is not a bug. The third run tried the discovery again at the address of the server,
+  with the datagram going to that one server and not as a broadcast, and it found nothing
+  either, because the port of UDP 47632 is closed on the way out of the network.
+  **The checklist of what has been reached is `docs/CHECKLIST.md`.**
+  The package for the run is
   `/home/ubuntu/azalea-projects/s06-two-pc.zip` (4384471 bytes, sha256
   `7e3121c18bca2aa23560b366bc9dac0f0d3b541748e3f6e3c7e31088c166c40d`), with the two machines
   in two folders: `PC1-SERVER\` and `PC2-CLIENT\`. It is built by

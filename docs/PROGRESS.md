@@ -166,8 +166,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
     (`%ProgramData%`) and the certificate of the server on a real machine need Windows.
 - [x] **S05** — Server job intake, queue, workers. **DONE: proven on Linux and on a real Windows.**
   See the section at the end of this file.
-- [x] **S06** — Client core (CLI): discover, pair, upload. **DONE: proven on Linux and on a real
-  Windows.**
+- [x] **S06** — Client core (CLI): discover, pair, upload. **DONE: proven on Linux, on a real
+  Windows, and on two real Windows machines over a real network. The last run of the client
+  says `the result is: PASSED`.**
 - [ ] **S07** — Client service: loopback IPP + printer install.
 
 ## Milestone M3 — Queue visibility

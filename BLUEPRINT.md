@@ -535,13 +535,28 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
   **Still open: the run on a real Windows** with the *Microsoft Print to PDF*, where the backend
   is SumatraPDF and not the fake one that writes the document into a folder.
 
-#### S06 — Client core (CLI): discover, pair, upload
+#### S06 — Client core (CLI): discover, pair, upload — **DONE, PASSED on two machines**
 - **Read:** §3.4, §5.2, §5.8.
 - **Write:** `crates/rusty-client/src/{discovery.rs,pairing.rs,api_client.rs,config.rs}`, a `cli` mode (`discover`, `pair`, `profiles`, `send <file>`).
 - **Specification:** UDP discovery + manual IP, certificate fingerprint pinning, token storage, multi-server config, `send` uploads a file to a profile and prints the returned position.
 - **Acceptance:** `rusty-client cli pair` + `send file.pdf` results in a printed document on the server.
 - **Verify:** integration tests against the real server code with the fake backend; manual test across two PCs.
 - **Do not:** touch Windows printers.
+- **Status (2026-12-17): the acceptance is met, and it was proven on two real Windows machines
+  over a real network.** The last run of the client says `the result is: PASSED`: the pairing,
+  the pinning of the certificate, the reading of the profiles, the refusal of a document that
+  is not a PDF, the refusal of a wrong PIN, the sending, the state of the job going to `done`,
+  and the refusal of a server whose certificate is not the one that is pinned. The print
+  really came out on the other machine: `printed.pdf`, 601628 bytes, `%PDF-1.7`,
+  `Microsoft: Print To PDF`.
+  **Still open: the discovery between two different networks.** The address of the server was
+  a public address of a tunnel, so the two machines were not in the same network, and a
+  broadcast datagram does not go out of the network of the machine. It is not a bug and no
+  setting makes it work. The client tries the global broadcast address, the loopback, and the
+  address of the server as a unicast probe. The discovery is proven on the same machine, and
+  it needs two machines in the same network to be proven over the network.
+  The duplex on a real printer is still open as well; every printer of the test machine
+  reports one way of printing, so the software cannot answer it.
 
 ---
 
