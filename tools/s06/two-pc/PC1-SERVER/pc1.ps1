@@ -194,8 +194,18 @@ try {
         $text = Get-Content $printersErr -Raw
         if ($null -ne $text) { Say ("  " + $text.Trim()) }
     } else {
+        # Only the names and the ports of the printers are said. The whole answer has the
+        # paper sizes of every printer in it, and that is a wall of noise in a report.
         $text = Get-Content $printersFile -Raw
-        if ($null -ne $text) { Say ("the printers of the machine: " + ($text -replace "\s+", " ")) }
+        if ($null -ne $text) {
+            $names = @()
+            foreach ($line in ($text -split "`r?`n")) {
+                if ($line -match '"name"\s*:\s*"([^"]+)"') { $names += $Matches[1] }
+                elseif ($line -match '"port"\s*:\s*"([^"]*)"') { $names += "   -> port $($Matches[1])" }
+            }
+            Say "the printers of the machine:"
+            foreach ($name in $names) { Say "   $name" }
+        }
     }
 
     $driverName = "Microsoft Print To PDF"

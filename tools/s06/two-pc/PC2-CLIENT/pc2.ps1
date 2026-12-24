@@ -219,6 +219,26 @@ try {
         Say "work, and the address of PC1 has to be given by hand."
         $Address = Read-Host "the address of PC1 (the IPv4 of ipconfig on PC1)"
         Say "the address of PC1 is $Address"
+
+        # The discovery is tried again with the address of PC1, and the datagram goes to
+        # that one server and not as a broadcast. That is what makes it work when the two
+        # machines are not in the same network.
+        Say "the client looks for the server of PC1 again, at its address"
+        $again = Run-Client @("cli", "discover", "--port", "$DiscoveryPort", "--broadcast", $Address)
+        if ($again.Code -eq 0) {
+            foreach ($line in ($again.Out -split "`r?`n")) {
+                if (-not $line.Trim()) { continue }
+                $parts = $line -split "`t"
+                if ($parts.Count -lt 3) { continue }
+                $last = $parts[$parts.Count - 1]
+                if ($last -match "^(.+):(\d+)$") { $discoveredAddress = $Matches[1]; break }
+            }
+            if ($discoveredAddress) {
+                Say "the discovery found the server of PC1 at $discoveredAddress."
+            } else {
+                Say "the discovery found no server at $Address either."
+            }
+        }
     }
 
     # The discovery is a comfort and not a need. It does not go out of the network of the
@@ -259,7 +279,9 @@ try {
     } else {
         Say "the file of the configuration is there: $ClientConfig"
         $configText = Get-Content $ClientConfig -Raw
-        Add-Content -Path $report -Value $configText
+        # The token is a secret, so it is not in the report. The report gets mailed around.
+        $shown = $configText -replace '(token\s*=\s*")[^"]*(")', '$1******$2'
+        Add-Content -Path $report -Value $shown
         if ($configText -notmatch "fingerprint") {
             Say "the file of the configuration has no fingerprint in it."
             $ok = $false

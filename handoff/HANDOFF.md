@@ -22,13 +22,15 @@ run on a real Windows is still open.**
   and the client finds the server on the network.
 - **The whole loop by hand:** the server on the machine, `discover` finds it, `pair` pairs and
   pins the fingerprint, `send` sends the document, and the job goes `queued` and then `done`.
-- **Still open: the run over two machines.** The client found the server over UDP on the same
-  machine, so the discovery between two machines, the file of the configuration in
-  `%ProgramData%` that a client on another machine reads, and the certificate of a server on
-  another machine are still not proven. It needs a second Windows machine.
-  **The package for that run is ready:**
-  `/home/ubuntu/azalea-projects/s06-two-pc.zip` (4384093 bytes, sha256
-  `4d0b5291d1c5b94765e117fa50480046f418f5d9319d6f63b197fb1c6b41f35c`), with the two machines
+- **The run over two machines PASSED.** It was done on two real Windows machines over a real
+  network: the pairing, the pinning of the certificate, the profiles, the refusals, the
+  sending, the print and the state of the job all work. The print really came out on PC1:
+  `printed.pdf`, 601628 bytes, `%PDF-1.7`, `Microsoft: Print To PDF`.
+  The discovery did not find anything, because the address of PC1 is a public address of a
+  tunnel and the two machines are not in the same network. A broadcast does not cross that,
+  so it is not a bug. The package for the run is
+  `/home/ubuntu/azalea-projects/s06-two-pc.zip` (4384471 bytes, sha256
+  `7e3121c18bca2aa23560b366bc9dac0f0d3b541748e3f6e3c7e31088c166c40d`), with the two machines
   in two folders: `PC1-SERVER\` and `PC2-CLIENT\`. It is built by
   `tools/s06/two-pc/make-package.sh`.
 - **The run on a real Windows PASSED.** The first run (Windows 10 build 19045) found two

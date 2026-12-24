@@ -292,8 +292,8 @@ once.
   proven. It needs a second Windows machine.
 
   The package for that run is ready:
-  `/home/ubuntu/azalea-projects/s06-two-pc.zip` (4384093 bytes, sha256
-  `4d0b5291d1c5b94765e117fa50480046f418f5d9319d6f63b197fb1c6b41f35c`), with the two folders
+  `/home/ubuntu/azalea-projects/s06-two-pc.zip` (4384471 bytes, sha256
+  `7e3121c18bca2aa23560b366bc9dac0f0d3b541748e3f6e3c7e31088c166c40d`), with the two folders
   of the two machines apart:
 
   ```text
@@ -311,6 +311,37 @@ once.
   `255.255.255.255` is refused by a lot of the routers, and the broadcast address of the
   network of the machine itself, like `192.168.1.255`, goes through much more often. It can
   be given more than once, and the global one is always tried as well.
+
+  ### The run over two machines PASSED
+
+  **The second run of PC2 says `the result is: PASSED`.**
+
+  Everything passed over the real network, between two real Windows machines:
+
+  | what | how it is shown |
+  |---|---|
+  | the pairing | `the client is paired with the server` |
+  | the pinning | the fingerprint `239567b8…` on both machines, the same |
+  | the profiles | `0269ec33… PC1 Test unknown`, read from the server of PC1 |
+  | a document that is not a PDF | refused before it goes out |
+  | a wrong PIN | `401 {"error":"the PIN is wrong"}` |
+  | the sending | `the job 1 is accepted and it is number 1 in the line` |
+  | the print | `printed.pdf` is 601628 bytes, `%PDF-1.7`, `Microsoft: Print To PDF` |
+  | the state of the job | `printing`, and then `done` |
+  | a certificate that is not the one that is pinned | refused |
+  | the firewall of PC1 | the two rules are made by `pc1.cmd` itself |
+
+  The discovery found nothing, and that is the network: the address of PC1 is `19.77.27.119`,
+  a public address of a tunnel, so the two machines are not in the same network and a
+  broadcast cannot cross that. The run is not a failure because of it, and the report says so.
+
+  The three things that were still worth fixing after that run:
+
+  - the discovery is tried again at the address of PC1, and the datagram goes to that one
+    server and not as a broadcast. That is the only way it can work across networks.
+  - the token of the client is masked in the report, because the report gets mailed around.
+  - the list of the printers of the machine is said as names and ports, and not as the whole
+    answer of the CLI, which is a wall of paper sizes.
 
   ### The first run over two machines
 

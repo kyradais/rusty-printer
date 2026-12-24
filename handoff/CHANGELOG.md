@@ -2,6 +2,29 @@
 
 Newest first. One entry per meaningful change.
 
+### S06 — the run over two machines PASSED
+
+The second run of PC2 says `the result is: PASSED`. The pairing, the pinning of the
+certificate, the reading of the profiles, the refusal of a document that is not a PDF, the
+refusal of a wrong PIN, the sending, the print, the state of the job, and the refusal of a
+server whose certificate is not the one that is pinned — all of it over the real network,
+between two real Windows machines.
+
+The print really came out on PC1: `printed.pdf` is 601628 bytes, the header is `%PDF-1.7`,
+and the producer is `Microsoft: Print To PDF`.
+
+The discovery found nothing. The address of PC1 is `19.77.27.119`, a public address of a
+tunnel, so the two machines are not in the same network, and a broadcast does not cross
+that. It cannot be made to work, and it is not a failure of the run.
+
+What was fixed because of that run:
+
+- the discovery is tried again at the address of PC1, and the datagram goes to that one
+  server and not as a broadcast.
+- the token of the client is masked in the report.
+- the list of the printers of the machine is said as names and ports, and not as the whole
+  answer of the CLI.
+
 ### S06 — the first run over two machines
 
 PC2 failed on the discovery only. Everything else passed over the real network: the
@@ -44,8 +67,8 @@ pairing, so it is not written down anywhere:
 
 ### S06 — the package for the run over two machines is ready
 
-`/home/ubuntu/azalea-projects/s06-two-pc.zip` (4384093 bytes, sha256
-`4d0b5291d1c5b94765e117fa50480046f418f5d9319d6f63b197fb1c6b41f35c`), built by
+`/home/ubuntu/azalea-projects/s06-two-pc.zip` (4384471 bytes, sha256
+`7e3121c18bca2aa23560b366bc9dac0f0d3b541748e3f6e3c7e31088c166c40d`), built by
 `tools/s06/two-pc/make-package.sh`.
 
 The two machines are in two folders, so the files of one are never in the folder of the
