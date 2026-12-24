@@ -2,6 +2,36 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the run of PC1 and PC2 that always comes to its end
+
+The fourth run on the two real Windows machines was cut in the middle with the keys Ctrl+C,
+because the call of the print system of Windows waited more than a minute. Two things came out
+of that, and both are fixed now.
+
+**PC1 stops the server and cleans up when the keys Ctrl+C are used.** The keys do not cut the
+run in the middle any more: the run sees them in the next moment, stops the server, takes the
+printer of the test and its port away, and deletes the old files of the last run — the data of
+the server with its certificate and its profiles, the PDF of the test, and the SumatraPDF that
+was downloaded. So the next run starts from nothing and the old files cannot get in the way.
+The key S stops the server too. The switch `-KeepData` keeps the data of the run.
+
+**PC2 has a time on everything, and the steps go one after the other.** Every call of the
+client has a time of its own (`-TimeoutSeconds`, 120 seconds by default), and every call of
+the print system of Windows runs in a job of the PowerShell with a time (45 seconds, or 180
+for the part of Windows that can be switched on). A call that does not come back is stopped
+and the step is said to have failed.
+
+A step that fails does not take the whole run down any more. The steps that cannot work
+without it are skipped, the rest is still done, the run always comes to its end and always
+says its verdict. The steps that were skipped are said out loud under
+`these steps of the run were skipped:`.
+
+Both runs have the verdict from the list of the checks now, so a run that was cut in the
+middle says FAILED and says what was not done.
+
+The package was made again: 4498334 bytes, sha256
+`3b6de713ada3d447d63c380eb1918f1b9dccbcc47cac1d57c447ad846d0fec9a`.
+
 ### S07 — the fourth run on two real Windows machines: the verdict was a lie
 
 The fourth run said `the result is: PASSED` while it had done almost nothing. The reason was

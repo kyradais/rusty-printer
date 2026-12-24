@@ -98,6 +98,25 @@ SumatraPDF, starts the server, and says the id of the profile and the address of
 
 Leave the window open while PC2 runs.
 
+## Stopping the run
+
+The server is stopped with the keys Ctrl+C, or with the key S. Either way the run cleans up
+after itself: the server is stopped, the printer of the test and its port are taken away, and
+the old files of the last run are deleted — the data of the server with its certificate and
+its profiles, the PDF of the test, and the SumatraPDF that was downloaded. So the next run
+starts from nothing and the old files cannot get in the way.
+
+Give the switch `-KeepData` when the data of the run has to be looked at afterwards.
+
+The keys Ctrl+C do not cut the run in the middle. The run sees them in the next moment, stops
+the server, cleans up, and says its verdict.
+
+## The verdict
+
+The verdict comes from a list of checks and not from a single flag, so a run that was cut in
+the middle says FAILED and says what was not done. The checks are in `report.txt` under
+`the checks of the run:`.
+
 The result is in the folder `result`:
 
 - `report.txt` — what the run did, in order,
@@ -129,6 +148,20 @@ The result is in the folder `result`:
 
 The printer of the profile and its port are taken away at the end of the run. The printers of
 the user are never touched.
+
+## When something hangs
+
+Every call of the client and every call of the print system of Windows has a time of its own.
+A call that does not come back in that time is stopped, and the step is said to have failed.
+Nothing waits forever.
+
+The steps of the run go one after the other, and a step that fails does not take the whole
+run down. The steps that cannot work without it are skipped, the rest is still done, and the
+run always comes to its end and always says its verdict. The steps that were skipped are
+said out loud under `these steps of the run were skipped:`.
+
+The keys Ctrl+C do not cut the run in the middle either. The run sees them in the next moment,
+goes to its end, and says what was done and what was not.
 EOF
 
 echo "the zip is made"

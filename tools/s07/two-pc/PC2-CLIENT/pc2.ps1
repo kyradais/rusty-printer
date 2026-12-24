@@ -27,7 +27,10 @@ param(
     # would fail on a fault of the command line and not on a fault of the program.
     [string]$PrinterName = "rusty-printer-test",
     # The number of the seconds the service is given to take the document.
-    [int]$WaitSeconds = 90
+    [int]$WaitSeconds = 90,
+    # The number of the seconds one call of the client is given. A call that does not come
+    # back in this time is stopped, and the step is told that it failed.
+    [int]$TimeoutSeconds = 120
 )
 
 $ErrorActionPreference = "Continue"
@@ -35,6 +38,77 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $result = Join-Path $here "result"
 New-Item -ItemType Directory -Force -Path $result | Out-Null
 $report = Join-Path $result "report.txt"
+
+# The key Ctrl+C is caught here, so the run does not get cut in the middle. The run sees the
+# flag in the next moment and goes on with the steps that are left, and every step has a
+# time of its own. So the run always comes to its end and always says a verdict.
+$script:stopAsked = $false
+if (-not ("RustyStop" -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public static class RustyStop {
+    public static bool Asked = false;
+    public static void Hook() {
+        Console.CancelKeyPress += (sender, e) => {
+            // The run is not cut in the middle. The flag is set, and the run sees it in the
+            // next moment and goes on with the steps that are left.
+            e.Cancel = true;
+            Asked = true;
+        };
+    }
+}
+'@
+}
+[RustyStop]::Hook()
+
+# The steps of the run go one after the other, and a step that fails does not stop the run.
+# The steps that come after it are skipped, and the run goes on to its end and says what was
+# done and what was not. So a fault in one step does not take the whole run down.
+# A step of the run is skipped when the step before it did not work.
+#
+# The steps go one after the other and a fault in one step does not take the whole run down.
+# The steps that cannot work are skipped, the rest is still done, and the run always comes
+# to its end and says its verdict.
+#
+# $script:can is the list of the steps that are still possible. A step takes its name out of
+# that list when it fails, and a step that is not in the list any more is skipped.
+$script:can = @{}
+
+# The step failed. The steps that need it are skipped, and the run says that.
+function Step-Failed([string]$Name) {
+    $script:can[$Name] = $false
+}
+
+function Step-Begin([string]$Name, [string[]]$Needs = @()) {
+    if ([RustyStop]::Asked) {
+        Say "the step '$Name' is skipped, because the keys Ctrl+C were used."
+        $script:can[$Name] = $false
+        return $false
+    }
+    foreach ($need in $Needs) {
+        if (-not $script:can[$need]) {
+            Say "the step '$Name' is skipped, because the step '$need' did not work."
+            $script:can[$Name] = $false
+            return $false
+        }
+    }
+    $script:can[$Name] = $true
+    return $true
+}
+
+# Whether the keys Ctrl+C were used. The run goes on with the steps that are left and then
+# says its verdict, so a run that is cut in the middle still says what was done and what
+# was not.
+function Stop-Asked {
+    if ([RustyStop]::Asked) {
+        Say "the keys Ctrl+C were used, so the run goes to its end and says what was done."
+        return $true
+    }
+    return $false
+}
 
 # The checks of the run.
 #
@@ -151,6 +225,13 @@ $script:callNumber = 0
 function Run-Client([string[]]$Arguments) {
     $script:callNumber++
     $name = $Arguments[0]
+
+    # When the keys Ctrl+C were used, the calls of the client are not made any more. The run
+    # goes to its end right away, and the steps that were left are said out loud.
+    if ([RustyStop]::Asked) {
+        Say "  the client '$name' is not called, because the keys Ctrl+C were used."
+        return @{ Code = 125; Out = ""; Err = "the keys Ctrl+C were used" }
+    }
     $outFile = Join-Path $result ("client-{0:d2}-{1}.out" -f $script:callNumber, $name)
     $errFile = Join-Path $result ("client-{0:d2}-{1}.err" -f $script:callNumber, $name)
 
@@ -164,10 +245,33 @@ function Run-Client([string[]]$Arguments) {
         if ($argument -match "\s") { $quoted += ('"{0}"' -f $argument) } else { $quoted += $argument }
     }
 
-    $process = Start-Process -FilePath $script:client -ArgumentList $quoted `
-        -RedirectStandardOutput $outFile -RedirectStandardError $errFile `
-        -PassThru -WindowStyle Hidden -Wait
-    $code = $process.ExitCode
+    $process = $null
+    try {
+        $process = Start-Process -FilePath $script:client -ArgumentList $quoted `
+            -RedirectStandardOutput $outFile -RedirectStandardError $errFile `
+            -PassThru -WindowStyle Hidden
+    } catch {
+        Say "  the client '$name' cannot be run: $($_.Exception.Message)"
+        return @{ Code = 125; Out = ""; Err = "the client cannot be run" }
+    }
+    if (-not $process) {
+        Say "  the client '$name' did not start."
+        return @{ Code = 125; Out = ""; Err = "the client did not start" }
+    }
+
+    # The client is given a time. A client that never comes back is a step that never ends,
+    # and a run that never ends says nothing. So the client is stopped when the time is
+    # over, and the step is told that it failed.
+    $gone = $process.WaitForExit($TimeoutSeconds * 1000)
+    if (-not $gone) {
+        Say "  the client '$name' did not come back in $TimeoutSeconds seconds, so it is stopped."
+        try { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } catch { }
+        try { $process.WaitForExit(5000) | Out-Null } catch { }
+        $code = 124
+    } else {
+        $process.WaitForExit()
+        $code = $process.ExitCode
+    }
 
     $output = ""
     if (Test-Path $outFile) { $output = Get-Content $outFile -Raw }
@@ -324,353 +428,472 @@ try {
     }
 
     # ---- the discovery -------------------------------------------------------
-    Say "the client looks for the servers on the network"
-    $discoverArgs = @("cli", "discover", "--port", "$DiscoveryPort")
-    if ($Broadcast) { $discoverArgs = $discoverArgs + @("--broadcast", $Broadcast) }
-    $found = Run-Client $discoverArgs
-    $discoveredAddress = ""
-    if ($found.Code -eq 0) {
-        # The answer of the discovery is: the id of the server, its name, and its address with
-        # the port of the API.
-        foreach ($line in ($found.Out -split "`r?`n")) {
-            if (-not $line.Trim()) { continue }
-            $parts = $line -split "`t"
-            if ($parts.Count -lt 3) { continue }
-            if ($parts[$parts.Count - 1] -match "^(.+):(\d+)$") { $discoveredAddress = $Matches[1]; break }
-        }
-    }
-    if ($discoveredAddress) {
-        Say "the discovery found the server of PC1 at $discoveredAddress."
-        if (-not $Address) { $Address = $discoveredAddress }
-    } else {
-        Say "the discovery found no server."
-        Say "A broadcast does not go out of the network of the machine, so this is expected"
-        Say "when the two machines are not in the same network. The run goes on."
-    }
+    Step-Begin "the discovery" | Out-Null
+    if ($script:can["the discovery"]) {
+        try {
 
-    # ---- the PIN -------------------------------------------------------------
-    if (-not $Pin) {
-        $secure = Read-Host "the PIN of the server of PC1" -AsSecureString
-        $Pin = [System.Net.NetworkCredential]::new("", $secure).Password
-    }
-    Say "the PIN is given"
 
-    if (-not $Address) { $Address = Read-Host "the address of PC1 (the IPv4 of ipconfig on PC1)" }
-    Say "the address of PC1 is $Address"
-
-    # ---- the pairing ---------------------------------------------------------
-    Say "the client pairs with the server of PC1"
-    $pair = Run-Client @("cli", "pair", "--server", $Server, "--address", $Address, "--port", "$Port", "--pin", $Pin, "--client-name", "PC2")
-    Check "the client pairs with the server" ($pair.Code -eq 0)
-    if ($pair.Code -ne 0) {
-        Say "the pairing of the client failed."
-        $ok = $false
-    } else {
-        Say "the client is paired."
-    }
-
-    # ---- the profiles --------------------------------------------------------
-    Say "the client reads the profiles of the server of PC1"
-    $profiles = Run-Client @("cli", "profiles", "--server", $Server)
-    Check "the client reads the profiles of the server" ($profiles.Code -eq 0)
-    if ($profiles.Code -ne 0) {
-        Say "the client could not read the profiles."
-        $ok = $false
-    } else {
-        $ids = @()
-        foreach ($line in ($profiles.Out -split "`r?`n")) {
-            if (-not $line.Trim()) { continue }
-            $parts = $line -split "`t"
-            if ($parts.Count -ge 1 -and $parts[0].Trim()) { $ids += $parts[0].Trim() }
-        }
-        if (-not $Profile) {
-            if ($ids.Count -eq 0) {
-                Say "the server of PC1 has no profile."
-                $ok = $false
-            } else {
-                $Profile = $ids[0]
-                if ($ids.Count -gt 1) { Say "the server has $($ids.Count) profiles, and the first one is used." }
+        Say "the client looks for the servers on the network"
+        $discoverArgs = @("cli", "discover", "--port", "$DiscoveryPort")
+        if ($Broadcast) { $discoverArgs = $discoverArgs + @("--broadcast", $Broadcast) }
+        $found = Run-Client $discoverArgs
+        $discoveredAddress = ""
+        if ($found.Code -eq 0) {
+            # The answer of the discovery is: the id of the server, its name, and its address with
+            # the port of the API.
+            foreach ($line in ($found.Out -split "`r?`n")) {
+                if (-not $line.Trim()) { continue }
+                $parts = $line -split "`t"
+                if ($parts.Count -lt 3) { continue }
+                if ($parts[$parts.Count - 1] -match "^(.+):(\d+)$") { $discoveredAddress = $Matches[1]; break }
             }
         }
-        Say "the profile is $Profile"
-    }
-    if (-not $Profile) {
-        Say "the run cannot go on without a profile."
-        # The run is stopped with an error, so the verdict at the end says FAILED and the
-        # checks that were not done are said out loud.
-        throw "there is no profile to watch"
-    }
-
-    # ---- the printer of the profile -----------------------------------------
-    # The print spooler of Windows is the service that holds the drivers and the printers.
-    # When it is not running, the list of the drivers is empty and no printer can be made,
-    # and the reason of that is not the program but the machine.
-    $spooler = Get-Service -Name "Spooler" -ErrorAction SilentlyContinue
-    if ($spooler) {
-        Say "the print spooler of Windows is '$($spooler.Status)'."
-        if ($spooler.Status -ne "Running") {
-            Say "the print spooler is started."
-            Start-Service -Name "Spooler" -ErrorAction SilentlyContinue
-            # The print system of Windows needs a moment after it is started, or the first
-            # call to it waits a long time.
-            Start-Sleep -Seconds 5
-            $spooler = Get-Service -Name "Spooler"
-            Say "the print spooler of Windows is now '$($spooler.Status)'."
-        }
-    } else {
-        Say "there is NO print spooler on this machine."
-    }
-
-    # The printers of the machine are said out loud, because the printer that Windows brings
-    # itself has the driver of the PDF, and it shows that the driver is there even when the
-    # list of the drivers is empty.
-    $printersHere = @(Get-PrintersSafely)
-    if ($printersHere.Count -eq 0) {
-        Say "there is NO printer on this machine at all."
-    } else {
-        Say "the printers of this machine are: $($printersHere -join ', ')"
-    }
-
-    # The drivers of the machine are said out loud, because the driver of the PDF is a part
-    # of Windows that can be switched off, and that is the reason the printer cannot be
-    # made on some machines.
-    $drivers = @(Get-PrinterDriversSafely)
-    if ($drivers.Count -eq 0) {
-        Say "there is NO printer driver on this machine at all."
-    } else {
-        Say "the printer drivers of this machine are: $($drivers -join ', ')"
-    }
-
-    # The driver of the PDF is a part of Windows that can be switched off. It is switched on
-    # here, because the printer of the profile needs it.
-    if (-not ($drivers -contains "Microsoft Print To PDF")) {
-        Say "the driver 'Microsoft Print To PDF' is not there, so the part of Windows that has it is switched on."
-        $answer = Invoke-WithTimeout {
-            $feature = Get-WindowsOptionalFeature -Online -FeatureName "Printing-PrintToPDFServices-Features" -ErrorAction Stop
-            if ($feature.State -ne "Enabled") {
-                $switched = Enable-WindowsOptionalFeature -Online -FeatureName "Printing-PrintToPDFServices-Features" -NoRestart -ErrorAction Stop
-                return "switched on, restart needed: $($switched.RestartNeeded)"
-            }
-            return "the part of Windows is already on"
-        } 180
-        if (-not $answer.Done) {
-            Say "the part of Windows cannot be read in three minutes, so the run goes on without it."
+        if ($discoveredAddress) {
+            Say "the discovery found the server of PC1 at $discoveredAddress."
+            if (-not $Address) { $Address = $discoveredAddress }
         } else {
-            Say "the part of Windows: $($answer.Value)"
+            Say "the discovery found no server."
+            Say "A broadcast does not go out of the network of the machine, so this is expected"
+            Say "when the two machines are not in the same network. The run goes on."
         }
-        # The list of the drivers is read again, because the part of Windows was switched on
-        # just now, and the driver can be there after that.
-        $drivers = @(Get-PrinterDriversSafely)
-        Say "the printer drivers of this machine are now: $($drivers -join ', ')"
-        if (-not ($drivers -contains "Microsoft Print To PDF")) {
-            Say "The printer of the profile needs the driver 'Microsoft Print To PDF'."
-            Say "This machine does not have it, and that is a thing of the machine and not of the program."
-            Say "Switch the part of Windows 'Printing-PrintToPDFServices-Features' on by hand, start the machine again, and run this again."
-            Say "The run cannot go on without it."
+
+        } catch {
+            Say "the step 'the discovery' threw: $($_.Exception.Message)"
             $ok = $false
-            throw "the driver 'Microsoft Print To PDF' is not on this machine"
+            Step-Failed "the discovery"
         }
     }
+    # ---- the PIN -------------------------------------------------------------
+    Step-Begin "the PIN" @("the discovery") | Out-Null
+    if ($script:can["the PIN"]) {
+        try {
 
-    Say "the printer of the profile is installed on this machine"
-    $install = Run-Client @("install-profile", $Server, $Profile, "--name", $PrinterName)
-    Check "the printer of the profile is installed" ($install.Code -eq 0)
-    if ($install.Code -ne 0) {
-        Say "the printer of the profile cannot be installed."
-        Say "The run needs administrator rights for this, because the printer port has to be made."
-        $ok = $false
-    } else {
-        Say "the printer is installed."
-    }
 
-    # The printer has to be there. That is the acceptance of BLUEPRINT S07.
-    $thePrinter = Get-PrinterSafely $PrinterName
-    Check "the printer is in the list of the printers of the machine" ($null -ne $thePrinter)
-    if ($thePrinter) {
-        Say "the printer '$PrinterName' is in the list of the printers of the machine."
-        Say "  the port is $($thePrinter.PortName)"
-    } else {
-        Say "the printer '$PrinterName' is NOT in the list of the printers of the machine."
-        $ok = $false
-    }
+        if (-not $Pin) {
+            $secure = Read-Host "the PIN of the server of PC1" -AsSecureString
+            $Pin = [System.Net.NetworkCredential]::new("", $secure).Password
+        }
+        Say "the PIN is given"
 
-    # ---- the service ---------------------------------------------------------
-    #
-    # The service is a real Windows service, so it is installed, started and stopped with the
-    # Service Control Manager. That is the only way to prove that the service starts by
-    # itself when the machine starts.
-    # A service of an earlier run may still be there, and it points at a program that is not
-    # on this machine any more, so it cannot be started. It is taken away first, so the run
-    # starts from a clean state.
-    $oldService = Run-Client @("service", "uninstall")
-    if ($oldService.Code -eq 0) {
-        Say "the service of an earlier run is taken away."
-    }
+        if (-not $Address) { $Address = Read-Host "the address of PC1 (the IPv4 of ipconfig on PC1)" }
+        Say "the address of PC1 is $Address"
 
-    Say "the service is installed"
-    $installService = Run-Client @("service", "install")
-    Check "the service is installed" ($installService.Code -eq 0)
-    if ($installService.Code -ne 0) {
-        Say "the service cannot be installed."
-        Say "The run needs administrator rights for this."
-        $ok = $false
-    } else {
-        Say "the service is installed."
-    }
-
-    $status = Run-Client @("service", "status")
-    foreach ($line in ($status.Out -split "`r?`n")) { if ($line.Trim()) { Say "  the service says: $line" } }
-
-    Say "the service is started by the service manager of Windows"
-    $startService = Run-Client @("service", "start")
-    if ($startService.Code -ne 0) {
-        Say "the service cannot be started."
-        foreach ($line in ($startService.Err -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } }
-        $ok = $false
-    } else {
-        Say "the service is started."
-    }
-
-    # The service needs a moment to come up, and then its state has to be `running`.
-    $running = $false
-    for ($try = 1; $try -le 10; $try++) {
-        Start-Sleep -Seconds 1
-        $status = Run-Client @("service", "status")
-        foreach ($line in ($status.Out -split "`r?`n")) { if ($line.Trim()) { Say "  the service says: $line" } }
-        if ($status.Out -match "running") { $running = $true; break }
-        if ($status.Err) {
-            foreach ($line in ($status.Err -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } }
+        } catch {
+            Say "the step 'the PIN' threw: $($_.Exception.Message)"
+            $ok = $false
+            Step-Failed "the PIN"
         }
     }
-    Check "the service is running" $running
-    if ($running) {
-        Say "the service is running, and it is a service of Windows."
-    } else {
-        Say "the service is NOT running."
-        $ok = $false
-    }
+    # ---- the pairing ---------------------------------------------------------
+    Step-Begin "the pairing" @("the PIN") | Out-Null
+    if ($script:can["the pairing"]) {
+        try {
 
-    # ---- the print -----------------------------------------------------------
-    $document = Join-Path $here "test.pdf"
-    if (-not (Test-Path $document)) {
-        Say "the document to print is made: $document"
-        New-TestPdf $document
-    }
 
-    Say "a document is printed to the printer of the profile, the way an application does it"
-    $printed = Print-ToPrinter $PrinterName $document
-    Check "a document is printed to the printer of the profile" ($printed.Code -eq 0)
-    if ($printed.Code -ne 0) {
-        Say "the print failed."
-        $ok = $false
-    } else {
-        Say "the print was given to the print system of Windows."
-    }
+        Say "the client pairs with the server of PC1"
+        $pair = Run-Client @("cli", "pair", "--server", $Server, "--address", $Address, "--port", "$Port", "--pin", $Pin, "--client-name", "PC2")
+        Check "the client pairs with the server" ($pair.Code -eq 0)
+        if ($pair.Code -ne 0) {
+            Say "the pairing of the client failed."
+            $ok = $false
+            Step-Failed "the pairing"
+            # The steps that need a paired client cannot be done, but the run goes on to its end
+            # and says what was done and what was not.
+        } else {
+            Say "the client is paired."
+        }
 
-    # ---- the file in the port of the profile ----------------------------------
-    #
-    # The printer of the profile writes into the port of the profile, and the port is a
-    # file. So the file of the document has to be in the folder of the spool of the
-    # profile, and it has to be a PDF. That is the proof that the print really went
-    # through the print system of Windows.
-    $spoolFolder = Join-Path $env:ProgramData ("RustyPrinter\client\spool\" + $Profile)
-    Say "the folder of the spool of the profile is $spoolFolder"
-    $printedFile = $null
-    if (Test-Path $spoolFolder) {
-        $files = @(Get-ChildItem -Path $spoolFolder -File -ErrorAction SilentlyContinue)
-        foreach ($file in $files) { Say "  the file in the spool is '$($file.Name)'." }
-        if ($files.Count -gt 0) { $printedFile = $files[0].FullName }
-    } else {
-        Say "the folder of the spool is not there."
+        } catch {
+            Say "the step 'the pairing' threw: $($_.Exception.Message)"
+            $ok = $false
+            Step-Failed "the pairing"
+        }
     }
-    $isPdf = $false
-    if ($printedFile) {
-        $head = [System.IO.File]::ReadAllBytes($printedFile)[0..4]
-        $isPdf = ([System.Text.Encoding]::ASCII.GetString($head) -like "%PDF*")
-    }
-    if ($printedFile) {
-        Say "  the file in the port of the profile is a PDF: $isPdf"
-    } else {
-        # The file can already be gone, because the service takes the document out of the
-        # spool as soon as it has sent it to the server. So this is said out loud, and it is
-        # not a check of its own. The check is the job on the server.
-        Say "  the file is not in the port any more, the service has probably sent it already."
-    }
+    # ---- the profiles --------------------------------------------------------
+    Step-Begin "the profiles" @("the pairing") | Out-Null
+    if ($script:can["the profiles"]) {
+        try {
 
-    # ---- the job on the server ------------------------------------------------
-    #
-    # The state of the job has to be `done`, because that is the state that says the server
-    # really printed the document.
-    # The number of the job is not guessed. The service writes it in its log when it sends
-    # the document, and the log is read from there.
-    $clientLog = Join-Path $env:ProgramData "RustyPrinter\client\client.log"
-    Say "the client waits for the job to arrive on the server"
-    $arrived = $false
-    $lastJob = ""
-    $jobId = ""
-    $tries = [Math]::Max(1, [int]($WaitSeconds / 3))
-    for ($try = 1; $try -le $tries; $try++) {
-        Start-Sleep -Seconds 3
 
-        # The number of the job comes out of the log of the service.
-        if (Test-Path $clientLog) {
-            $logText = Get-Content $clientLog -Raw
-            if ($null -ne $logText) {
-                if ($logText -match "is sent as the job (\d+)") {
-                    $jobId = $Matches[1]
+        Say "the client reads the profiles of the server of PC1"
+        $profiles = Run-Client @("cli", "profiles", "--server", $Server)
+        Check "the client reads the profiles of the server" ($profiles.Code -eq 0)
+        if ($profiles.Code -ne 0) {
+            Say "the client could not read the profiles."
+            $ok = $false
+            Step-Failed "the profiles"
+        } else {
+            $ids = @()
+            foreach ($line in ($profiles.Out -split "`r?`n")) {
+                if (-not $line.Trim()) { continue }
+                $parts = $line -split "`t"
+                if ($parts.Count -ge 1 -and $parts[0].Trim()) { $ids += $parts[0].Trim() }
+            }
+            if (-not $Profile) {
+                if ($ids.Count -eq 0) {
+                    Say "the server of PC1 has no profile."
+                    $ok = $false
+                } else {
+                    $Profile = $ids[0]
+                    if ($ids.Count -gt 1) { Say "the server has $($ids.Count) profiles, and the first one is used." }
                 }
             }
+            Say "the profile is $Profile"
         }
-        if (-not $jobId) {
-            Say "  the job is not in the log of the service yet."
-            continue
+        if (-not $Profile) {
+            Say "the run cannot go on without a profile."
+            # The run is stopped with an error, so the verdict at the end says FAILED and the
+            # checks that were not done are said out loud.
+            throw "there is no profile to watch"
         }
 
-        $job = Run-Client @("cli", "job", "--server", $Server, "--id", $jobId)
-        $lastJob = $job.Out
-        if ($job.Out -match "job ${jobId}: done") { $arrived = $true; break }
-        if ($job.Out -match "job ${jobId}: failed") {
-            Say "the job failed on the server. The error of the server is in PC1-SERVER\result\server.err."
+        } catch {
+            Say "the step 'the profiles' threw: $($_.Exception.Message)"
             $ok = $false
-            break
-        }
-        if ($job.Err) {
-            Say "  the job cannot be read: $($job.Err.Trim())"
+            Step-Failed "the profiles"
         }
     }
-    Check "the job is done on the server" $arrived
-    if ($arrived) {
-        Say "the job $jobId is done on the server, so the document really went through the printer."
-    } else {
-        Say "the job did not arrive on the server in $WaitSeconds seconds."
-        Say "The last answer of the server was: $lastJob"
-        Say "The log of the service on this machine says:"
-        if (Test-Path $clientLog) {
-            $text = Get-Content $clientLog -Raw
-            if ($null -ne $text) { foreach ($line in ($text -split "`r?`n")) { if ($line.Trim()) { Say "  $line" } } }
+    # ---- the printer of the profile -----------------------------------------
+    Step-Begin "the printer of the profile" @("the profiles") | Out-Null
+    if ($script:can["the printer of the profile"]) {
+        try {
+
+
+        # The print spooler of Windows is the service that holds the drivers and the printers.
+        # When it is not running, the list of the drivers is empty and no printer can be made,
+        # and the reason of that is not the program but the machine.
+        $spooler = Get-Service -Name "Spooler" -ErrorAction SilentlyContinue
+        if ($spooler) {
+            Say "the print spooler of Windows is '$($spooler.Status)'."
+            if ($spooler.Status -ne "Running") {
+                Say "the print spooler is started."
+                Start-Service -Name "Spooler" -ErrorAction SilentlyContinue
+                # The print system of Windows needs a moment after it is started, or the first
+                # call to it waits a long time.
+                Start-Sleep -Seconds 5
+                $spooler = Get-Service -Name "Spooler"
+                Say "the print spooler of Windows is now '$($spooler.Status)'."
+            }
         } else {
-            Say "  there is no log of the service."
+            Say "there is NO print spooler on this machine."
         }
-        $ok = $false
-    }
 
+        # The printers of the machine are said out loud, because the printer that Windows brings
+        # itself has the driver of the PDF, and it shows that the driver is there even when the
+        # list of the drivers is empty.
+        $printersHere = @(Get-PrintersSafely)
+        if ($printersHere.Count -eq 0) {
+            Say "there is NO printer on this machine at all."
+        } else {
+            Say "the printers of this machine are: $($printersHere -join ', ')"
+        }
+
+        # The drivers of the machine are said out loud, because the driver of the PDF is a part
+        # of Windows that can be switched off, and that is the reason the printer cannot be
+        # made on some machines.
+        $drivers = @(Get-PrinterDriversSafely)
+        if ($drivers.Count -eq 0) {
+            Say "there is NO printer driver on this machine at all."
+        } else {
+            Say "the printer drivers of this machine are: $($drivers -join ', ')"
+        }
+
+        # The driver of the PDF is a part of Windows that can be switched off. It is switched on
+        # here, because the printer of the profile needs it.
+        if (-not ($drivers -contains "Microsoft Print To PDF")) {
+            Say "the driver 'Microsoft Print To PDF' is not there, so the part of Windows that has it is switched on."
+            $answer = Invoke-WithTimeout {
+                $feature = Get-WindowsOptionalFeature -Online -FeatureName "Printing-PrintToPDFServices-Features" -ErrorAction Stop
+                if ($feature.State -ne "Enabled") {
+                    $switched = Enable-WindowsOptionalFeature -Online -FeatureName "Printing-PrintToPDFServices-Features" -NoRestart -ErrorAction Stop
+                    return "switched on, restart needed: $($switched.RestartNeeded)"
+                }
+                return "the part of Windows is already on"
+            } 180
+            if (-not $answer.Done) {
+                Say "the part of Windows cannot be read in three minutes, so the run goes on without it."
+            } else {
+                Say "the part of Windows: $($answer.Value)"
+            }
+            # The list of the drivers is read again, because the part of Windows was switched on
+            # just now, and the driver can be there after that.
+            $drivers = @(Get-PrinterDriversSafely)
+            Say "the printer drivers of this machine are now: $($drivers -join ', ')"
+            if (-not ($drivers -contains "Microsoft Print To PDF")) {
+                Say "The printer of the profile needs the driver 'Microsoft Print To PDF'."
+                Say "This machine does not have it, and that is a thing of the machine and not of the program."
+                Say "Switch the part of Windows 'Printing-PrintToPDFServices-Features' on by hand, start the machine again, and run this again."
+                Say "The run cannot go on without it."
+                $ok = $false
+                throw "the driver 'Microsoft Print To PDF' is not on this machine"
+            }
+        }
+
+        Say "the printer of the profile is installed on this machine"
+        $install = Run-Client @("install-profile", $Server, $Profile, "--name", $PrinterName)
+        Check "the printer of the profile is installed" ($install.Code -eq 0)
+        if ($install.Code -ne 0) {
+            Say "the printer of the profile cannot be installed."
+            Say "The run needs administrator rights for this, because the printer port has to be made."
+            $ok = $false
+            Step-Failed "the printer of the profile"
+        } else {
+            Say "the printer is installed."
+        }
+
+        # The printer has to be there. That is the acceptance of BLUEPRINT S07.
+        $thePrinter = Get-PrinterSafely $PrinterName
+        Check "the printer is in the list of the printers of the machine" ($null -ne $thePrinter)
+        if ($thePrinter) {
+            Say "the printer '$PrinterName' is in the list of the printers of the machine."
+            Say "  the port is $($thePrinter.PortName)"
+        } else {
+            Say "the printer '$PrinterName' is NOT in the list of the printers of the machine."
+            $ok = $false
+        }
+
+        } catch {
+            Say "the step 'the printer of the profile' threw: $($_.Exception.Message)"
+            $ok = $false
+            Step-Failed "the printer of the profile"
+        }
+    }
+    # ---- the service ---------------------------------------------------------
+    Step-Begin "the service" @("the printer of the profile") | Out-Null
+    if ($script:can["the service"]) {
+        try {
+
+
+        #
+        # The service is a real Windows service, so it is installed, started and stopped with the
+        # Service Control Manager. That is the only way to prove that the service starts by
+        # itself when the machine starts.
+        # A service of an earlier run may still be there, and it points at a program that is not
+        # on this machine any more, so it cannot be started. It is taken away first, so the run
+        # starts from a clean state.
+        $oldService = Run-Client @("service", "uninstall")
+        if ($oldService.Code -eq 0) {
+            Say "the service of an earlier run is taken away."
+        }
+
+        Say "the service is installed"
+        $installService = Run-Client @("service", "install")
+        Check "the service is installed" ($installService.Code -eq 0)
+        if ($installService.Code -ne 0) {
+            Say "the service cannot be installed."
+            Say "The run needs administrator rights for this."
+            $ok = $false
+        } else {
+            Say "the service is installed."
+        }
+
+        $status = Run-Client @("service", "status")
+        foreach ($line in ($status.Out -split "`r?`n")) { if ($line.Trim()) { Say "  the service says: $line" } }
+
+        Say "the service is started by the service manager of Windows"
+        $startService = Run-Client @("service", "start")
+        if ($startService.Code -ne 0) {
+            Say "the service cannot be started."
+            foreach ($line in ($startService.Err -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } }
+            $ok = $false
+        } else {
+            Say "the service is started."
+        }
+
+        # The service needs a moment to come up, and then its state has to be `running`.
+        $running = $false
+        for ($try = 1; $try -le 10; $try++) {
+            Start-Sleep -Seconds 1
+            $status = Run-Client @("service", "status")
+            foreach ($line in ($status.Out -split "`r?`n")) { if ($line.Trim()) { Say "  the service says: $line" } }
+            if ($status.Out -match "running") { $running = $true; break }
+            if ($status.Err) {
+                foreach ($line in ($status.Err -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } }
+            }
+        }
+        Check "the service is running" $running
+        if ($running) {
+            Say "the service is running, and it is a service of Windows."
+        } else {
+            Say "the service is NOT running."
+            $ok = $false
+            Step-Failed "the service"
+        }
+
+        } catch {
+            Say "the step 'the service' threw: $($_.Exception.Message)"
+            $ok = $false
+            Step-Failed "the service"
+        }
+    }
+    # ---- the print -----------------------------------------------------------
+    Step-Begin "the print" @("the service") | Out-Null
+    if ($script:can["the print"]) {
+        try {
+
+
+        $document = Join-Path $here "test.pdf"
+        if (-not (Test-Path $document)) {
+            Say "the document to print is made: $document"
+            New-TestPdf $document
+        }
+
+        Say "a document is printed to the printer of the profile, the way an application does it"
+        $printed = Print-ToPrinter $PrinterName $document
+        Check "a document is printed to the printer of the profile" ($printed.Code -eq 0)
+        if ($printed.Code -ne 0) {
+            Say "the print failed."
+            $ok = $false
+            Step-Failed "the print"
+        } else {
+            Say "the print was given to the print system of Windows."
+        }
+
+        } catch {
+            Say "the step 'the print' threw: $($_.Exception.Message)"
+            $ok = $false
+            Step-Failed "the print"
+        }
+    }
+    # ---- the file in the port of the profile ----------------------------------
+    Step-Begin "the file in the port" @("the print") | Out-Null
+    if ($script:can["the file in the port"]) {
+        try {
+
+
+        #
+        # The printer of the profile writes into the port of the profile, and the port is a
+        # file. So the file of the document has to be in the folder of the spool of the
+        # profile, and it has to be a PDF. That is the proof that the print really went
+        # through the print system of Windows.
+        $spoolFolder = Join-Path $env:ProgramData ("RustyPrinter\client\spool\" + $Profile)
+        Say "the folder of the spool of the profile is $spoolFolder"
+        $printedFile = $null
+        if (Test-Path $spoolFolder) {
+            $files = @(Get-ChildItem -Path $spoolFolder -File -ErrorAction SilentlyContinue)
+            foreach ($file in $files) { Say "  the file in the spool is '$($file.Name)'." }
+            if ($files.Count -gt 0) { $printedFile = $files[0].FullName }
+        } else {
+            Say "the folder of the spool is not there."
+        }
+        $isPdf = $false
+        if ($printedFile) {
+            $head = [System.IO.File]::ReadAllBytes($printedFile)[0..4]
+            $isPdf = ([System.Text.Encoding]::ASCII.GetString($head) -like "%PDF*")
+        }
+        if ($printedFile) {
+            Say "  the file in the port of the profile is a PDF: $isPdf"
+        } else {
+            # The file can already be gone, because the service takes the document out of the
+            # spool as soon as it has sent it to the server. So this is said out loud, and it is
+            # not a check of its own. The check is the job on the server.
+            Say "  the file is not in the port any more, the service has probably sent it already."
+        }
+
+        } catch {
+            Say "the step 'the file in the port' threw: $($_.Exception.Message)"
+            $ok = $false
+            Step-Failed "the file in the port"
+        }
+    }
+    # ---- the job on the server ------------------------------------------------
+    Step-Begin "the job on the server" @("the print") | Out-Null
+    if ($script:can["the job on the server"]) {
+        try {
+
+
+        #
+        # The state of the job has to be `done`, because that is the state that says the server
+        # really printed the document.
+        # The number of the job is not guessed. The service writes it in its log when it sends
+        # the document, and the log is read from there.
+        $clientLog = Join-Path $env:ProgramData "RustyPrinter\client\client.log"
+        Say "the client waits for the job to arrive on the server"
+        $arrived = $false
+        $lastJob = ""
+        $jobId = ""
+        $tries = [Math]::Max(1, [int]($WaitSeconds / 3))
+        for ($try = 1; $try -le $tries; $try++) {
+            Start-Sleep -Seconds 3
+
+            # The number of the job comes out of the log of the service.
+            if (Test-Path $clientLog) {
+                $logText = Get-Content $clientLog -Raw
+                if ($null -ne $logText) {
+                    if ($logText -match "is sent as the job (\d+)") {
+                        $jobId = $Matches[1]
+                    }
+                }
+            }
+            if (-not $jobId) {
+                Say "  the job is not in the log of the service yet."
+                continue
+            }
+
+            $job = Run-Client @("cli", "job", "--server", $Server, "--id", $jobId)
+            $lastJob = $job.Out
+            if ($job.Out -match "job ${jobId}: done") { $arrived = $true; break }
+            if ($job.Out -match "job ${jobId}: failed") {
+                Say "the job failed on the server. The error of the server is in PC1-SERVER\result\server.err."
+                $ok = $false
+                break
+            }
+            if ($job.Err) {
+                Say "  the job cannot be read: $($job.Err.Trim())"
+            }
+        }
+        Check "the job is done on the server" $arrived
+        if ($arrived) {
+            Say "the job $jobId is done on the server, so the document really went through the printer."
+        } else {
+            Say "the job did not arrive on the server in $WaitSeconds seconds."
+            Say "The last answer of the server was: $lastJob"
+            Say "The log of the service on this machine says:"
+            if (Test-Path $clientLog) {
+                $text = Get-Content $clientLog -Raw
+                if ($null -ne $text) { foreach ($line in ($text -split "`r?`n")) { if ($line.Trim()) { Say "  $line" } } }
+            } else {
+                Say "  there is no log of the service."
+            }
+            $ok = $false
+        }
+
+        } catch {
+            Say "the step 'the job on the server' threw: $($_.Exception.Message)"
+            $ok = $false
+            Step-Failed "the job on the server"
+        }
+    }
     # ---- the removal ---------------------------------------------------------
-    Say "the printer of the profile is taken away again"
-    $remove = Run-Client @("remove-profile", $Server, $Profile)
-    Check "the printer of the profile is taken away" ($remove.Code -eq 0)
-    if ($remove.Code -ne 0) {
-        Say "the printer cannot be taken away."
-        $ok = $false
-    } else {
-        Say "the printer is taken away."
-    }
-    if (Get-PrinterSafely $PrinterName) {
-        Say "the printer '$PrinterName' is STILL there after the removal."
-        $ok = $false
-    } else {
-        Say "the printer '$PrinterName' is gone, and the printers of the user are untouched."
-    }
+    # The removal of the printer is always done, even when a step before it failed, so the
+    # printers of the user are left alone.
+    Step-Begin "the removal" | Out-Null
+    if ($script:can["the removal"]) {
+        try {
 
+
+        Say "the printer of the profile is taken away again"
+        $remove = Run-Client @("remove-profile", $Server, $Profile)
+        Check "the printer of the profile is taken away" ($remove.Code -eq 0)
+        if ($remove.Code -ne 0) {
+            Say "the printer cannot be taken away."
+            $ok = $false
+        } else {
+            Say "the printer is taken away."
+        }
+        if (Get-PrinterSafely $PrinterName) {
+            Say "the printer '$PrinterName' is STILL there after the removal."
+            $ok = $false
+        } else {
+            Say "the printer '$PrinterName' is gone, and the printers of the user are untouched."
+        }
+
+        } catch {
+            Say "the step 'the removal' threw: $($_.Exception.Message)"
+            $ok = $false
+            Step-Failed "the removal"
+        }
+    }
 } catch {
     Say "the run threw: $($_.Exception.Message)"
     $ok = $false
@@ -699,6 +922,12 @@ try {
     if ($missing.Count -gt 0) {
         Say "these checks were NOT done at all:"
         foreach ($name in $missing) { Say "  - $name" }
+    }
+    # The steps that were skipped are said out loud, with the reason of the skip.
+    $skippedSteps = @($script:can.Keys | Where-Object { -not $script:can[$_] } | Sort-Object)
+    if ($skippedSteps.Count -gt 0) {
+        Say "these steps of the run were skipped:"
+        foreach ($name in $skippedSteps) { Say "  - $name" }
     }
     if ($failed.Count -gt 0) {
         Say "these checks did not pass:"

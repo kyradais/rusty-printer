@@ -14,7 +14,10 @@ param(
     [int]$DiscoveryPort = 47632,
     [string]$PrinterName = "rusty-pc1-test",
     # The name of the profile that the client of PC2 is going to use.
-    [string]$ProfileName = "PC1 Test"
+    [string]$ProfileName = "PC1 Test",
+    # The data of the server is deleted when the run is over, so the next run starts from
+    # nothing. This switch keeps the data, for when the run has to be looked at afterwards.
+    [switch]$KeepData
 )
 
 $ErrorActionPreference = "Continue"
@@ -23,19 +26,116 @@ New-Item -ItemType Directory -Force -Path $ResultFolder | Out-Null
 $report = Join-Path $ResultFolder "report.txt"
 $info = Join-Path $ResultFolder "pc1-info.txt"
 
+# The checks of the run. The verdict at the end comes from this list and not from a single
+# flag, because a run that is cut in the middle still has to say that it did not finish.
+$script:checks = New-Object System.Collections.ArrayList
+
+function Check([string]$Name, [bool]$Passed, [string]$Note = "") {
+    $mark = "no"
+    if ($Passed) { $mark = "yes" }
+    $line = "the check '$Name' is $mark"
+    if ($Note) { $line = $line + ": $Note" }
+    Say $line
+    $null = $script:checks.Add([pscustomobject]@{ Name = $Name; Passed = $Passed })
+}
+
 function Say($text) {
     $line = "[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $text
     Write-Host $line
     Add-Content -Path $report -Value $line
 }
 
-function Get-PortByName([string]$Name) {
+# The key Ctrl+C is caught here, so the run can stop the server and clean up instead of
+# being cut in the middle. Without this, the keys leave the script at once and the files of
+# the last run stay on the machine.
+$script:stopAsked = $false
+if (-not ("RustyStop" -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public static class RustyStop {
+    public static bool Asked = false;
+    public static void Hook() {
+        Console.CancelKeyPress += (sender, e) => {
+            // The run is not cut in the middle. The flag is set, and the run sees it in the
+            // next moment and does the cleaning up on its own.
+            e.Cancel = true;
+            Asked = true;
+        };
+    }
+}
+'@
+}
+[RustyStop]::Hook()
+
+# A call of the program of the server, with a time.
+#
+# A call that does not come back in this time is stopped, and the run goes on to its end.
+# Without this, one call that hangs takes the whole run down and the run says nothing.
+function Run-Server([string[]]$Arguments, [int]$Seconds = 120) {
+    $outFile = Join-Path $ResultFolder "server-call.out"
+    $errFile = Join-Path $ResultFolder "server-call.err"
+    $process = $null
     try {
+        $process = Start-Process -FilePath $script:serverExe -ArgumentList $Arguments `
+            -RedirectStandardOutput $outFile -RedirectStandardError $errFile `
+            -PassThru -WindowStyle Hidden
+    } catch {
+        Say "  the server cannot be run: $($_.Exception.Message)"
+        return @{ Code = 125; Out = ""; Err = "the server cannot be run" }
+    }
+    if (-not $process) {
+        Say "  the server did not start."
+        return @{ Code = 125; Out = ""; Err = "the server did not start" }
+    }
+    $gone = $process.WaitForExit($Seconds * 1000)
+    if (-not $gone) {
+        Say "  the server did not come back in $Seconds seconds, so it is stopped."
+        try { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } catch { }
+        try { $process.WaitForExit(5000) | Out-Null } catch { }
+        return @{ Code = 124; Out = ""; Err = "the server did not come back in time" }
+    }
+    $process.WaitForExit()
+    $out = ""
+    if (Test-Path $outFile) { $out = Get-Content $outFile -Raw }
+    if ($null -eq $out) { $out = "" }
+    $err = ""
+    if (Test-Path $errFile) { $err = Get-Content $errFile -Raw }
+    if ($null -eq $err) { $err = "" }
+    return @{ Code = $process.ExitCode; Out = $out; Err = $err }
+}
+
+# A slow call of the print system of Windows, with a time.
+#
+# The print system can wait a long time on a machine where the spooler was just started, and
+# a call that waits forever is a call that never comes back. So the call goes into a job of
+# the PowerShell and the job is given a time.
+function Invoke-WithTimeout([scriptblock]$Work, [int]$Seconds = 45) {
+    $job = Start-Job -ScriptBlock $Work
+    if (Wait-Job $job -Timeout $Seconds) {
+        $value = Receive-Job $job -ErrorAction SilentlyContinue
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
+        return @{ Done = $true; Value = $value }
+    }
+    Stop-Job $job -ErrorAction SilentlyContinue
+    Remove-Job $job -Force -ErrorAction SilentlyContinue
+    return @{ Done = $false; Value = $null }
+}
+
+function Get-PortByName([string]$Name) {
+    $answer = Invoke-WithTimeout {
         foreach ($p in @(Get-PrinterPort -ErrorAction SilentlyContinue)) {
             if ($p.Name -eq $Name) { return $p }
         }
-    } catch { }
-    return $null
+        return $null
+    }
+    if (-not $answer.Done) {
+        Say "the call of the print system of Windows did not answer in time."
+        return $null
+    }
+    return $answer.Value
 }
 
 function Get-LocalAddress() {
@@ -101,7 +201,7 @@ try {
     $cli = Join-Path $here "rusty-cli.exe"
     if (-not (Test-Path $server)) {
         Say "rusty-server.exe is not next to this script. The run cannot start."
-        exit 1
+        throw "rusty-server.exe is not next to this script"
     }
 
     # ---- the firewall --------------------------------------------------------
@@ -132,9 +232,11 @@ try {
         $secure = Read-Host "the PIN of the server (six digits)" -AsSecureString
         $Pin = [System.Net.NetworkCredential]::new("", $secure).Password
     }
+    Check "the PIN is six digits" ($Pin.Length -eq 6 -and $Pin -match "^[0-9]{6}$")
     if ($Pin.Length -ne 6 -or $Pin -notmatch "^[0-9]{6}$") {
         Say "the PIN is not six digits. The run cannot start."
-        exit 1
+        $ok = $false
+        throw "the PIN is not six digits"
     }
 
     if (-not $Address) {
@@ -187,7 +289,7 @@ try {
     }
     if (-not (Test-Path $sumatra)) {
         Say "SumatraPDF is not there. The print will not work."
-        exit 1
+        throw "SumatraPDF is not there"
     }
     $env:RUSTY_SUMATRA = $sumatra
 
@@ -199,46 +301,81 @@ try {
 
     $portName = $outFile
     if (-not (Get-PortByName $portName)) {
-        try {
-            Add-PrinterPort -Name $portName -ErrorAction Stop
-            Say "the port is made"
-        } catch {
-            Say "the port could not be made: $($_.Exception.Message)"
+        $made = Invoke-WithTimeout {
+            try {
+                Add-PrinterPort -Name $portName -ErrorAction Stop
+                return "made"
+            } catch {
+                return "the port could not be made: $($_.Exception.Message)"
+            }
+        }
+        if (-not $made.Done) {
+            Say "the call of the print system of Windows did not answer in time."
+        } else {
+            Say "the port is made: $made.Value"
         }
     }
     Start-Sleep -Milliseconds 700
+    Check "the port of the test is made" ($null -ne (Get-PortByName $portName))
     if (-not (Get-PortByName $portName)) {
         Say "the port is NOT in the list of the ports, so the printer of the test cannot be made."
         Say "The run needs administrator rights for this."
-        exit 1
+        $ok = $false
+        throw "the port of the test is not made"
     }
 
-    if (Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue) {
+    $oldPrinter = Invoke-WithTimeout { Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue }
+    if ($oldPrinter.Done -and $oldPrinter.Value) {
         Say "a printer named '$PrinterName' is already there, it is removed"
-        Remove-Printer -Name $PrinterName -ErrorAction SilentlyContinue
+        Invoke-WithTimeout { Remove-Printer -Name $PrinterName -ErrorAction SilentlyContinue } | Out-Null
     }
-    try {
-        Add-Printer -Name $PrinterName -DriverName "Microsoft Print To PDF" -PortName $portName -ErrorAction Stop
-        Say "the printer '$PrinterName' is made on the file port"
-    } catch {
-        Say "the printer could not be made: $($_.Exception.Message)"
-        exit 1
+    $printerMade = $false
+    $made = Invoke-WithTimeout {
+        try {
+            Add-Printer -Name $PrinterName -DriverName "Microsoft Print To PDF" -PortName $portName -ErrorAction Stop
+            return "made"
+        } catch {
+            return "the printer could not be made: $($_.Exception.Message)"
+        }
     }
+    if (-not $made.Done) {
+        Say "the call of the print system of Windows did not answer in time, so the printer of the test is not made."
+        $ok = $false
+    } else {
+        Say "the printer '$PrinterName' is made on the file port: $($made.Value)"
+        $printerMade = ($made.Value -eq "made")
+    }
+    Check "the printer of the test is made" $printerMade
+    if (-not $printerMade) { throw "the printer of the test could not be made" }
 
     # ---- the data of the server ---------------------------------------------
     New-Item -ItemType Directory -Force -Path $DataFolder | Out-Null
 
     Say "the PIN of the server is set"
-    & $server pin set $Pin --data-dir $DataFolder | Out-Null
-    if ($LASTEXITCODE -ne 0) { Say "the PIN could not be set."; exit 1 }
+    # Every call of the program gets a time. A call that does not come back in this time is
+    # stopped, and the run goes on to its end.
+    $script:serverExe = $server
+    $pinAnswer = Run-Server @("pin", "set", $Pin, "--data-dir", $DataFolder)
+    Check "the PIN of the server is set" ($pinAnswer.Code -eq 0)
+    if ($pinAnswer.Code -ne 0) {
+        Say "the PIN could not be set."
+        $ok = $false
+        throw "the PIN of the server could not be set"
+    }
 
-    $profileOut = & $server profile add --name $ProfileName --printer $PrinterName --data-dir $DataFolder
-    foreach ($line in $profileOut) { Say "  $line" }
+    $profileAnswer = Run-Server @("profile", "add", "--name", $ProfileName, "--printer", $PrinterName, "--data-dir", $DataFolder)
+    $profileOut = @($profileAnswer.Out -split "`r?`n")
+    foreach ($line in $profileOut) { if ($line.Trim()) { Say "  $line" } }
     $profileId = ""
     foreach ($line in $profileOut) {
         if ($line -match "the profile '([^']+)' is added") { $profileId = $Matches[1] }
     }
-    if (-not $profileId) { Say "the profile could not be read back."; exit 1 }
+    Check "the profile of the test is made" ([bool]$profileId)
+    if (-not $profileId) {
+        Say "the profile could not be read back."
+        $ok = $false
+        throw "the profile of the test could not be made"
+    }
     Say "the id of the profile is $profileId"
 
     # ---- the server ----------------------------------------------------------
@@ -261,10 +398,12 @@ try {
         }
         Start-Sleep -Milliseconds 500
     }
+    Check "the server is running" (Test-Path $certPath)
     if (-not (Test-Path $certPath)) {
         Say "the certificate of the server did not appear. The server did not start."
         if (Test-Path $serverErr) { Say ("the server said: " + (Get-Content $serverErr -Raw)) }
-        exit 1
+        $ok = $false
+        throw "the server did not start"
     }
 
     $fingerprint = ""
@@ -291,9 +430,34 @@ try {
     Say "Now run pc2.cmd on PC2."
     Say "PC2 asks for the PIN, and it takes the address of PC1 and the profile by itself."
     Say ""
-    Say "The server is stopped with Ctrl+C."
+    Say "The server is stopped with the key S, or with the keys Ctrl+C."
+    Say "The printer of the test and the port of it are taken away then, and the old data"
+    Say "of the server is deleted, so the next run starts from nothing."
 
-    $null = $serverProcess.WaitForExit()
+    # The run waits here for the person. The keys Ctrl+C set the flag of the stop, and the
+    # loop sees it in the next moment. The loop is used and not `WaitForExit`, because that
+    # call cannot be cut short with the keys.
+    while (-not $serverProcess.HasExited) {
+        if ([RustyStop]::Asked) {
+            Say "the keys Ctrl+C were used, so the server is stopped and the files are cleaned up."
+            break
+        }
+        # The key S stops the server too, and it is the way to stop it that also cleans up.
+        # The key is only read when the window of the run can give it.
+        try {
+            if ([Console]::KeyAvailable) {
+                $key = [Console]::ReadKey($true)
+                if ($key.Key -eq [ConsoleKey]::S) {
+                    Say "the key S was used, so the server is stopped and the files are cleaned up."
+                    break
+                }
+            }
+        } catch {
+            # The window cannot give the keys, so the key S cannot be used. The keys Ctrl+C
+            # still work.
+        }
+        Start-Sleep -Milliseconds 500
+    }
 
 } catch {
     Say "the run threw: $($_.Exception.Message)"
@@ -302,17 +466,65 @@ try {
     if ($serverProcess) {
         try { Stop-Process -Id $serverProcess.Id -Force -ErrorAction Stop } catch { }
     }
-    try {
-        if (Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue) {
-            Say "the printer '$PrinterName' is removed"
-            Remove-Printer -Name $PrinterName -ErrorAction SilentlyContinue
+    # The cleaning up has a time too, or a print system that hangs keeps the run from its
+    # end, and then the verdict is never said.
+    $leftPrinter = Invoke-WithTimeout { Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue }
+    if ($leftPrinter.Done -and $leftPrinter.Value) {
+        Say "the printer '$PrinterName' is removed"
+        Invoke-WithTimeout { Remove-Printer -Name $PrinterName -ErrorAction SilentlyContinue } | Out-Null
+    }
+    if ($portName) {
+        # The call of the print system is made here and not through Get-PortByName, because a
+        # job of the PowerShell cannot start a job of the PowerShell inside it.
+        $leftPort = Invoke-WithTimeout {
+            foreach ($p in @(Get-PrinterPort -ErrorAction SilentlyContinue)) {
+                if ($p.Name -eq $portName) { return $p }
+            }
+            return $null
         }
-    } catch { }
-    try {
-        if ($portName -and (Get-PortByName $portName)) {
+        if ($leftPort.Done -and $leftPort.Value) {
             Say "the port is removed"
-            Remove-PrinterPort -Name $portName -ErrorAction SilentlyContinue
+            Invoke-WithTimeout { Remove-PrinterPort -Name $portName -ErrorAction SilentlyContinue } | Out-Null
         }
-    } catch { }
+    }
+
+    # The old files of the last run go away, so the next run starts from nothing: the data
+    # of the server with its certificate and its profiles, the PDF of the test, and the
+    # SumatraPDF that was downloaded.
+    if (-not $KeepData) {
+        foreach ($folder in @($DataFolder, (Join-Path $ResultFolder "printed"), (Join-Path $ResultFolder "sumatra"))) {
+            if (-not $folder) { continue }
+            if (-not (Test-Path $folder)) { continue }
+            $count = @(Get-ChildItem -Path $folder -Recurse -File -ErrorAction SilentlyContinue).Count
+            if ($count -eq 0) { continue }
+            try {
+                Remove-Item -Path $folder -Recurse -Force -ErrorAction Stop
+                Say "the old files in '$folder' are deleted ($count files), so the next run starts from nothing."
+            } catch {
+                Say "the old files in '$folder' could not be deleted: $($_.Exception.Message)"
+            }
+        }
+    } else {
+        Say "the data of the server is kept, because the switch -KeepData was given."
+    }
+
+    # The verdict comes from the list of the checks and not from a single flag. A run that
+    # is cut in the middle says FAILED and says what was not done.
+    $failed = @($script:checks | Where-Object { -not $_.Passed })
+    Say "the checks of the run:"
+    foreach ($check in $script:checks) {
+        $mark = "no"
+        if ($check.Passed) { $mark = "yes" }
+        Say "  $mark  $($check.Name)"
+    }
+    if ($failed.Count -gt 0) {
+        Say "these checks did not pass:"
+        foreach ($check in $failed) { Say "  - $($check.Name)" }
+    }
+    if ($ok -and $failed.Count -eq 0) {
+        Say "the result is: PASSED"
+    } else {
+        Say "the result is: FAILED"
+    }
     Say "the end of the run"
 }
