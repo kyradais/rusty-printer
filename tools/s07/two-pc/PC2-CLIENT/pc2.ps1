@@ -201,6 +201,8 @@ function Get-PrinterDriversSafely {
 
 # One printer of the machine, with a time limit.
 function Get-PrinterSafely([string]$Name) {
+    # The name is given to the job with -ArgumentList, because a job of the PowerShell does
+    # not see the variables of the run.
     $job = Start-Job -ScriptBlock {
         param($name)
         Get-Printer -Name $name -ErrorAction SilentlyContinue

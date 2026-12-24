@@ -112,30 +112,46 @@ function Run-Server([string[]]$Arguments, [int]$Seconds = 120) {
 # The print system can wait a long time on a machine where the spooler was just started, and
 # a call that waits forever is a call that never comes back. So the call goes into a job of
 # the PowerShell and the job is given a time.
-function Invoke-WithTimeout([scriptblock]$Work, [int]$Seconds = 45) {
-    $job = Start-Job -ScriptBlock $Work
+# A job of the PowerShell does not see the variables of the run: the script is taken apart
+# and put together again in the job. So every value that the work needs has to be given to
+# the job with -ArgumentList.
+function Invoke-WithTimeout([scriptblock]$Work, [int]$Seconds = 45, [object[]]$Arguments = @()) {
+    $job = Start-Job -ScriptBlock $Work -ArgumentList $Arguments
     if (Wait-Job $job -Timeout $Seconds) {
-        $value = Receive-Job $job -ErrorAction SilentlyContinue
+        # The work can write more than one line, and every line comes back on its own. So
+        # the lines are put back into one string, and the empty ones are left out.
+        $lines = @(Receive-Job $job -ErrorAction SilentlyContinue)
         Remove-Job $job -Force -ErrorAction SilentlyContinue
-        return @{ Done = $true; Value = $value }
+        $value = ($lines | Where-Object { $null -ne $_ }) -join " "
+        # The object itself is kept as well, because a caller that looks for a port or a
+        # printer needs the thing and not the text of it.
+        $object = $null
+        foreach ($line in $lines) {
+            if ($null -ne $line) { $object = $line; break }
+        }
+        return @{ Done = $true; Value = $value; Object = $object }
     }
     Stop-Job $job -ErrorAction SilentlyContinue
     Remove-Job $job -Force -ErrorAction SilentlyContinue
-    return @{ Done = $false; Value = $null }
+    return @{ Done = $false; Value = ""; Object = $null }
 }
 
 function Get-PortByName([string]$Name) {
     $answer = Invoke-WithTimeout {
+        param($wanted)
         foreach ($p in @(Get-PrinterPort -ErrorAction SilentlyContinue)) {
-            if ($p.Name -eq $Name) { return $p }
+            if ($p.Name -eq $wanted) { return $p }
         }
         return $null
-    }
+    } 45 @($Name)
     if (-not $answer.Done) {
         Say "the call of the print system of Windows did not answer in time."
         return $null
     }
-    return $answer.Value
+    # Nothing is given back when there is no port, because an empty text is not the same as
+    # nothing, and a check that asks for the port would pass with an empty text.
+    if (-not $answer.Object) { return $null }
+    return $answer.Object
 }
 
 function Get-LocalAddress() {
@@ -299,45 +315,82 @@ try {
     $outFile = Join-Path $printFolder "printed.pdf"
     if (Test-Path $outFile) { Remove-Item $outFile -Force }
 
+    # The print spooler of Windows has to run, or the print system gives back nothing and
+    # the list of the ports and the list of the printers are empty. On a fresh machine the
+    # spooler is off, and that is the reason the run said the port was not there.
+    $spooler = Get-Service -Name "Spooler" -ErrorAction SilentlyContinue
+    if (-not $spooler) {
+        Say "the print spooler of Windows is not on this machine."
+        $ok = $false
+        throw "the print spooler of Windows is not on this machine"
+    }
+    if ($spooler.Status -ne "Running") {
+        Say "the print spooler of Windows is '$($spooler.Status)', it is started."
+        try {
+            Start-Service -Name "Spooler" -ErrorAction Stop
+            Start-Sleep -Seconds 3
+            $spooler = Get-Service -Name "Spooler"
+            Say "the print spooler of Windows is now '$($spooler.Status)'."
+        } catch {
+            Say "the print spooler of Windows cannot be started: $($_.Exception.Message)"
+            $ok = $false
+            throw "the print spooler of Windows cannot be started"
+        }
+    } else {
+        Say "the print spooler of Windows is running."
+    }
+
     $portName = $outFile
     if (-not (Get-PortByName $portName)) {
         $made = Invoke-WithTimeout {
+            param($wanted)
             try {
-                Add-PrinterPort -Name $portName -ErrorAction Stop
+                Add-PrinterPort -Name $wanted -ErrorAction Stop
                 return "made"
             } catch {
                 return "the port could not be made: $($_.Exception.Message)"
             }
-        }
+        } 45 @($portName)
         if (-not $made.Done) {
             Say "the call of the print system of Windows did not answer in time."
+            $ok = $false
         } else {
-            Say "the port is made: $made.Value"
+            Say "the port is made: $($made.Value)"
         }
     }
     Start-Sleep -Milliseconds 700
     Check "the port of the test is made" ($null -ne (Get-PortByName $portName))
     if (-not (Get-PortByName $portName)) {
-        Say "the port is NOT in the list of the ports, so the printer of the test cannot be made."
-        Say "The run needs administrator rights for this."
+        Say "the port '$portName' is NOT in the list of the ports, so the printer of the test cannot be made."
+        Say "The run needs administrator rights for this, and the print spooler of Windows has to run."
+        Say "The ports that are there are:"
+        $allPorts = Invoke-WithTimeout { @(Get-PrinterPort -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) } 45
+        foreach ($one in ($allPorts.Value -split " ")) { if ($one) { Say "  $one" } }
         $ok = $false
         throw "the port of the test is not made"
     }
 
-    $oldPrinter = Invoke-WithTimeout { Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue }
+    $oldPrinter = Invoke-WithTimeout {
+        param($wanted)
+        Get-Printer -Name $wanted -ErrorAction SilentlyContinue
+    } 45 @($PrinterName)
     if ($oldPrinter.Done -and $oldPrinter.Value) {
         Say "a printer named '$PrinterName' is already there, it is removed"
-        Invoke-WithTimeout { Remove-Printer -Name $PrinterName -ErrorAction SilentlyContinue } | Out-Null
+        Invoke-WithTimeout {
+            param($wanted)
+            Remove-Printer -Name $wanted -ErrorAction SilentlyContinue
+        } 45 @($PrinterName) | Out-Null
     }
     $printerMade = $false
     $made = Invoke-WithTimeout {
+        param($printer, $driver, $port)
         try {
-            Add-Printer -Name $PrinterName -DriverName "Microsoft Print To PDF" -PortName $portName -ErrorAction Stop
+            Add-Printer -Name $printer -DriverName $driver -PortName $port -ErrorAction Stop
             return "made"
         } catch {
             return "the printer could not be made: $($_.Exception.Message)"
         }
-    }
+    } 45 @($PrinterName, "Microsoft Print To PDF", $portName)
     if (-not $made.Done) {
         Say "the call of the print system of Windows did not answer in time, so the printer of the test is not made."
         $ok = $false
@@ -468,31 +521,43 @@ try {
     }
     # The cleaning up has a time too, or a print system that hangs keeps the run from its
     # end, and then the verdict is never said.
-    $leftPrinter = Invoke-WithTimeout { Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue }
+    $leftPrinter = Invoke-WithTimeout {
+        param($wanted)
+        Get-Printer -Name $wanted -ErrorAction SilentlyContinue
+    } 45 @($PrinterName)
     if ($leftPrinter.Done -and $leftPrinter.Value) {
         Say "the printer '$PrinterName' is removed"
-        Invoke-WithTimeout { Remove-Printer -Name $PrinterName -ErrorAction SilentlyContinue } | Out-Null
+        Invoke-WithTimeout {
+            param($wanted)
+            Remove-Printer -Name $wanted -ErrorAction SilentlyContinue
+        } 45 @($PrinterName) | Out-Null
     }
     if ($portName) {
         # The call of the print system is made here and not through Get-PortByName, because a
         # job of the PowerShell cannot start a job of the PowerShell inside it.
         $leftPort = Invoke-WithTimeout {
+            param($wanted)
             foreach ($p in @(Get-PrinterPort -ErrorAction SilentlyContinue)) {
-                if ($p.Name -eq $portName) { return $p }
+                if ($p.Name -eq $wanted) { return $p }
             }
             return $null
-        }
+        } 45 @($portName)
         if ($leftPort.Done -and $leftPort.Value) {
             Say "the port is removed"
-            Invoke-WithTimeout { Remove-PrinterPort -Name $portName -ErrorAction SilentlyContinue } | Out-Null
+            Invoke-WithTimeout {
+                param($wanted)
+                Remove-PrinterPort -Name $wanted -ErrorAction SilentlyContinue
+            } 45 @($portName) | Out-Null
         }
     }
 
     # The old files of the last run go away, so the next run starts from nothing: the data
-    # of the server with its certificate and its profiles, the PDF of the test, and the
-    # SumatraPDF that was downloaded.
+    # of the server with its certificate and its profiles, and the PDF of the test.
     if (-not $KeepData) {
-        foreach ($folder in @($DataFolder, (Join-Path $ResultFolder "printed"), (Join-Path $ResultFolder "sumatra"))) {
+        # The folder of the data of the server and the folder of the print of the test. The
+        # SumatraPDF next to the script is not touched, because it is downloaded once and
+        # used again by the next run.
+        foreach ($folder in @($DataFolder, (Join-Path $ResultFolder "printed"))) {
             if (-not $folder) { continue }
             if (-not (Test-Path $folder)) { continue }
             $count = @(Get-ChildItem -Path $folder -Recurse -File -ErrorAction SilentlyContinue).Count

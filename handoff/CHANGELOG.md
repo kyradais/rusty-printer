@@ -2,6 +2,40 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the port of the test was never really made on PC1
+
+The run on PC1 stopped at the port of the test and never came to PC2. The report said
+`the port is made: System.Collections.Hashtable.Value`, which is not a value of a port but
+the name of a member of a hashtable, and the check of the port said `no`.
+
+Three things were wrong, and all three were in the script and not on the machine.
+
+**A job of the PowerShell does not see the variables of the run.** The script of the work is
+taken apart and put together again in the job, so `$portName` was empty inside the job. So
+`Add-PrinterPort` was called with an empty name, and `Get-PrinterPort` was asked for a name
+that was not there. The port was never made, and the check of the port could never pass. Every
+call that needs a value now gets it with `-ArgumentList`, and the helper takes them.
+
+**The value of the answer was put in the text without brackets.** `"$made.Value"` shows the
+name of the member and not the value. It is `"$($made.Value)"` now. Every message of the run
+that shows the answer of a call was wrong in the same way, and all of them are fixed.
+
+**An empty answer is not the same as nothing.** The helper now gives back the object of the
+work as well as its text, and a call that looks for a port or a printer gives back nothing
+when there is none. Before that, the check of the port said `yes` and the line under it said
+`no` in the same run.
+
+Also: PC1 never started the print spooler of Windows, and a print system with a stopped
+spooler gives back an empty list of ports and an empty list of printers. The spooler is
+started now, and the run says which one it is. When the port is not there after all, the run
+says which ports are there, so the next run has something to look at.
+
+The SumatraPDF next to the script is not deleted at the end of the run any more. It is
+downloaded once and used by every run.
+
+The package was made again: 4499142 bytes, sha256
+`04bdc67a9bf081470f3f9432fc05352d8321e1d4c157ba55776b5cc13f749fd6`.
+
 ### S07 — the run of PC1 and PC2 that always comes to its end
 
 The fourth run on the two real Windows machines was cut in the middle with the keys Ctrl+C,
