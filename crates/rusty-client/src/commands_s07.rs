@@ -326,49 +326,80 @@ pub async fn service_run(args: &[String]) -> Result<(), String> {
         println!("the service is started by hand, and not by the service manager of Windows.");
     }
 
-    let path = config_path(args);
-    let config = config::load(&path)?;
-    let root = spool_root(args);
-
-    // The profiles of every server the client knows. Every profile keeps the client of the
-    // server it belongs to, so the profiles of two servers do not fight over the same token.
-    let mut profiles: Vec<ProfileSummary> = Vec::new();
-    let mut clients: HashMap<String, ApiClient> = HashMap::new();
-    for entry in &config.servers {
-        if !entry.is_paired() {
-            continue;
-        }
-        let Some(client) = client_of(entry) else {
-            continue;
-        };
-        match profiles_of(&client).await {
-            Ok(list) => {
-                for profile in list {
-                    clients.insert(profile.id.clone(), client.clone());
-                    profiles.push(profile);
-                }
-            }
-            Err(why) => eprintln!(
-                "the profiles of the server '{}' cannot be read: {why}",
-                entry.name
-            ),
-        }
-    }
-    if profiles.is_empty() {
-        return Err(
-            "there is no profile to watch. Pair with a server first, with 'rusty-client pair'."
-                .to_string(),
-        );
-    }
-
-    // The log of the service is opened here, so a person can read what the service does
-    // without the Service Control Manager of Windows in the way.
+    // The log of the service is opened first of all, so that even the fault of the start is
+    // written down and can be read by a person.
     let log_file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(log_path(args))
         .ok();
     let mut log = log_file;
+
+    let path = config_path(args);
+    let config = match config::load(&path) {
+        Ok(config) => config,
+        Err(why) => {
+            say_to_log(
+                &mut log,
+                &format!("the configuration cannot be read: {why}"),
+            );
+            return Err(why);
+        }
+    };
+    let root = spool_root(args);
+
+    // The profiles of every server the client knows. Every profile keeps the client of the
+    // server it belongs to, so the profiles of two servers do not fight over the same token.
+    //
+    // The server is not always there in the moment the service starts, and a service that
+    // gives up at once is a service that never runs. So the profiles are looked for again
+    // and again, and the service waits.
+    let mut profiles: Vec<ProfileSummary> = Vec::new();
+    let mut clients: HashMap<String, ApiClient> = HashMap::new();
+    let mut tries = 0;
+    while profiles.is_empty() {
+        profiles.clear();
+        clients.clear();
+        for entry in &config.servers {
+            if !entry.is_paired() {
+                continue;
+            }
+            let Some(client) = client_of(entry) else {
+                continue;
+            };
+            match profiles_of(&client).await {
+                Ok(list) => {
+                    for profile in list {
+                        clients.insert(profile.id.clone(), client.clone());
+                        profiles.push(profile);
+                    }
+                }
+                Err(why) => say_to_log(
+                    &mut log,
+                    &format!(
+                        "the profiles of the server '{}' cannot be read: {why}",
+                        entry.name
+                    ),
+                ),
+            }
+        }
+        if profiles.is_empty() {
+            tries += 1;
+            say_to_log(
+                &mut log,
+                &format!(
+                    "there is no profile to watch yet (try {tries}). The service waits for the server."
+                ),
+            );
+            if tries >= 120 {
+                return Err(
+                    "there is no profile to watch. Pair with a server first, with 'rusty-client pair'."
+                        .to_string(),
+                );
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    }
 
     let watched = watched_profiles(&profiles);
     let mut watcher = WatcherLoop::new(root, watched, DEFAULT_POLL);

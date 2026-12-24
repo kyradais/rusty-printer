@@ -221,6 +221,48 @@ if (-not $found) {{
   }}
 }}
 if (-not $found) {{
+  # The driver can be in the machine, but not registered yet. It is registered here, because
+  # the file of the driver is in the Windows itself.
+  try {{
+    Add-PrinterDriver -Name $driver -ErrorAction SilentlyContinue | Out-Null
+  }} catch {{ }}
+  # The file of the driver of the PDF of Windows is `prnms009.inf`, and it is put in the
+  # print system of Windows with the tool of the drivers of the devices. It is the way that
+  # works on a machine where the part of Windows was switched off and switched on again.
+  #
+  # The file is looked for in the folder of the drivers of the machine, because the tool
+  # wants the whole path of it.
+  foreach ($name in @('prnms009.inf', 'prnms001.inf')) {{
+    $found = Join-Path "$env:windir\INF" $name
+    if (-not (Test-Path $found)) {{
+      $hit = Get-ChildItem -Path "$env:windir\INF" -Filter $name -ErrorAction SilentlyContinue | Select-Object -First 1
+      if ($hit) {{ $found = $hit.FullName }}
+    }}
+    try {{
+      $null = & pnputil.exe /add-driver $found /install 2>&1
+    }} catch {{ }}
+  }}
+  try {{
+    Add-PrinterDriver -Name $driver -ErrorAction SilentlyContinue | Out-Null
+  }} catch {{ }}
+  foreach ($d in @(Get-PrinterDriver -ErrorAction SilentlyContinue)) {{
+    if ($d.Name -eq $driver) {{ $found = $d.Name; break }}
+    $bare = ($d.Name -replace '[^A-Za-z]', '')
+    if ($bare -eq 'MicrosoftPrintToPDF') {{ $found = $d.Name; break }}
+  }}
+}}
+if (-not $found) {{
+  # The printer that Windows brings itself has the driver of the PDF, and it is looked for
+  # there too. The name of that printer is different in different languages.
+  foreach ($p in @(Get-Printer -ErrorAction SilentlyContinue)) {{
+    $bare = ($p.Name -replace '[^A-Za-z]', '')
+    if ($bare -eq 'MicrosoftPrinttoPDF') {{
+      $d = Get-PrinterDriver -Name $p.DriverName -ErrorAction SilentlyContinue
+      if ($d) {{ $found = $d.Name; break }}
+    }}
+  }}
+}}
+if (-not $found) {{
   $all = @(Get-PrinterDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
   throw "the driver '$driver' is not on this machine. The drivers that are here: $($all -join ', ')"
 }}

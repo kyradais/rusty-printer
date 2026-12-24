@@ -285,6 +285,33 @@ try {
     if (-not $Profile) { Say "the run cannot go on without a profile."; exit 1 }
 
     # ---- the printer of the profile -----------------------------------------
+    # The print spooler of Windows is the service that holds the drivers and the printers.
+    # When it is not running, the list of the drivers is empty and no printer can be made,
+    # and the reason of that is not the program but the machine.
+    $spooler = Get-Service -Name "Spooler" -ErrorAction SilentlyContinue
+    if ($spooler) {
+        Say "the print spooler of Windows is '$($spooler.Status)'."
+        if ($spooler.Status -ne "Running") {
+            Say "the print spooler is started."
+            Start-Service -Name "Spooler" -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+            $spooler = Get-Service -Name "Spooler"
+            Say "the print spooler of Windows is now '$($spooler.Status)'."
+        }
+    } else {
+        Say "there is NO print spooler on this machine."
+    }
+
+    # The printers of the machine are said out loud, because the printer that Windows brings
+    # itself has the driver of the PDF, and it shows that the driver is there even when the
+    # list of the drivers is empty.
+    $printersHere = @(Get-Printer -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    if ($printersHere.Count -eq 0) {
+        Say "there is NO printer on this machine at all."
+    } else {
+        Say "the printers of this machine are: $($printersHere -join ', ')"
+    }
+
     # The drivers of the machine are said out loud, because the driver of the PDF is a part
     # of Windows that can be switched off, and that is the reason the printer cannot be
     # made on some machines.
@@ -308,11 +335,18 @@ try {
             }
         } catch {
             Say "the part of Windows cannot be switched on here: $($_.Exception.Message)"
-            Say "The printer of the profile needs the driver 'Microsoft Print To PDF'."
-            Say "Switch the part of Windows 'Printing-PrintToPDFServices-Features' on by hand, start the machine again, and run this again."
         }
+        # The list of the drivers is read again, because the part of Windows was switched on
+        # just now, and the driver can be there after that.
         $drivers = @(Get-PrinterDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
         Say "the printer drivers of this machine are now: $($drivers -join ', ')"
+        if (-not ($drivers -contains "Microsoft Print To PDF")) {
+            Say "The printer of the profile needs the driver 'Microsoft Print To PDF'."
+            Say "This machine does not have it, and that is a thing of the machine and not of the program."
+            Say "Switch the part of Windows 'Printing-PrintToPDFServices-Features' on by hand, start the machine again, and run this again."
+            Say "The run cannot go on without it."
+            $ok = $false
+        }
     }
 
     Say "the printer of the profile is installed on this machine"
@@ -451,14 +485,12 @@ try {
     } else {
         Say "the job did not arrive on the server in $WaitSeconds seconds."
         Say "The last answer of the server was: $lastJob"
-        Say "The service log of this machine says:"
-        if (Test-Path $serviceLog) {
-            $text = Get-Content $serviceLog -Raw
+        Say "The log of the service on this machine says:"
+        if (Test-Path $clientLog) {
+            $text = Get-Content $clientLog -Raw
             if ($null -ne $text) { foreach ($line in ($text -split "`r?`n")) { if ($line.Trim()) { Say "  $line" } } }
-        }
-        if (Test-Path $serviceErr) {
-            $text = Get-Content $serviceErr -Raw
-            if ($null -ne $text) { foreach ($line in ($text -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } } }
+        } else {
+            Say "  there is no log of the service."
         }
         $ok = $false
     }

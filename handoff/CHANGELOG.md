@@ -2,6 +2,31 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the third run on two real Windows machines
+
+The third run was much better: the path of the configuration was right, the pairing worked,
+the profiles were read, and the run said `the result is: FAILED` instead of a false `PASSED`.
+Two things were still wrong:
+
+1. **`service start` failed with the error 1053.** That error means the Service Control
+   Manager never got the answer that the service is alive. The cause was that the function of
+   the service returned right after it had said that the service is running, and the manager
+   says a service whose function has returned is not running. The function of the service now
+   waits until the service is asked to stop.
+2. **The driver `Microsoft Print To PDF` was not on PC2.** The list of the drivers of that
+   machine was empty, and the part of Windows that has the driver was already `Enabled`, so
+   the driver was there in the machine but not registered in the print system. The installer
+   now registers the driver with `Add-PrinterDriver`, puts the file of the driver in the print
+   system with `pnputil`, and looks for the printer that Windows brings itself. The script
+   starts the print spooler of Windows when it is not running, because without it the list of
+   the drivers is empty and no printer can be made at all.
+
+Also: the service waits for the server instead of giving up at once, and the run says clearly
+when the machine does not have the driver it needs.
+
+The package was made again: 4491732 bytes, sha256
+`a9325f6b9bdeb70336b0bbde88dd73f6f98f816a67e43cbebf5a1d3f35fe8272`.
+
 ### S07 — the second run on two real Windows machines
 
 The second run showed that the printer, the pairing and the profiles were right, and that five

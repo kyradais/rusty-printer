@@ -385,6 +385,16 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
                     SetServiceStatus(handle, &status);
                 }
             }
+
+            // The function of the service stays here until the service is asked to stop.
+            //
+            // This is the rule of the Service Control Manager of Windows: when the function
+            // of the service returns, the manager says the service is not running any more,
+            // and it gives the error 1053 to the person who tried to start it. So the
+            // function waits here, and the loop of the client runs in a thread of its own.
+            while !must_stop() {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
         }
 
         // The table of the service: the name and the function that runs it. The function
