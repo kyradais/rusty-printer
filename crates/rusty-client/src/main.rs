@@ -72,6 +72,30 @@ the options:
 ";
 
 fn main() -> ExitCode {
+    // A panic kills the program, and a service of Windows that dies is a service that is
+    // not there any more. The panic is written in the log of the client, so a person can
+    // read what happened. The panic is not stopped: the program still goes down, because a
+    // panic means that something is not right that the program cannot fix.
+    std::panic::set_hook(Box::new(|info| {
+        let where_ = info
+            .location()
+            .map(|place| format!("{}:{}:{}", place.file(), place.line(), place.column()))
+            .unwrap_or_else(|| "an unknown place".to_string());
+        let message = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_string())
+            .or_else(|| {
+                info.payload()
+                    .downcast_ref::<String>()
+                    .map(|text| text.clone())
+            })
+            .unwrap_or_else(|| "the reason is not known".to_string());
+        rusty_client::windows_service::log_panic(&format!(
+            "the program fell apart at {where_}: {message}"
+        ));
+    }));
+
     let args: Vec<String> = std::env::args().skip(1).collect();
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,

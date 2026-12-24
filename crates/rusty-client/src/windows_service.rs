@@ -42,6 +42,20 @@ pub fn set_log_path(path: PathBuf) {
     let _ = LOG.set(Mutex::new(file));
 }
 
+/// Write one line in the log of the service, on a machine that is not Windows.
+///
+/// There is no service here, so there is no log of a service.
+#[cfg(not(windows))]
+pub fn log_panic(text: &str) {
+    eprintln!("{text}");
+}
+
+/// Write a fault that made the program fall apart in the log of the service.
+#[cfg(windows)]
+pub fn log_panic(text: &str) {
+    log_line(text);
+}
+
 /// Write one line in the log of the service.
 ///
 /// A line that cannot be written is not a fault: the log is there to help a person, and the

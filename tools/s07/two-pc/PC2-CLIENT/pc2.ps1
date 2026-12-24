@@ -927,9 +927,25 @@ try {
     Say "the run threw: $($_.Exception.Message)"
     $ok = $false
 } finally {
+    # The log of the service is copied into the folder of the run, always and not only when
+    # something went wrong. A service that stops by itself leaves a fault in the log, and
+    # the log is the only place where that fault is written down.
+    $serviceLog = "C:\ProgramData\RustyPrinter\client\client.log"
+    if (Test-Path $serviceLog) {
+        Copy-Item -Path $serviceLog -Destination (Join-Path $result "client-service.log") -Force -ErrorAction SilentlyContinue
+        Say "the log of the service is in the folder of the run."
+    }
+
     # The service of Windows is stopped and taken away, so the machine is left as it was.
     if ($script:client) {
-        Run-Client @("service", "stop") | Out-Null
+        $stop = Run-Client @("service", "stop")
+        foreach ($line in ($stop.Out -split "`r?`n")) { if ($line.Trim()) { Say "  $line" } }
+        foreach ($line in ($stop.Err -split "`r?`n")) { if ($line.Trim()) { Say "  the client said: $line" } }
+        # The error 1052 says that the service was not running any more. Then the service
+        # stopped by itself, and that is not a fault of the stop.
+        if ($stop.Code -ne 0 -and $stop.Err -notmatch "1052") {
+            Say "the service could not be stopped. The code of the exit of the client is $($stop.Code)."
+        }
         Run-Client @("service", "uninstall") | Out-Null
     }
 

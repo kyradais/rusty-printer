@@ -2,6 +2,27 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — both machines passed, and the service stopped by itself
+
+PC1 passed its six checks. PC2 passed its nine checks, the service of Windows started and
+ran, the document was printed to the printer of the profile, and the server of PC1 said
+`job 1: done`, so the document really went through the printer and came out at the other
+side.
+
+One thing went wrong at the end of the run of PC2: the service of Windows was not there any
+more when the run wanted to stop it, and the manager of Windows gave the error 1052. The
+service had stopped by itself between the job and the end of the run.
+
+The reason was not written down anywhere, because the log of the service was only copied
+into the folder of the run when something went wrong, and the run of PC2 passed. The log of
+the service is copied now, always. A fault that made the program fall apart is written in
+the log of the service too, with the place of the fault and the text of it. The stop of the
+service now says what it says, and the error 1052 is not counted as a fault, because a
+service that stopped by itself is not a fault of the stop.
+
+The package was made again: 4514767 bytes, sha256
+`6bd6b37ea057a30a1b3f2cd4f59d9f821dc204ade15c86eca9d1938b806b3927`.
+
 ### S07 — the service of PC2 was broken by the order of the calls
 
 The log of the service of PC2 said:
