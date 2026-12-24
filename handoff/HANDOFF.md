@@ -35,6 +35,16 @@ It has `PC1-SERVER` (the server, the tool of the command line, the printer of th
 scripts are parsed clean with PowerShell 7.4.6, and they run on the PowerShell 5.1 of
 Windows.
 
+On PC2 the run is done **three turns in a row** by `pc2-repeat.cmd`. It asks for the PIN
+once, keeps the file of the configuration of the client after the first turn, takes the log
+of the service away at the start of every turn, and writes the result of every turn in a
+folder of its own (`result/run-01`, `result/run-02`, `result/run-03`). The summary is in
+`result/summary.txt`, and it says for every turn whether it passed and which checks did not
+pass.
+
+The check of the syntax is `tools/check-ps-syntax.ps1` and the check of the variables is
+`tools/check-ps-variables.ps1`; both run with `pwsh` 7.4.6 on the build machine.
+
 - `crates/rusty-client/src/{discovery,pairing,api_client,config}.rs` and `main.rs`, plus
   `crates/rusty-server/src/discovery.rs` for the answer of the server.
 - The command line is `rusty-client cli <command>`: `discover`, `pair`, `servers`, `profiles`,
