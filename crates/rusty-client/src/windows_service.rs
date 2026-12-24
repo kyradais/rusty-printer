@@ -244,12 +244,15 @@ pub fn start(name: &str) -> Result<(), String> {
             return Err(format!("the service '{name}' is not installed"));
         }
         let ok = StartServiceW(service, 0, std::ptr::null());
+        // The code of the error is taken before the handles are closed. Closing a handle
+        // changes the last error of the system, and then the code of the error would be the
+        // code of the closing and not the code of the fault.
+        let code = GetLastError();
         CloseServiceHandle(service);
         CloseServiceHandle(manager);
         if ok == 0 {
             return Err(format!(
-                "the service '{name}' cannot be started: the error is {}",
-                GetLastError()
+                "the service '{name}' cannot be started: the error is {code}"
             ));
         }
     }
@@ -281,6 +284,8 @@ pub fn stop(name: &str) -> Result<(), String> {
         // The control 1 is the stop.
         let mut status: SERVICE_STATUS = std::mem::zeroed();
         let ok = ControlService(service, 1, &mut status);
+        // The code of the error is taken before the handles are closed, because closing a
+        // handle changes the last error of the system.
         let code = GetLastError();
         CloseServiceHandle(service);
         CloseServiceHandle(manager);
@@ -355,19 +360,66 @@ pub fn status(name: &str) -> Result<State, String> {
 /// The function returns `Ok(true)` when the manager took the program, and the caller has to
 /// wait for the service to be stopped. It returns `Ok(false)` when the program was not
 /// started by the manager, and then the caller runs the loop itself.
+///
+/// The order of the calls matters, and it is the order of the book of Microsoft:
+///
+/// 1. `StartServiceCtrlDispatcherW` connects the program to the manager. It blocks, and the
+///    manager calls the function of the service when it wants the service to start.
+/// 2. That function registers the handler of the controls of the service. The handler has
+///    to be registered here, and not before, because the manager only accepts a handler
+///    that is registered by the function of the service. A handler that is registered
+///    before the dispatcher makes the manager fail with the error 0xC0000005, and then the
+///    person who tried to start the service gets the error 1053.
+/// 3. The function says that the service is running, and it answers the stops.
 #[cfg(windows)]
 pub fn run_as_service(name: &str) -> Result<bool, String> {
+    use std::sync::mpsc;
+    use std::sync::atomic::AtomicPtr;
     use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::System::Services::{
         RegisterServiceCtrlHandlerExW, SetServiceStatus, StartServiceCtrlDispatcherW,
-        SERVICE_CONTROL_STOP, SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS,
-        SERVICE_STATUS_HANDLE, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW,
+        SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_STOP, SERVICE_RUNNING,
+        SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STOPPED,
+        SERVICE_TABLE_ENTRYW,
     };
 
     log_line(&format!("the service '{name}' is starting"));
 
-    // The handle of the status of the service is kept where the handler can find it.
-    static mut STATUS_HANDLE: SERVICE_STATUS_HANDLE = std::ptr::null_mut();
+    // The handle of the status of the service is kept where the handler can find it. It is
+    // an atomic pointer, because the handler runs in a thread of the manager and the main
+    // function runs in a thread of the program.
+    static SERVICE_HANDLE: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+    // The name of the service, in the wide form that the manager of Windows wants. It is
+    // kept in a static, because the function of the service needs it, and that function is
+    // run by the manager and not by this function.
+    static SERVICE_NAME: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+
+    // The name is given to the heap for good, because the thread that runs the dispatcher
+    // uses it, and that thread lives longer than this function.
+    let wide_name: Vec<u16> = wide(name);
+    if let Ok(mut guard) = SERVICE_NAME.lock() {
+        *guard = wide_name.clone();
+    }
+    let wide_name: &'static mut [u16] = Box::leak(wide_name.into_boxed_slice());
+    let wide_name_ptr = wide_name.as_mut_ptr();
+
+    /// Say what the state of the service is.
+    unsafe fn say_state(state: u32, wait_hint: u32) {
+        let handle = SERVICE_HANDLE.load(std::sync::atomic::Ordering::SeqCst);
+        if handle.is_null() {
+            return;
+        }
+        let status = SERVICE_STATUS {
+            dwServiceType: 16,
+            dwCurrentState: state,
+            dwControlsAccepted: 0,
+            dwWin32ExitCode: 0,
+            dwServiceSpecificExitCode: 0,
+            dwCheckPoint: 0,
+            dwWaitHint: wait_hint,
+        };
+        SetServiceStatus(handle, &status);
+    }
 
     unsafe extern "system" fn handler(
         control: u32,
@@ -375,139 +427,125 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
         _data: *mut std::ffi::c_void,
         _context: *mut std::ffi::c_void,
     ) -> u32 {
-        if control == SERVICE_CONTROL_STOP {
-            // The service is asked to stop. The flag is set, and the state is told to the
-            // manager, so it does not have to kill the program.
-            log_line("the service is asked to stop");
-            STOP.store(true, Ordering::SeqCst);
-            let status = SERVICE_STATUS {
-                dwServiceType: 16,
-                dwCurrentState: SERVICE_STOPPED,
-                dwControlsAccepted: 0,
-                dwWin32ExitCode: 0,
-                dwServiceSpecificExitCode: 0,
-                dwCheckPoint: 0,
-                dwWaitHint: 0,
-            };
-            unsafe {
-                let handle = STATUS_HANDLE;
-                if !handle.is_null() {
-                    SetServiceStatus(handle, &status);
-                }
+        match control {
+            SERVICE_CONTROL_STOP => {
+                // The service is asked to stop. The flag is set, and the state is told to the
+                // manager, so it does not have to kill the program.
+                log_line("the service is asked to stop");
+                STOP.store(true, Ordering::SeqCst);
+                unsafe { say_state(SERVICE_STOPPED, 0) };
             }
+            SERVICE_CONTROL_INTERROGATE => {
+                // The manager asks what the state of the service is. The service is still
+                // running, and it says so, or the manager thinks it is hung.
+                unsafe { say_state(SERVICE_RUNNING, 0) };
+            }
+            _ => {}
         }
         0
     }
 
-    unsafe {
-        // The name is given to the heap for good, because the thread that runs the
-        // dispatcher uses it, and that thread lives longer than this function.
-        let wide_name: &'static mut [u16] = Box::leak(wide(name).into_boxed_slice());
-        let wide_name_ptr = wide_name.as_mut_ptr();
-
-        let status_handle =
-            RegisterServiceCtrlHandlerExW(wide_name_ptr, Some(handler), std::ptr::null());
-        if status_handle.is_null() {
-            // The error 1063 is the one that says: this program was not started by the
-            // manager. Then the caller runs the loop itself.
-            let code = GetLastError();
-            if code == 1063 {
-                log_line("the program was not started by the service manager");
-                return Ok(false);
+    unsafe extern "system" fn service_main(_args: u32, _argv: *mut windows_sys::core::PWSTR) {
+        // The handler of the controls is registered here, and not before the dispatcher is
+        // started. This is the order the book of Microsoft gives, and the manager only
+        // accepts a handler that is registered by this function.
+        let name_ptr = {
+            let guard = SERVICE_NAME.lock();
+            match guard {
+                Ok(guard) => guard.as_ptr(),
+                Err(_) => std::ptr::null(),
             }
+        };
+        let handle = RegisterServiceCtrlHandlerExW(name_ptr, Some(handler), std::ptr::null());
+        if handle.is_null() {
+            let code = GetLastError();
             log_line(&format!(
                 "the service cannot register its handler: the error is {code}"
             ));
-            return Err(format!(
-                "the service cannot register its handler: the error is {code}"
-            ));
+            return;
         }
-        STATUS_HANDLE = status_handle;
+        SERVICE_HANDLE.store(handle, std::sync::atomic::Ordering::SeqCst);
 
         // The service is starting.
         //
-        // The wait hint says how long the manager of Windows waits before it asks again.
-        // A wait hint of zero means that the manager gives up at once, and then it says
-        // that the service did not answer in time, and the error is 1053. So the hint is
-        // put at thirty seconds, the same as the time the manager itself waits.
-        let starting = SERVICE_STATUS {
-            dwServiceType: 16,
-            dwCurrentState: SERVICE_START_PENDING,
-            dwControlsAccepted: SERVICE_CONTROL_STOP,
-            dwWin32ExitCode: 0,
-            dwServiceSpecificExitCode: 0,
-            dwCheckPoint: 0,
-            dwWaitHint: 30000,
-        };
-        SetServiceStatus(status_handle, &starting);
+        // The wait hint says how long the manager of Windows waits before it asks again. A
+        // wait hint of zero means that the manager gives up at once, and then it says that
+        // the service did not answer in time, and the error is 1053. So the hint is put at
+        // thirty seconds, the same as the time the manager itself waits.
+        unsafe { say_state(SERVICE_START_PENDING, 30000) };
         log_line("the service says that it is starting");
 
-        unsafe extern "system" fn main(_args: u32, _argv: *mut windows_sys::core::PWSTR) {
-            // The service is running now.
-            log_line("the service is running");
-            let status = SERVICE_STATUS {
-                dwServiceType: 16,
-                dwCurrentState: SERVICE_RUNNING,
-                dwControlsAccepted: SERVICE_CONTROL_STOP,
-                dwWin32ExitCode: 0,
-                dwServiceSpecificExitCode: 0,
-                dwCheckPoint: 0,
-                dwWaitHint: 0,
-            };
-            unsafe {
-                let handle = STATUS_HANDLE;
-                if !handle.is_null() {
-                    SetServiceStatus(handle, &status);
-                }
-            }
+        // The service is running now.
+        unsafe { say_state(SERVICE_RUNNING, 0) };
+        log_line("the service is running");
 
-            // The function of the service stays here until the service is asked to stop.
-            //
-            // This is the rule of the Service Control Manager of Windows: when the function
-            // of the service returns, the manager says the service is not running any more,
-            // and it gives the error 1053 to the person who tried to start it. So the
-            // function waits here, and the loop of the client runs in a thread of its own.
-            while !must_stop() {
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            }
-            log_line("the service stops");
-        }
-
-        // The table of the service: the name and the function that runs it. The function
-        // only says that the service is alive, because the loop of the client is run by the
-        // caller of this function.
-        let table = [
-            SERVICE_TABLE_ENTRYW {
-                lpServiceName: wide_name_ptr,
-                lpServiceProc: Some(main),
-            },
-            SERVICE_TABLE_ENTRYW {
-                lpServiceName: std::ptr::null_mut(),
-                lpServiceProc: None,
-            },
-        ];
-
-        // The call blocks until the service is stopped, so it goes into a thread of its own.
-        // The thread that runs the loop of the client stays free, and it is the one that
-        // watches the flag of the stop.
+        // The function of the service stays here until the service is asked to stop.
         //
-        // The table is given to the heap for good, for the same reason as the name.
-        let table = Box::leak(Box::new(table));
-        // The address of the table is carried as a number, because a table of raw pointers
-        // cannot be sent between threads by itself.
-        let table_address = table.as_ptr() as usize;
-        std::thread::spawn(move || {
-            let table = table_address as *const SERVICE_TABLE_ENTRYW;
-            let ok = StartServiceCtrlDispatcherW(table);
-            if ok == 0 {
-                let code = GetLastError();
-                log_line(&format!(
-                    "the service cannot talk to the service manager: the error is {code}"
-                ));
-            }
-        });
+        // This is the rule of the Service Control Manager of Windows: when the function of
+        // the service returns, the manager says the service is not running any more, and it
+        // gives the error 1053 to the person who tried to start it. So the function waits
+        // here, and the loop of the client runs in a thread of its own.
+        while !must_stop() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        log_line("the service stops");
     }
-    Ok(true)
+
+    // The table of the service: the name and the function that runs it.
+    let table = [
+        SERVICE_TABLE_ENTRYW {
+            lpServiceName: wide_name_ptr,
+            lpServiceProc: Some(service_main),
+        },
+        SERVICE_TABLE_ENTRYW {
+            lpServiceName: std::ptr::null_mut(),
+            lpServiceProc: None,
+        },
+    ];
+
+    // The table is given to the heap for good, because the thread that runs the dispatcher
+    // uses it, and that thread lives longer than this function.
+    let table = Box::leak(Box::new(table));
+    // The address of the table is carried as a number, because a table of raw pointers
+    // cannot be sent between threads by itself.
+    let table_address = table.as_ptr() as usize;
+
+    // The channel tells the caller whether the manager of Windows took the program.
+    let (sender, receiver) = mpsc::channel::<u32>();
+
+    // The call blocks until the service is stopped, so it goes into a thread of its own.
+    // The thread that runs the loop of the client stays free, and it is the one that
+    // watches the flag of the stop.
+    std::thread::spawn(move || {
+        let table = table_address as *const SERVICE_TABLE_ENTRYW;
+        let ok = unsafe { StartServiceCtrlDispatcherW(table) };
+        if ok == 0 {
+            let code = unsafe { GetLastError() };
+            log_line(&format!(
+                "the service cannot talk to the service manager: the error is {code}"
+            ));
+            let _ = sender.send(code);
+        }
+    });
+
+    // A program that was not started by the manager of Windows gets the error 1063 from
+    // the dispatcher, and it comes back at once. A program that was started by the manager
+    // stays in the dispatcher, and nothing comes back. So the answer is waited for a short
+    // while, and when nothing comes the manager took the program.
+    match receiver.recv_timeout(std::time::Duration::from_millis(2000)) {
+        Ok(code) => {
+            if code == 1063 {
+                log_line("the program was not started by the service manager");
+                Ok(false)
+            } else {
+                Err(format!(
+                    "the service cannot talk to the service manager: the error is {code}"
+                ))
+            }
+        }
+        Err(mpsc::RecvTimeoutError::Timeout) => Ok(true),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Ok(true),
+    }
 }
 
 /// Install the service, on a machine that is not Windows.

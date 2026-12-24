@@ -2,6 +2,41 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the service of PC2 was broken by the order of the calls
+
+The log of the service of PC2 said:
+
+```
+the service 'rusty-printer-client' is starting
+the service cannot register its handler: the error is 3221225477
+```
+
+3221225477 is 0xC0000005, and that is the error of a program that touched memory that was
+not its own. The reason was the order of the calls.
+
+`RegisterServiceCtrlHandlerExW` was called before `StartServiceCtrlDispatcherW`. The book of
+Microsoft says the other way around: the dispatcher connects the program to the manager, the
+manager calls the function of the service, and that function registers the handler. A
+handler that is registered before the dispatcher makes the manager fail with 0xC0000005, and
+then the person who tried to start the service gets the error 1053.
+
+The order is now the one of the book: the dispatcher first, the handler inside the function
+of the service. The handler also answers the interrogate of the manager now, because a
+service that does not answer the interrogate looks like a service that is hung. The state of
+the service is kept in an atomic pointer, because the handler runs in a thread of the manager
+and the function of the service runs in a thread of the program.
+
+The code of the error was also taken at the wrong place: `GetLastError()` was called after
+`CloseServiceHandle`, and closing a handle changes the last error of the system, so the code
+of the fault was the code of the closing. The code is taken before the handles are closed
+now.
+
+The name of the printer is right now: the run of PC2 says
+`the printer 'rusty-printer-test' is installed`.
+
+The package was made again: 4513764 bytes, sha256
+`f63790f68ab98b94a84a07dc96ef4a799543b3c7649e8d9fad0ea9b3071a3d3a`.
+
 ### S07 — the service of PC2 did not start, and the printer was never taken away
 
 PC1 passed all six checks. PC2 got as far as pairing, reading the profiles and installing the
