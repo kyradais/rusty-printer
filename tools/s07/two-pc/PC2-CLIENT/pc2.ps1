@@ -597,9 +597,6 @@ try {
                 $parts = $line -split "`t"
                 if ($parts.Count -ge 1 -and $parts[0].Trim()) { $ids += $parts[0].Trim() }
             }
-            if ($Profile) {
-                Add-Content -Path (Join-Path $result "pc2-info.txt") -Value "the id of the profile is $Profile" -Encoding UTF8
-            }
             if (-not $Profile) {
                 if ($ids.Count -eq 0) {
                     Say "the server of PC1 has no profile."
@@ -610,6 +607,12 @@ try {
                 }
             }
             Say "the profile is $Profile"
+
+            # The id of the profile is written in the file of the run, so a run of many
+            # turns does not have to look for the profile again. It is written here, after
+            # the profile is known, and not before: the profile can come from the server
+            # and not only from the person.
+            Add-Content -Path (Join-Path $result "pc2-info.txt") -Value "the id of the profile is $Profile" -Encoding UTF8
         }
         if (-not $Profile) {
             Say "the run cannot go on without a profile."

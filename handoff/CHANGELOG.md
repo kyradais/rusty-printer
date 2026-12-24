@@ -2,6 +2,25 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the fix of the service works on a real machine
+
+The run of PC1 gave six checks that passed and the run of PC2 gave nine checks that passed,
+and the whole loop worked: the client pairs with the server, the printer is installed, a
+document that was printed with Word goes to the server, and the server says `job 1: done`
+with the reason that SumatraPDF finished with the exit code 0.
+
+The service of PC2 stopped by itself no longer happens. The service stop gave the exit code
+0 this time, and not the error 1052. So the fix of the function of the service was right:
+the function goes back at once, and the running service says that it takes a stop.
+
+The log of the service shows the whole way of the document: the service watches one profile,
+the document is taken and waits to be sent, and the document is sent as the job 1.
+
+One small fault was found in the run of many turns: the id of the profile was written in the
+file of the run only when the person gave the profile. The profile normally comes from the
+server, so the id was never written, and the turns after the first one could not use it. The
+id is now written after the profile is known, and not before.
+
 ### S07 — the run of PC2 can be done many times in a row
 
 One turn of the run proves that the program works once. A fault that comes and goes, like the
