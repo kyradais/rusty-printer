@@ -52,6 +52,40 @@ $summary = @()
 $passed = 0
 $failed = 0
 
+# The summary is written after every turn, and not only at the end of the whole run.
+#
+# A run of many turns can be cut in the middle, like any other run. When the summary is
+# only written at the end, a run that was cut leaves nothing behind, and then a person
+# cannot tell which turn was the one that failed. The summary is written after every turn,
+# so it always says how far the run got.
+function Write-Summary {
+    $lines = @()
+    $lines += "the summary of $Turns turns"
+    foreach ($row in $summary) {
+        $lines += "the turn $($row.Turn) is $($row.Verdict)   ($($row.Folder))"
+        # The reason is put inside the brackets. A property of an object is not read in a
+        # string with a dollar in front of it: `$row.Why` would give the object and the
+        # word `.Why` and not the value of the property.
+        if ($row.Why) { $lines += "    $($row.Why)" }
+    }
+    if ($failed -eq 0 -and $summary.Count -gt 0) {
+        $lines += "the result is: PASSED ($passed of $Turns turns passed)"
+    } else {
+        $lines += "the result is: FAILED ($passed of $Turns turns passed, $failed did not)"
+    }
+    Set-Content -Path (Join-Path $result "summary.txt") -Value $lines -Encoding UTF8
+
+    # The verdict of every turn is also written in one small file in the folder of the run.
+    # The folders of the turns are big, and a person does not always send all of them, but
+    # this one file is small and it says everything that matters.
+    $verdicts = @()
+    foreach ($row in $summary) {
+        $verdicts += "the turn $($row.Turn) is $($row.Verdict)"
+        if ($row.Why) { $verdicts += "    $($row.Why)" }
+    }
+    Set-Content -Path (Join-Path $result "verdicts.txt") -Value $verdicts -Encoding UTF8
+}
+
 for ($turn = 1; $turn -le $Turns; $turn++) {
     $name = "run-{0:d2}" -f $turn
     $folder = Join-Path $result $name
@@ -149,15 +183,29 @@ for ($turn = 1; $turn -le $Turns; $turn++) {
             Say "the checks that did not pass in the turn $turn :"
             foreach ($nameOfCheck in $bad) { Say "  - $nameOfCheck" }
         }
+        $why = ($bad -join "; ")
     } else {
         Say "there is no report of the turn $turn. The turn did not get to its end."
+        $why = "there is no report of the turn, so the turn did not get to its end"
     }
 
     if ($verdict -eq "PASSED") { $passed++ } else { $failed++ }
-    $summary += [pscustomobject]@{ Turn = $turn; Verdict = $verdict; Folder = $folder }
+    $summary += [pscustomobject]@{ Turn = $turn; Verdict = $verdict; Folder = $folder; Why = $why }
     Say ""
     Say "the turn $turn is $verdict."
     Say ""
+
+    # The verdict of the turn is written in a file of its own, and it is small. So the
+    # verdict of every turn is there even when the folder of the turn is big and a person
+    # does not send all of it.
+    Set-Content -Path (Join-Path $folder "verdict.txt") -Value @(
+        "the turn $turn is $verdict",
+        $why
+    ) -Encoding UTF8
+
+    # The summary is written after every turn, so a run that is cut in the middle still says
+    # how far it got and which turn was the one that did not pass.
+    Write-Summary
 }
 
 Say "=========================================================="
@@ -167,6 +215,7 @@ foreach ($row in $summary) {
     $mark = "no"
     if ($row.Verdict -eq "PASSED") { $mark = "yes" }
     Say "  $mark  the turn $($row.Turn) is $($row.Verdict)   ($($row.Folder))"
+    if ($row.Why) { Say "      $($row.Why)" }
 }
 Say ""
 if ($failed -eq 0) {
@@ -176,18 +225,8 @@ if ($failed -eq 0) {
 }
 
 # The summary is written in a file too, so a person who is not looking at the screen can
-# read it later.
-$lines = @()
-$lines += "the summary of $Turns turns"
-foreach ($row in $summary) {
-    $lines += "the turn $($row.Turn) is $($row.Verdict)   ($($row.Folder))"
-}
-if ($failed -eq 0) {
-    $lines += "the result is: PASSED ($passed of $Turns turns passed)"
-} else {
-    $lines += "the result is: FAILED ($passed of $Turns turns passed, $failed did not)"
-}
-Set-Content -Path (Join-Path $result "summary.txt") -Value $lines -Encoding UTF8
+# read it later. It was already written after every turn, and it is written again here.
+Write-Summary
 
 Say "the summary is in $(Join-Path $result 'summary.txt')"
 

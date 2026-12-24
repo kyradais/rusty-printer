@@ -2,6 +2,30 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the run of many turns says what happened, even when it is cut in the middle
+
+The run of PC1 was good: six checks passed, the run was stopped with the key S, and the
+printer of the test and its port were taken away. The file `checks.txt` was there.
+
+The run of PC2 did three turns. The first turn passed, and the second turn passed too. The
+second turn kept the file of the configuration and did not pair again, and it read the list
+of the servers and saw that the client was paired. The third turn failed, but nothing of it
+was sent, so there was no way to see what went wrong.
+
+Two things are done about this:
+
+1. The summary is written after every turn, and not only at the end of the whole run. So a
+   run that is cut in the middle still says how far it got and which turn was the one that
+   did not pass. The reason of the failure is written with it, and it says which checks
+   did not pass.
+2. The verdict of every turn is written in `result/verdicts.txt`, which is one small file.
+   The folders of the turns are big, and a person does not always send all of them.
+
+One fault of the script was found while the reading of the summary was tried with a run
+that was made up. A property of an object is not read in a string with a dollar in front of
+it: `"$row.Why"` gives the object and the word `.Why`, and not the value of the property.
+The value is read with `"$($row.Why)"`.
+
 ### S07 — the run of PC1 was cut in the middle, and now the proof of it stays
 
 The run of PC2 was good again: nine checks passed, the service stop gave the exit code 0,

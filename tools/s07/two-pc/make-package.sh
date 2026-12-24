@@ -166,6 +166,12 @@ The result of every turn is in a folder of its own under `result`: `run-01`, `ru
 on. The summary of all the turns is in `result\summary.txt`, and it says for every turn
 whether it passed and which checks did not pass.
 
+The summary is written after every turn, and not only at the end of the whole run. So a run
+that is cut in the middle still says how far it got and which turn was the one that did not
+pass. The same is in `result\verdicts.txt`, which is one small file with the verdict of
+every turn. Send that one file when something goes wrong: it says everything that matters,
+and the folders of the turns are big.
+
 After the first turn the file of the configuration of the client is kept, so the turns after
 the first one do not take the time of the pairing again. When a turn does not pair with the
 server, the next turn pairs again.
