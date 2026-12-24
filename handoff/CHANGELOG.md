@@ -2,6 +2,28 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the service of PC2 stopped by itself, and the reason was the rule of Microsoft
+
+The service of Windows was running, and then it was gone without anybody asking it to stop,
+and the manager of Windows gave the error 1052 when the run wanted to stop it.
+
+The reason was the function of the service. It stayed in a loop of waiting, and the book of
+Microsoft says that this function has to go back within about thirty seconds. A function
+that waits looks like a service that does not answer, and the manager stops such a service
+after a while. The service ran from 14:28:38 and was gone around 14:28:52, and thirty
+seconds is about right.
+
+The function of the service now goes back at once, after it has said that the service is
+running. The work of the service is done by the caller of that function, in a thread of its
+own, and that thread watches the flag of the stop.
+
+A running service says now that it takes a stop, with `dwControlsAccepted`. The manager only
+sends the stop to a service that says it takes one, and a service that does not say it takes
+a stop cannot be stopped with a stop.
+
+The package was made again: 4514406 bytes, sha256
+`fe2d933436552ff21e605f6395204a28aad752c73254685ac1d812535b2416a1`.
+
 ### S07 — both machines passed, and the service stopped by itself
 
 PC1 passed its six checks. PC2 passed its nine checks, the service of Windows started and

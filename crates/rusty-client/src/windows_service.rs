@@ -423,10 +423,17 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
         if handle.is_null() {
             return;
         }
+        // A running service takes a stop, and the manager only sends the stop to a service
+        // that says it takes one.
+        let accepted = if state == SERVICE_RUNNING {
+            SERVICE_CONTROL_STOP
+        } else {
+            0
+        };
         let status = SERVICE_STATUS {
             dwServiceType: 16,
             dwCurrentState: state,
-            dwControlsAccepted: 0,
+            dwControlsAccepted: accepted,
             dwWin32ExitCode: 0,
             dwServiceSpecificExitCode: 0,
             dwCheckPoint: 0,
@@ -493,16 +500,15 @@ pub fn run_as_service(name: &str) -> Result<bool, String> {
         unsafe { say_state(SERVICE_RUNNING, 0) };
         log_line("the service is running");
 
-        // The function of the service stays here until the service is asked to stop.
+        // The function of the service goes back to the manager here, and it does not wait.
         //
-        // This is the rule of the Service Control Manager of Windows: when the function of
-        // the service returns, the manager says the service is not running any more, and it
-        // gives the error 1053 to the person who tried to start it. So the function waits
-        // here, and the loop of the client runs in a thread of its own.
-        while !must_stop() {
-            std::thread::sleep(std::time::Duration::from_millis(200));
-        }
-        log_line("the service stops");
+        // The book of Microsoft says that this function has to go back within about thirty
+        // seconds. A function that waits here looks like a service that does not answer, and
+        // the manager of Windows stops such a service after a while. That is what happened:
+        // the service was running, and then it was gone without anybody asking it to stop.
+        //
+        // The work of the service is done by the caller of this function, in a thread of its
+        // own, and that thread watches the flag of the stop.
     }
 
     // The table of the service: the name and the function that runs it.
