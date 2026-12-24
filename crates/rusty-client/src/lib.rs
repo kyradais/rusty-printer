@@ -10,9 +10,23 @@
 //! - [`pairing`]: the pairing with a server and the pinning.
 //! - [`discovery`]: the finding of the servers on the network.
 //! - [`spool`]: the folder of the documents that wait to be printed.
+//! - [`installer`]: the local Windows printers, one per profile.
+//! - [`uploader`]: the sending of the documents to the server.
+//! - [`service`]: the watcher and the uploader, working together.
+//! - [`spool_watcher`]: the loop that watches the ports and sends the documents.
+//! - [`installed`]: the list of the printers that are on this machine.
+//! - [`windows_service`]: the service of Windows that watches the ports.
+//! - [`commands_s07`]: the commands of the service.
 
 pub mod api_client;
+pub mod commands_s07;
 pub mod config;
 pub mod discovery;
+pub mod installed;
+pub mod installer;
 pub mod pairing;
+pub mod service;
 pub mod spool;
+pub mod spool_watcher;
+pub mod uploader;
+pub mod windows_service;

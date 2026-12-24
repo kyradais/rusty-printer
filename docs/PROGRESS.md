@@ -169,7 +169,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 - [x] **S06** — Client core (CLI): discover, pair, upload. **DONE: proven on Linux, on a real
   Windows, and on two real Windows machines over a real network. The last run of the client
   says `the result is: PASSED`.**
-- [ ] **S07** — Client service: loopback IPP + printer install.
+- [~] **S07** — Client service: the spool watcher + the printer install. **The code is done and
+  green; the acceptance on a real Windows is still open.** See the section at the end of this file.
 
 ## Milestone M3 — Queue visibility
 
@@ -597,3 +598,86 @@ job, the header `X-Applied-Options` and the state of the job.
   a job comes from the client.
 - A CI that runs the package on Windows on every commit. The four faults of the runs on
   Windows would have been found there, and not by the hand of a person.
+
+## S07 — Client service: the spool watcher + the printer install (2026-12-24)
+
+**The code is done and green. The acceptance on a real Windows is still open.**
+
+### What was written
+
+| file | what it does |
+|---|---|
+| `crates/rusty-client/src/spool_watcher.rs` | the loop that watches the ports and takes the documents |
+| `crates/rusty-client/src/service.rs` | the turn of the watcher: take, move, send, and the backoff when the server is not there |
+| `crates/rusty-client/src/uploader.rs` | sends the PDF with the `X-Options` header, and puts a document that is not a PDF aside |
+| `crates/rusty-client/src/installer.rs` | makes the file port and the *Microsoft Print To PDF* printer, and takes them away |
+| `crates/rusty-client/src/installed.rs` | the file `client.json`: the printers that are on this machine, with their port |
+| `crates/rusty-client/src/windows_service.rs` | the registration of the service with the Service Control Manager of Windows |
+| `crates/rusty-client/src/commands_s07.rs` | the commands of §5.6: `install-profile`, `remove-profile`, `service`, `printers`, `installed`, `spool` |
+
+The command line is the one of BLUEPRINT §5.6:
+
+```text
+rusty-client install-profile <server> <profile> --name "rusty-printer kasir"
+rusty-client remove-profile <server> <profile>
+rusty-client service install
+rusty-client service uninstall
+rusty-client service status
+rusty-client service run
+```
+
+### The rules of §5.6 that are checked in the code
+
+- one printer per profile, its own folder `<spool>\<profile_id>\` and its own file port,
+- the port is inside the spool of the client and nowhere else,
+- the port is the file `out.pdf` of the profile, and nothing else,
+- the port ends with `.pdf`,
+- the driver is *Microsoft Print To PDF*, and nothing else,
+- the id of the profile has no control character, no path separator and no `..` in it,
+- the name of the printer is one that Windows accepts,
+- **the printers of the user are never touched**: the removal takes the port away by the
+  exact path that was written down when it was made, and not by the name that Windows has now.
+
+### The tests
+
+8 end-to-end tests in `crates/rusty-client/tests/e2e_s07.rs`, against a real server of the
+product with HTTPS and its own certificate:
+
+| test | what it proves |
+|---|---|
+| `a_document_in_the_port_is_taken_and_sent_to_the_server` | the document is taken out of the port, the port is free again, and the server has the job |
+| `the_order_of_the_documents_of_a_profile_is_kept` | three documents make the jobs 1, 2 and 3 |
+| `two_profiles_reach_two_different_profiles_of_the_server` | the two printers write into two folders and each document reaches its own profile |
+| `a_document_that_is_not_a_pdf_is_not_sent_and_is_put_aside` | it is not sent, it is in the folder of the failed documents, and the server has no job |
+| `a_server_that_is_not_there_does_not_lose_the_document` | the document stays on the machine and the wait grows |
+| `the_loop_takes_the_document_and_sends_it_in_one_turn` | the loop of the watcher works on its own |
+| `the_list_of_the_printers_keeps_the_name_and_the_port` | `client.json` holds the name and the port, and no token |
+| `the_printer_of_a_profile_is_named_after_it` | the name is one Windows accepts and it is unique |
+
+The whole workspace is green: **277 tests**, `cargo fmt --all -- --check` clean, and
+`cargo clippy --workspace --all-targets -- -D warnings` clean **on Linux and on
+`x86_64-pc-windows-gnu`**.
+
+### The faults that were found while it was written
+
+1. **An address of IPv6 was cut into a port.** `split_address` took the last colon of the
+   address, so `::1` became the address `` and the port 1. The address is now kept whole when
+   it has more than one colon.
+2. **`Path::ends_with(".pdf")` is not a suffix.** It looks at the components of the path, so a
+   document of a folder called `x.pdf` looked like a PDF. The check is on the text of the name
+   now.
+3. **The job of the server was not in the list.** The worker prints the job right away with
+   the fake printer, so the job is already `done` by the time the test looks at it. The query
+   asks for the jobs of every state now.
+4. **A profile id of `..` walked out of its own folder.** The path was made later on, so the
+   check on the id itself was missing. It is refused now.
+
+### Still open
+
+The acceptance of BLUEPRINT S07 needs a real Windows:
+
+- the printer appears in *Devices and Printers*,
+- a print from Word and from a browser on **Win10 and Win11** arrives on the server,
+- two profiles at the same time write into two different folders,
+- the service starts by itself after a restart,
+- the removal takes the printer and the port away and leaves the printers of the user alone.

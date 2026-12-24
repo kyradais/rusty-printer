@@ -22,7 +22,7 @@ Date: 2026-12-17.
 | S04 | the server core, TLS, pairing | **DONE**, proven on Windows |
 | S05 | the job queue and the workers | **DONE**, proven on Windows |
 | **S06** | **the client core: discover, pair, upload** | **DONE and PASSED on two machines** |
-| S07 | the client service, the spool watcher, the printer install | PROPOSED |
+| S07 | the client service, the spool watcher, the printer install | **CODE DONE, green.** The acceptance on a real Windows is open |
 | S08 | the events, the notifications, the cancel | PROPOSED |
 | S09 | the server tray and the admin UI | PROPOSED |
 | S10 | the client tray | PROPOSED |
@@ -171,11 +171,23 @@ The package of two machines has the two machines in two folders, `PC1-SERVER\` a
 
 ## What is next
 
-The step after this one is **S07 — the client service**: the watcher of the spool folder and
-the install of the local printer on the machine of the user. That is what makes the whole thing
-usable: after that, an application prints to a printer of the office and the client of
-rusty-printer takes it from the spool and sends it to the server.
+**S07 is written and green.** The watcher of the spool folder, the uploader, the installer of
+the printer, the registration of the Windows service, and the command line of BLUEPRINT §5.6
+are all there, with 8 end-to-end tests against a real server of the product.
 
-Until then, what works is the **command line**: `rusty-client cli send --server kasir
---profile <id> document.pdf` from the machine of the user, and the document comes out of the
-printer of the server.
+**What is still open is the acceptance on a real Windows**, and it is the thing that decides
+whether the step is done:
+
+- the printer appears in *Devices and Printers*,
+- a print from Word and from a browser on **Win10 and Win11** arrives on the server,
+- two profiles at the same time write into two different folders, and each document reaches
+  its own profile,
+- the service starts by itself after a restart,
+- the removal takes the printer and the port away, and leaves the printers of the user alone.
+
+After that, the step after is **S08 — the events**: the stream that says `waiting #3 → #2 → #1
+→ printing → done` for a job that is behind two others, and the cancel from the client.
+
+Until the acceptance of S07 is done, what works today is the **command line**:
+`rusty-client cli send --server kasir --profile <id> document.pdf` from the machine of the
+user, and the document comes out of the printer of the server.

@@ -2,14 +2,31 @@
 
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
-- Last updated: 2026-12-17 by Hermes Agent
+- Last updated: 2026-12-24 by Hermes Agent
 - Branch: `main` | Last commit: see `git log -1`
-- Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (19 suites green), and the cross build for `x86_64-pc-windows-gnu` of `rusty-cli` and `rusty-server`
+- Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (277 tests green), and the cross build for `x86_64-pc-windows-gnu` of `rusty-cli`, `rusty-server` and `rusty-client`, with the clippy of the same target clean too
 
 ## In progress
 
-**S06 (BL-007 — the client core: discover, pair, upload) is written and proven on Linux. The
-run on a real Windows is still open.**
+**S07 (BL-008 — the client service: the spool watcher + the printer install) is written and
+green. The acceptance on a real Windows is still open.**
+
+- `crates/rusty-client/src/{spool_watcher,service,uploader,installer,installed,windows_service,commands_s07}.rs`.
+- The command line of BLUEPRINT §5.6: `install-profile <server> <profile> --name "..."`,
+  `remove-profile <server> <profile>`, and `service install | uninstall | status | run`.
+- The Windows service is registered with the API of Windows (`windows-sys`, only for
+  `cfg(windows)`), and not with `sc.exe`. The reason is in `docs/DECISIONS.md` D-008.
+- The rules of §5.6 are checked in the code, including that the printers of the user are never
+  touched: the removal takes the port away by the exact path that was written down when it was
+  made.
+- **Proven by 8 end-to-end tests** in `crates/rusty-client/tests/e2e_s07.rs` against a real
+  server of the product.
+- **Still open:** the printer in *Devices and Printers*, a print from Word and from a browser
+  on Win10 and Win11, two profiles at the same time, the service that starts by itself after a
+  restart, and the removal that leaves the printers of the user alone.
+
+**S06 (BL-007 — the client core: discover, pair, upload) is DONE and proven on two real
+Windows machines over a real network.**
 
 - `crates/rusty-client/src/{discovery,pairing,api_client,config}.rs` and `main.rs`, plus
   `crates/rusty-server/src/discovery.rs` for the answer of the server.

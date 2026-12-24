@@ -15,8 +15,10 @@ The step roadmap is in `BLUEPRINT.md` §6; progress is tracked in
 
 - **[`docs/CHECKLIST.md`](docs/CHECKLIST.md) — what has been reached**, what was proven on a
   real Windows machine, and what is still open with the reason for it.
-- S00–S06 are done. S07 (the client service: the spool watcher and the printer install) is
-  the next step.
+- S00–S06 are done. **S07 (the client service: the spool watcher and the printer install) is
+  written and green** — the watcher, the uploader, the printer installer, the Windows service
+  and the command line of BLUEPRINT §5.6 are all there, with 8 end-to-end tests against a real
+  server. The acceptance on a real Windows is still open.
 - The last run over two real Windows machines says `the result is: PASSED`: the pairing, the
   pinning of the certificate, the sending, the print and the state of the job all work.
 

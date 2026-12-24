@@ -124,6 +124,33 @@ pub fn default_config_path() -> PathBuf {
     }
 }
 
+/// Where the documents wait to be printed.
+///
+/// On Windows it is in the folder of the program data, next to the configuration:
+///
+/// ```text
+/// %ProgramData%\rusty-printer\client\spool\<profile_id>\out.pdf
+/// ```
+///
+/// Everywhere else it is in the folder of the data of the user.
+pub fn default_spool_root() -> PathBuf {
+    if cfg!(windows) {
+        let base = std::env::var_os("ProgramData")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+        base.join("rusty-printer").join("client").join("spool")
+    } else {
+        let base = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+                    .join(".local")
+                    .join("share")
+            });
+        base.join("rusty-printer").join("client").join("spool")
+    }
+}
+
 /// Read the configuration, and give back an empty one when the file is not there.
 pub fn load(path: &Path) -> Result<Config, String> {
     if !path.exists() {

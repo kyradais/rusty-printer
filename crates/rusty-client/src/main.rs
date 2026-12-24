@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use rusty_client::api_client::{ApiClient, ApiError};
+use rusty_client::commands_s07;
 use rusty_client::config::{self, Config, ServerEntry};
 use rusty_client::discovery;
 use rusty_client::pairing;
@@ -47,11 +48,22 @@ usage:
   rusty-client job --server <name> --id <number>
   rusty-client cancel --server <name> --id <number>
 
+  rusty-client install-profile <profile-id> [--server <name>] [--name \"<printer name>\"]
+  rusty-client remove-profile <profile-id>
+  rusty-client printers
+  rusty-client installed
+  rusty-client spool
+  rusty-client service run | install | uninstall | status
+
 the options:
   --config <file>   the file of the configuration. It is %ProgramData%\\rusty-printer\\client.toml
                    on Windows, and ~/.config/rusty-printer/client.toml everywhere else.
   --address <host[:port]>   the address of the server. The port is 47631 when it is not given.
   --port <port>     the port of the API of the server. It is 47631 when it is not given.
+  --spool <folder>  the folder of the documents that wait to be printed. It is
+                   %ProgramData%\\rusty-printer\\client\\spool on Windows.
+  --installed <file>  the file with the list of the printers that are on this machine. It is
+                   %ProgramData%\\rusty-printer\\client.json on Windows.
   --broadcast <ip>  an address the datagram of the discovery goes to. It can be given more
                    than once. It is the broadcast address of a network, like 192.168.1.255,
                    or the address of a server, like 192.168.1.10, and then the datagram goes
@@ -106,11 +118,33 @@ async fn run(args: &[String]) -> Result<(), String> {
         "print" | "send" => print_job(rest).await,
         "job" => job(rest).await,
         "cancel" => cancel(rest).await,
+        "install-profile" => commands_s07::install_profile(rest).await,
+        "remove-profile" => commands_s07::remove_profile(rest),
+        "printers" => commands_s07::list_printers(rest),
+        "installed" => commands_s07::installed_list(rest),
+        "spool" => commands_s07::show_spool(rest),
+        "service" => service(rest).await,
         "help" | "--help" | "-h" => {
             print!("{HELP}");
             Ok(())
         }
         other => Err(format!("'{other}' is not a command of the client")),
+    }
+}
+
+/// The commands of the service.
+///
+/// The mode `service run` is what the Windows service runs, and it can also be run by hand.
+async fn service(args: &[String]) -> Result<(), String> {
+    let action = args.first().map(|s| s.as_str()).unwrap_or("run");
+    match action {
+        "run" => commands_s07::service_run(args).await,
+        "install" => commands_s07::service_install(args),
+        "uninstall" => commands_s07::service_uninstall(args),
+        "status" => commands_s07::service_status(args),
+        other => Err(format!(
+            "'{other}' is not a thing for the service. It can be 'run', 'install', 'uninstall' or 'status'."
+        )),
     }
 }
 
@@ -165,6 +199,11 @@ fn address_of(args: &[String]) -> Result<(String, u16), String> {
 /// The address is `host` or `host:port`. The name of the host is not checked here: the
 /// certificate of the server is checked against the fingerprint, and that is the trust.
 fn split_address(raw: &str, default_port: u16) -> (String, u16) {
+    // An address of IPv6 has more than one colon in it, so the last colon is not the one of
+    // the port. The address is then kept whole, and the default port is used.
+    if raw.matches(':').count() > 1 {
+        return (raw.to_string(), default_port);
+    }
     match raw.rsplit_once(':') {
         Some((host, port_text)) => match port_text.parse::<u16>() {
             Ok(port) => (host.to_string(), port),

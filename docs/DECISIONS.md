@@ -4,6 +4,26 @@ Technical decisions for rusty-printer. Newest first. Never deleted — supersede
 marked `SUPERSEDED by D-xxx`. The BLUEPRINT §4 table is the source; this file records the
 reasoning and the answers the human gave.
 
+## D-008 The Windows service of the client is registered with the API of Windows
+- Date: 2026-12-24 | By: Hermes Agent | Status: ACTIVE
+- Context: S07 has to run the client as a Windows Service that starts by itself when the machine
+  starts (BLUEPRINT §5.6, `service install|uninstall|run`). The service has to be registered with
+  the Service Control Manager of Windows.
+- Decision: the registration is done with the API of Windows directly, through the crate
+  `windows-sys` 0.61 with the features `Win32_Foundation` and `Win32_System_Services`. The
+  dependency is only for the target `cfg(windows)`, so the build on Linux and on macOS does not
+  carry it.
+- Rejected alternatives:
+  - `sc.exe create` from a command line — the path of the program has to be put between
+    quotes, and a quote in the path breaks it. The API has no such problem.
+  - The PowerShell cmdlets `New-Service` and `Remove-Service` — they are not on every machine
+    in the same shape, and they are a second way of speaking to the same service manager.
+  - The crate `windows` (the big one) — it carries far more than the six functions that are
+    needed here.
+- Impact: `crates/rusty-client/Cargo.toml` gains one target-specific dependency. The
+  installation of the service needs the rights of an administrator, and the service itself runs
+  as the local system.
+
 ## D-007 The client intake path is Plan C: the local file drop (ACTIVE)
 - Date: 2026-12-16 | By: human + Hermes Agent | Status: **ACTIVE** — signed off by the human on 2026-12-16 ("kakak putuskan untuk tinggalkan IPP, dan beralih ke Plan C yang lebih futureproof"). BLUEPRINT §1, §3.1, §3.2, §3.3, §4, §5.1, §5.4, §5.5, §5.6, §5.7, D3 and S07 are rewritten to match.
 - Context: S02 (BL-003) is stuck at its gate. Six Windows runs proved that the *Microsoft IPP Class

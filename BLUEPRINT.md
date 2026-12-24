@@ -594,6 +594,13 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 - **Acceptance:** after `install-profile`, the printer appears in Devices and Printers; printing from Word and a browser on Win10 and Win11 produces a PDF on the server, with the options the client asked for. With two profiles installed, the two printers write into two different folders and each document reaches the right profile.
 - **Verify:** unit tests for validation + manual E2E on Win10 and Win11.
 - **Do not:** build a UI; do not accept any helper command outside §5.6.
+- **Status (2026-12-24):** the code is done. `crates/rusty-client/src/{spool_watcher.rs,installer.rs,
+  uploader.rs,service.rs,installed.rs,commands_s07.rs,windows_service.rs}` are written, the whole
+  workspace is green (277 tests, `cargo fmt` clean, `cargo clippy -- -D warnings` clean on Linux
+  **and** on `x86_64-pc-windows-gnu`), and there are 8 end-to-end tests of S07 against a real
+  server of the product. What is still open is the acceptance on a real Windows: the printer in
+  *Devices and Printers*, a print from Word and from a browser on Win10 and Win11, two profiles
+  at the same time, and the service that starts by itself after a restart.
 
 ---
 

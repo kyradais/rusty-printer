@@ -2,6 +2,41 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the client service: the code is done and green
+
+`crates/rusty-client/src/{spool_watcher.rs,service.rs,uploader.rs,installer.rs,installed.rs,windows_service.rs,commands_s07.rs}`
+are written, and the command line of BLUEPRINT §5.6 is there:
+
+```text
+rusty-client install-profile <server> <profile> --name "rusty-printer kasir"
+rusty-client remove-profile <server> <profile>
+rusty-client service install | uninstall | status | run
+```
+
+The Windows service is registered with the API of Windows directly (`CreateServiceW`,
+`OpenSCManagerW`, `OpenServiceW`, `DeleteService`, `QueryServiceStatusEx`), and not with
+`sc.exe` or with the cmdlets of PowerShell. The dependency `windows-sys` is only for the
+target `cfg(windows)`. The reason is in `docs/DECISIONS.md` D-008.
+
+The rules of §5.6 are checked in the code: the port is inside the spool and nowhere else, the
+port is the file `out.pdf` of the profile, it ends with `.pdf`, the driver is *Microsoft Print
+To PDF*, the id of the profile has no control character and no `..` in it, and **the printers
+of the user are never touched** — the removal takes the port away by the exact path that was
+written down when it was made.
+
+8 end-to-end tests were added in `crates/rusty-client/tests/e2e_s07.rs`, against a real server
+of the product. The whole workspace is green: 277 tests, `cargo fmt` clean, and `cargo clippy
+-- -D warnings` clean **on Linux and on `x86_64-pc-windows-gnu`**.
+
+The faults that were found on the way: an address of IPv6 was cut into a port, `Path::ends_with`
+was used as if it were a suffix, the job of the server was already `done` when the test looked
+at it, and a profile id of `..` walked out of its own folder.
+
+**Still open:** the acceptance on a real Windows — the printer in *Devices and Printers*, a
+print from Word and from a browser on Win10 and Win11, two profiles at the same time, the
+service that starts by itself after a restart, and the removal that leaves the printers of the
+user alone.
+
 ### S06 — the checklist of what has been reached
 
 `docs/CHECKLIST.md` is new. It says what works, what was proven on a real Windows machine, and
