@@ -144,7 +144,8 @@ pub fn uninstall(name: &str) -> Result<(), String> {
         let service = OpenServiceW(manager, wide(name).as_ptr(), SERVICE_ALL_ACCESS);
         if service.is_null() {
             CloseServiceHandle(manager);
-            return Err(format!("the service '{name}' is not installed"));
+            // The service is not there, so it is already away. That is not a fault.
+            return Ok(());
         }
         let ok = DeleteService(service);
         CloseServiceHandle(service);
@@ -219,12 +220,17 @@ pub fn stop(name: &str) -> Result<(), String> {
         // The control 1 is the stop.
         let mut status: SERVICE_STATUS = std::mem::zeroed();
         let ok = ControlService(service, 1, &mut status);
+        let code = GetLastError();
         CloseServiceHandle(service);
         CloseServiceHandle(manager);
         if ok == 0 {
+            // The error 1062 is the one that says the service was not running. Then there is
+            // nothing to stop, and that is not a fault.
+            if code == 1062 {
+                return Ok(());
+            }
             return Err(format!(
-                "the service '{name}' cannot be stopped: the error is {}",
-                GetLastError()
+                "the service '{name}' cannot be stopped: the error is {code}"
             ));
         }
     }

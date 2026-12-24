@@ -29,7 +29,7 @@ green. The acceptance on a real Windows is still open.**
 Windows machines over a real network.**
 
 The acceptance package of S07 is at `/home/ubuntu/azalea-projects/s07-two-pc.zip`
-(4487376 bytes, sha256 `afbb03cce7e4c8109d7f307da52726d282bb58f29f61ac5fd1bfeba9e58595b6`).
+(4489894 bytes, sha256 `905dab6a083b19fe811f76b82c4d1f85b94bd63ec2e74b7c054d178084de0cb9`).
 It has `PC1-SERVER` (the server, the tool of the command line, the printer of the test) and
 `PC2-CLIENT` (the client, the installer of the printer, the service, the print test). Both
 scripts are parsed clean with PowerShell 7.4.6, and they run on the PowerShell 5.1 of

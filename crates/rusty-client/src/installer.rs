@@ -192,10 +192,39 @@ fn install_script(printer: &str, port: &Path) -> String {
     format!(
         r#"$ErrorActionPreference = 'Stop'
 $driver = 'Microsoft Print To PDF'
-if (-not (Get-PrinterDriver -Name $driver -ErrorAction SilentlyContinue)) {{
+# The driver of Windows can be taken away on a machine, and the name of it can be written
+# in a different way in different languages of Windows. So the driver is looked for by the
+# name and by the name without spaces, and the first one that is there is used.
+$found = $null
+foreach ($d in @(Get-PrinterDriver -ErrorAction SilentlyContinue)) {{
+  if ($d.Name -eq $driver) {{ $found = $d.Name; break }}
+  $bare = ($d.Name -replace '[^A-Za-z]', '')
+  if ($bare -eq 'MicrosoftPrintToPDF') {{ $found = $d.Name; break }}
+}}
+if (-not $found) {{
+  # The driver is a part of Windows that can be switched off. It is switched on again
+  # here, because a machine without it cannot print a PDF to a file.
+  $enabled = $false
+  try {{
+    $feature = Get-WindowsOptionalFeature -Online -FeatureName 'Printing-PrintToPDFServices-Features' -ErrorAction Stop
+    if ($feature.State -ne 'Enabled') {{
+      Enable-WindowsOptionalFeature -Online -FeatureName 'Printing-PrintToPDFServices-Features' -NoRestart -ErrorAction Stop | Out-Null
+      $enabled = $true
+    }}
+  }} catch {{ }}
+  if ($enabled) {{
+    foreach ($d in @(Get-PrinterDriver -ErrorAction SilentlyContinue)) {{
+      if ($d.Name -eq $driver) {{ $found = $d.Name; break }}
+      $bare = ($d.Name -replace '[^A-Za-z]', '')
+      if ($bare -eq 'MicrosoftPrintToPDF') {{ $found = $d.Name; break }}
+    }}
+  }}
+}}
+if (-not $found) {{
   $all = @(Get-PrinterDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
   throw "the driver '$driver' is not on this machine. The drivers that are here: $($all -join ', ')"
 }}
+$driver = $found
 $port = '{port}'
 $printer = '{printer}'
 # The port may already be there. The spike showed that Add-PrinterPort does not always put it

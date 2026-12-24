@@ -117,9 +117,12 @@ function Print-ToPrinter([string]$Printer, [string]$Document) {
         try {
             $doc = $word.Documents.Add()
             $doc.Content.Text = "rusty-printer PC2 service test, printed with Word."
-            # The print is given to the print system of Windows, and not written into a file
-            # first, because the driver of the printer has to do the work.
-            $doc.PrintOut($false, $false, $Printer)
+            # The printer is put as the active one of Word, and not given to `PrintOut` as
+            # an argument, because the third argument of `PrintOut` is the range of the
+            # pages and not the name of the printer. With the name in that place Word says
+            # that the number is not right.
+            $word.ActivePrinter = $Printer
+            $doc.PrintOut()
             $doc.Close($false)
             $word.Quit()
             Start-Sleep -Seconds 3
@@ -200,7 +203,9 @@ try {
     $script:client = $client
 
     if (-not $ClientConfig) {
-        $ClientConfig = Join-Path $env:ProgramData "rusty-printer\client.toml"
+        # The path is the one of BLUEPRINT §4: the data of the client is in
+        # %ProgramData%\RustyPrinter\client\.
+        $ClientConfig = Join-Path $env:ProgramData "RustyPrinter\client\client.toml"
     }
     Say "the file of the configuration of the client is $ClientConfig"
     if (Test-Path $ClientConfig) {
@@ -280,6 +285,36 @@ try {
     if (-not $Profile) { Say "the run cannot go on without a profile."; exit 1 }
 
     # ---- the printer of the profile -----------------------------------------
+    # The drivers of the machine are said out loud, because the driver of the PDF is a part
+    # of Windows that can be switched off, and that is the reason the printer cannot be
+    # made on some machines.
+    $drivers = @(Get-PrinterDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    if ($drivers.Count -eq 0) {
+        Say "there is NO printer driver on this machine at all."
+    } else {
+        Say "the printer drivers of this machine are: $($drivers -join ', ')"
+    }
+
+    # The driver of the PDF is a part of Windows that can be switched off. It is switched on
+    # here, because the printer of the profile needs it.
+    if (-not ($drivers -contains "Microsoft Print To PDF")) {
+        Say "the driver 'Microsoft Print To PDF' is not there, so the part of Windows that has it is switched on."
+        try {
+            $feature = Get-WindowsOptionalFeature -Online -FeatureName "Printing-PrintToPDFServices-Features" -ErrorAction Stop
+            Say "the part of Windows is now: $($feature.State)"
+            if ($feature.State -ne "Enabled") {
+                $result = Enable-WindowsOptionalFeature -Online -FeatureName "Printing-PrintToPDFServices-Features" -NoRestart -ErrorAction Stop
+                Say "the part of Windows is switched on. The machine has to be started again: $($result.RestartNeeded)"
+            }
+        } catch {
+            Say "the part of Windows cannot be switched on here: $($_.Exception.Message)"
+            Say "The printer of the profile needs the driver 'Microsoft Print To PDF'."
+            Say "Switch the part of Windows 'Printing-PrintToPDFServices-Features' on by hand, start the machine again, and run this again."
+        }
+        $drivers = @(Get-PrinterDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+        Say "the printer drivers of this machine are now: $($drivers -join ', ')"
+    }
+
     Say "the printer of the profile is installed on this machine"
     $install = Run-Client @("install-profile", $Server, $Profile, "--name", $PrinterName)
     if ($install.Code -ne 0) {
@@ -305,6 +340,14 @@ try {
     # The service is a real Windows service, so it is installed, started and stopped with the
     # Service Control Manager. That is the only way to prove that the service starts by
     # itself when the machine starts.
+    # A service of an earlier run may still be there, and it points at a program that is not
+    # on this machine any more, so it cannot be started. It is taken away first, so the run
+    # starts from a clean state.
+    $oldService = Run-Client @("service", "uninstall")
+    if ($oldService.Code -eq 0) {
+        Say "the service of an earlier run is taken away."
+    }
+
     Say "the service is installed"
     $installService = Run-Client @("service", "install")
     if ($installService.Code -ne 0) {
@@ -364,19 +407,37 @@ try {
 
     # ---- the job on the server ------------------------------------------------
     #
-    # The job is asked for by its number, and the numbers of the jobs of a server start at
-    # one. The state of the job has to be `done`, because that is the state that says the
-    # server really printed the document.
+    # The state of the job has to be `done`, because that is the state that says the server
+    # really printed the document.
+    # The number of the job is not guessed. The service writes it in its log when it sends
+    # the document, and the log is read from there.
+    $clientLog = Join-Path $env:ProgramData "RustyPrinter\client\client.log"
     Say "the client waits for the job to arrive on the server"
     $arrived = $false
     $lastJob = ""
+    $jobId = ""
     $tries = [Math]::Max(1, [int]($WaitSeconds / 3))
     for ($try = 1; $try -le $tries; $try++) {
         Start-Sleep -Seconds 3
-        $job = Run-Client @("cli", "job", "--server", $Server, "--id", "1")
+
+        # The number of the job comes out of the log of the service.
+        if (Test-Path $clientLog) {
+            $logText = Get-Content $clientLog -Raw
+            if ($null -ne $logText) {
+                if ($logText -match "is sent as the job (\d+)") {
+                    $jobId = $Matches[1]
+                }
+            }
+        }
+        if (-not $jobId) {
+            Say "  the job is not in the log of the service yet."
+            continue
+        }
+
+        $job = Run-Client @("cli", "job", "--server", $Server, "--id", $jobId)
         $lastJob = $job.Out
-        if ($job.Out -match "job 1: done") { $arrived = $true; break }
-        if ($job.Out -match "job 1: failed") {
+        if ($job.Out -match "job ${jobId}: done") { $arrived = $true; break }
+        if ($job.Out -match "job ${jobId}: failed") {
             Say "the job failed on the server. The error of the server is in PC1-SERVER\result\server.err."
             $ok = $false
             break

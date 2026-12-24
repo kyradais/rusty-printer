@@ -2,6 +2,39 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the second run on two real Windows machines
+
+The second run showed that the printer, the pairing and the profiles were right, and that five
+things were wrong:
+
+1. **The script used the old path of the configuration.** It used
+   `%ProgramData%\rusty-printer\client.toml`, while the program uses
+   `%ProgramData%\RustyPrinter\client\client.toml` since D-009. So the service read a
+   configuration that was not there, and it had nothing to watch.
+2. **The driver `Microsoft Print To PDF` was not on PC2.** The list of the drivers of that
+   machine was empty, because the part of Windows that has it was switched off. The
+   installation of the printer now switches that part on, and the script says so out loud
+   when the machine has to be started again.
+3. **A service of the earlier run was still there.** It pointed at a program that was not on
+   the machine any more, so `service start` failed with the error 2. The run now takes the
+   service of an earlier run away first.
+4. **The print with Word failed with "This is not a valid number".** The name of the printer
+   was given to `PrintOut` as the third argument, and that argument is the range of the
+   pages. The printer is now put as the active printer of Word, and `PrintOut` is called
+   without arguments.
+5. **The number of the job was guessed to be 1.** The server gave the error 404, because the
+   job was never made: the printer was not there, so no document came out of it. The service
+   now writes what it does in `%ProgramData%\RustyPrinter\client\client.log`, and the run
+   reads the number of the job from there.
+
+Also: the service now talks to the Service Control Manager of Windows **before** it touches
+the network, because the manager waits only a short while for the answer. The `stop` of a
+service that is not running is not a fault any more, and the same goes for the taking away
+of a service that is not there.
+
+The package was made again: 4489894 bytes, sha256
+`905dab6a083b19fe811f76b82c4d1f85b94bd63ec2e74b7c054d178084de0cb9`.
+
 ### S07 — the first run on two real Windows machines
 
 The first run of the package over two machines (Windows 10 build 19045 on both) showed that

@@ -33,6 +33,31 @@ use rusty_proto::api::{ProfileSummary, ProfilesResponse};
 /// The name of the Windows service.
 pub const SERVICE_NAME: &str = "rusty-printer-client";
 
+/// The file where the service writes what it does.
+///
+/// The service runs as the local system and its output on the screen goes to the log of the
+/// Service Control Manager of Windows, where a person cannot read it. So the service writes
+/// its own lines in a file of its own, next to the configuration.
+fn log_path(args: &[String]) -> PathBuf {
+    match option(args, "--log") {
+        Some(path) => PathBuf::from(path),
+        None => config::default_config_path()
+            .parent()
+            .map(|folder| folder.join("client.log"))
+            .unwrap_or_else(|| PathBuf::from("client.log")),
+    }
+}
+
+/// Write one line in the log of the service, and show it too.
+fn say_to_log(log: &mut Option<std::fs::File>, text: &str) {
+    println!("{text}");
+    if let Some(file) = log.as_mut() {
+        use std::io::Write;
+        let _ = writeln!(file, "{text}");
+        let _ = file.flush();
+    }
+}
+
 /// How often the ports are looked at by the service.
 pub const DEFAULT_POLL: Duration = Duration::from_millis(500);
 
@@ -289,6 +314,18 @@ pub fn client_of(entry: &crate::config::ServerEntry) -> Option<ApiClient> {
 /// This is the mode that the Windows service uses: it runs until it is told to stop. It is
 /// also the mode that is used to try it out by hand, without installing anything.
 pub async fn service_run(args: &[String]) -> Result<(), String> {
+    // The Service Control Manager has to be told at once that the service is alive. The
+    // manager waits only a short while for that answer, and it kills the program when the
+    // answer does not come. So the talk with the manager is the first thing that happens,
+    // before the network is touched.
+    let by_the_manager = crate::windows_service::run_as_service(SERVICE_NAME)
+        .map_err(|e| format!("the service cannot be started: {e}"))?;
+    if by_the_manager {
+        println!("the service is started by the service manager of Windows.");
+    } else {
+        println!("the service is started by hand, and not by the service manager of Windows.");
+    }
+
     let path = config_path(args);
     let config = config::load(&path)?;
     let root = spool_root(args);
@@ -324,50 +361,57 @@ pub async fn service_run(args: &[String]) -> Result<(), String> {
         );
     }
 
+    // The log of the service is opened here, so a person can read what the service does
+    // without the Service Control Manager of Windows in the way.
+    let log_file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path(args))
+        .ok();
+    let mut log = log_file;
+
     let watched = watched_profiles(&profiles);
     let mut watcher = WatcherLoop::new(root, watched, DEFAULT_POLL);
     for (profile_id, client) in clients {
         watcher.set_client(profile_id, client);
     }
 
-    println!(
-        "the service watches {} profiles",
-        watcher.service().profiles().len()
+    say_to_log(
+        &mut log,
+        &format!(
+            "the service watches {} profiles",
+            watcher.service().profiles().len()
+        ),
     );
-
-    // When the program is started by the Service Control Manager of Windows, the service has
-    // to talk to it, or the manager kills the program after a while. When a person starts the
-    // program by hand, there is no manager, and the loop runs on its own.
-    let by_the_manager = crate::windows_service::run_as_service(SERVICE_NAME)
-        .map_err(|e| format!("the service cannot be started: {e}"))?;
-    if by_the_manager {
-        println!("the service is started by the service manager of Windows.");
-    } else {
-        println!("the service is started by hand, and not by the service manager of Windows.");
-    }
 
     loop {
         // The Service Control Manager asks the service to stop, and then the loop has to end.
         if crate::windows_service::must_stop() {
-            println!("the service is asked to stop.");
+            say_to_log(&mut log, "the service is asked to stop.");
             break Ok(());
         }
         let results = watcher.turn().await;
         for (document, outcome) in results {
             match outcome {
-                crate::service::Outcome::Sent { job_id, position } => println!(
-                    "the document '{}' is sent as the job {job_id}, and it is number {position} in the line",
-                    document.display()
+                crate::service::Outcome::Sent { job_id, position } => say_to_log(
+                    &mut log,
+                    &format!(
+                        "the document '{}' is sent as the job {job_id}, and it is number {position} in the line",
+                        document.display()
+                    ),
                 ),
-                crate::service::Outcome::Waiting { why } => {
-                    println!("the document '{}' is waiting: {why}", document.display())
-                }
-                crate::service::Outcome::Refused { why } => {
-                    eprintln!("the document '{}' is refused: {why}", document.display())
-                }
-                crate::service::Outcome::NotAPdf => {
-                    eprintln!("the document '{}' is not a PDF", document.display())
-                }
+                crate::service::Outcome::Waiting { why } => say_to_log(
+                    &mut log,
+                    &format!("the document '{}' is waiting: {why}", document.display()),
+                ),
+                crate::service::Outcome::Refused { why } => say_to_log(
+                    &mut log,
+                    &format!("the document '{}' is refused: {why}", document.display()),
+                ),
+                crate::service::Outcome::NotAPdf => say_to_log(
+                    &mut log,
+                    &format!("the document '{}' is not a PDF", document.display()),
+                ),
             }
         }
         tokio::time::sleep(watcher.next_wait()).await;
