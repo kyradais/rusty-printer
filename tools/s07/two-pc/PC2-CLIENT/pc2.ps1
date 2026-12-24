@@ -36,6 +36,111 @@ $result = Join-Path $here "result"
 New-Item -ItemType Directory -Force -Path $result | Out-Null
 $report = Join-Path $result "report.txt"
 
+# The checks of the run.
+#
+# Every check of the acceptance is written down here, with the result of it. The verdict at
+# the end comes from this list and not from a single flag, because a run that is cut in the
+# middle still has to say that it did not finish.
+$script:checks = New-Object System.Collections.ArrayList
+
+# Write one check down.
+function Check([string]$Name, [bool]$Passed, [string]$Note = "") {
+    $mark = "no"
+    if ($Passed) { $mark = "yes" }
+    $line = "the check '$Name' is $mark"
+    if ($Note) { $line = $line + ": $Note" }
+    Say $line
+    $null = $script:checks.Add([pscustomobject]@{ Name = $Name; Passed = $Passed })
+}
+
+# How many checks were not done at all.
+function MissingChecks {
+    $done = @($script:checks | ForEach-Object { $_.Name })
+    $wanted = @(
+        "the client pairs with the server",
+        "the client reads the profiles of the server",
+        "the printer of the profile is installed",
+        "the printer is in the list of the printers of the machine",
+        "the service is installed",
+        "the service is running",
+        "a document is printed to the printer of the profile",
+        "the job is done on the server",
+        "the printer of the profile is taken away"
+    )
+    $missing = @()
+    foreach ($name in $wanted) {
+        if ($done -notcontains $name) { $missing += $name }
+    }
+    return $missing
+}
+
+# A slow call of Windows, with a time limit.
+#
+# The call of the print system of Windows can wait a long time on a machine where the print
+# spooler was just started, and a run that waits forever is a run that gets cut in the
+# middle. So the call goes into a job of the PowerShell, and the job is given a time.
+function Invoke-WithTimeout([scriptblock]$Work, [int]$Seconds) {
+    $job = Start-Job -ScriptBlock $Work
+    if (Wait-Job $job -Timeout $Seconds) {
+        $value = Receive-Job $job -ErrorAction SilentlyContinue
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
+        return @{ Done = $true; Value = $value }
+    }
+    Stop-Job $job -ErrorAction SilentlyContinue
+    Remove-Job $job -Force -ErrorAction SilentlyContinue
+    return @{ Done = $false; Value = $null }
+}
+
+# The printers of the machine, with a time limit.
+#
+# The call of the print system of Windows can wait a long time on a machine where the print
+# spooler was just started, and a run that waits forever is a run that gets cut in the
+# middle. So the call goes into a job of the PowerShell, and the job is given a minute.
+function Get-PrintersSafely {
+    $job = Start-Job -ScriptBlock {
+        @(Get-Printer -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    }
+    if (Wait-Job $job -Timeout 45) {
+        $names = @(Receive-Job $job -ErrorAction SilentlyContinue)
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
+        return $names
+    }
+    Stop-Job $job -ErrorAction SilentlyContinue
+    Remove-Job $job -Force -ErrorAction SilentlyContinue
+    return @()
+}
+
+# The drivers of the machine, with a time limit.
+function Get-PrinterDriversSafely {
+    $job = Start-Job -ScriptBlock {
+        @(Get-PrinterDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    }
+    if (Wait-Job $job -Timeout 45) {
+        $names = @(Receive-Job $job -ErrorAction SilentlyContinue)
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
+        return $names
+    }
+    Stop-Job $job -ErrorAction SilentlyContinue
+    Remove-Job $job -Force -ErrorAction SilentlyContinue
+    return @()
+}
+
+# One printer of the machine, with a time limit.
+function Get-PrinterSafely([string]$Name) {
+    $job = Start-Job -ScriptBlock {
+        param($name)
+        Get-Printer -Name $name -ErrorAction SilentlyContinue
+    } -ArgumentList $Name
+    if (Wait-Job $job -Timeout 45) {
+        $printer = Receive-Job $job -ErrorAction SilentlyContinue
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
+        return $printer
+    }
+    Stop-Job $job -ErrorAction SilentlyContinue
+    Remove-Job $job -Force -ErrorAction SilentlyContinue
+    return $null
+}
+
 function Say($text) {
     $line = "[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $text
     Write-Host $line
@@ -121,7 +226,10 @@ function Print-ToPrinter([string]$Printer, [string]$Document) {
             # an argument, because the third argument of `PrintOut` is the range of the
             # pages and not the name of the printer. With the name in that place Word says
             # that the number is not right.
-            $word.ActivePrinter = $Printer
+            # The name of the printer is put between quotes when it has a space in it,
+            # because Word wants the name of the printer and not two names.
+            if ($Printer -match "\s") { $word.ActivePrinter = '"' + $Printer + '"' }
+            else { $word.ActivePrinter = $Printer }
             $doc.PrintOut()
             $doc.Close($false)
             $word.Quit()
@@ -150,9 +258,11 @@ function Print-ToPrinter([string]$Printer, [string]$Document) {
     if (-not $gone) {
         Say "  Notepad did not come back in a minute, so it is stopped."
         try { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } catch { }
-    } else {
-        Say "  Notepad came back, so the print went through the print system."
+        return @{ Code = 1; Out = "Notepad did not come back in a minute"; Err = "" }
     }
+    # The output of the process is read after it is gone, or the file of it is not full yet.
+    $process.WaitForExit()
+    Say "  Notepad came back, so the print went through the print system."
     return @{ Code = 0; Out = "printed with Notepad to $Printer"; Err = "" }
 
     # ---- 3. Start-PrintJob ---------------------------------------------------
@@ -251,6 +361,7 @@ try {
     # ---- the pairing ---------------------------------------------------------
     Say "the client pairs with the server of PC1"
     $pair = Run-Client @("cli", "pair", "--server", $Server, "--address", $Address, "--port", "$Port", "--pin", $Pin, "--client-name", "PC2")
+    Check "the client pairs with the server" ($pair.Code -eq 0)
     if ($pair.Code -ne 0) {
         Say "the pairing of the client failed."
         $ok = $false
@@ -261,6 +372,7 @@ try {
     # ---- the profiles --------------------------------------------------------
     Say "the client reads the profiles of the server of PC1"
     $profiles = Run-Client @("cli", "profiles", "--server", $Server)
+    Check "the client reads the profiles of the server" ($profiles.Code -eq 0)
     if ($profiles.Code -ne 0) {
         Say "the client could not read the profiles."
         $ok = $false
@@ -282,7 +394,12 @@ try {
         }
         Say "the profile is $Profile"
     }
-    if (-not $Profile) { Say "the run cannot go on without a profile."; exit 1 }
+    if (-not $Profile) {
+        Say "the run cannot go on without a profile."
+        # The run is stopped with an error, so the verdict at the end says FAILED and the
+        # checks that were not done are said out loud.
+        throw "there is no profile to watch"
+    }
 
     # ---- the printer of the profile -----------------------------------------
     # The print spooler of Windows is the service that holds the drivers and the printers.
@@ -294,7 +411,9 @@ try {
         if ($spooler.Status -ne "Running") {
             Say "the print spooler is started."
             Start-Service -Name "Spooler" -ErrorAction SilentlyContinue
-            Start-Sleep -Seconds 2
+            # The print system of Windows needs a moment after it is started, or the first
+            # call to it waits a long time.
+            Start-Sleep -Seconds 5
             $spooler = Get-Service -Name "Spooler"
             Say "the print spooler of Windows is now '$($spooler.Status)'."
         }
@@ -305,7 +424,7 @@ try {
     # The printers of the machine are said out loud, because the printer that Windows brings
     # itself has the driver of the PDF, and it shows that the driver is there even when the
     # list of the drivers is empty.
-    $printersHere = @(Get-Printer -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    $printersHere = @(Get-PrintersSafely)
     if ($printersHere.Count -eq 0) {
         Say "there is NO printer on this machine at all."
     } else {
@@ -315,7 +434,7 @@ try {
     # The drivers of the machine are said out loud, because the driver of the PDF is a part
     # of Windows that can be switched off, and that is the reason the printer cannot be
     # made on some machines.
-    $drivers = @(Get-PrinterDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    $drivers = @(Get-PrinterDriversSafely)
     if ($drivers.Count -eq 0) {
         Say "there is NO printer driver on this machine at all."
     } else {
@@ -326,19 +445,22 @@ try {
     # here, because the printer of the profile needs it.
     if (-not ($drivers -contains "Microsoft Print To PDF")) {
         Say "the driver 'Microsoft Print To PDF' is not there, so the part of Windows that has it is switched on."
-        try {
+        $answer = Invoke-WithTimeout {
             $feature = Get-WindowsOptionalFeature -Online -FeatureName "Printing-PrintToPDFServices-Features" -ErrorAction Stop
-            Say "the part of Windows is now: $($feature.State)"
             if ($feature.State -ne "Enabled") {
-                $result = Enable-WindowsOptionalFeature -Online -FeatureName "Printing-PrintToPDFServices-Features" -NoRestart -ErrorAction Stop
-                Say "the part of Windows is switched on. The machine has to be started again: $($result.RestartNeeded)"
+                $switched = Enable-WindowsOptionalFeature -Online -FeatureName "Printing-PrintToPDFServices-Features" -NoRestart -ErrorAction Stop
+                return "switched on, restart needed: $($switched.RestartNeeded)"
             }
-        } catch {
-            Say "the part of Windows cannot be switched on here: $($_.Exception.Message)"
+            return "the part of Windows is already on"
+        } 180
+        if (-not $answer.Done) {
+            Say "the part of Windows cannot be read in three minutes, so the run goes on without it."
+        } else {
+            Say "the part of Windows: $($answer.Value)"
         }
         # The list of the drivers is read again, because the part of Windows was switched on
         # just now, and the driver can be there after that.
-        $drivers = @(Get-PrinterDriver -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+        $drivers = @(Get-PrinterDriversSafely)
         Say "the printer drivers of this machine are now: $($drivers -join ', ')"
         if (-not ($drivers -contains "Microsoft Print To PDF")) {
             Say "The printer of the profile needs the driver 'Microsoft Print To PDF'."
@@ -346,11 +468,13 @@ try {
             Say "Switch the part of Windows 'Printing-PrintToPDFServices-Features' on by hand, start the machine again, and run this again."
             Say "The run cannot go on without it."
             $ok = $false
+            throw "the driver 'Microsoft Print To PDF' is not on this machine"
         }
     }
 
     Say "the printer of the profile is installed on this machine"
     $install = Run-Client @("install-profile", $Server, $Profile, "--name", $PrinterName)
+    Check "the printer of the profile is installed" ($install.Code -eq 0)
     if ($install.Code -ne 0) {
         Say "the printer of the profile cannot be installed."
         Say "The run needs administrator rights for this, because the printer port has to be made."
@@ -360,7 +484,8 @@ try {
     }
 
     # The printer has to be there. That is the acceptance of BLUEPRINT S07.
-    $thePrinter = Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue
+    $thePrinter = Get-PrinterSafely $PrinterName
+    Check "the printer is in the list of the printers of the machine" ($null -ne $thePrinter)
     if ($thePrinter) {
         Say "the printer '$PrinterName' is in the list of the printers of the machine."
         Say "  the port is $($thePrinter.PortName)"
@@ -384,6 +509,7 @@ try {
 
     Say "the service is installed"
     $installService = Run-Client @("service", "install")
+    Check "the service is installed" ($installService.Code -eq 0)
     if ($installService.Code -ne 0) {
         Say "the service cannot be installed."
         Say "The run needs administrator rights for this."
@@ -416,6 +542,7 @@ try {
             foreach ($line in ($status.Err -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } }
         }
     }
+    Check "the service is running" $running
     if ($running) {
         Say "the service is running, and it is a service of Windows."
     } else {
@@ -432,11 +559,42 @@ try {
 
     Say "a document is printed to the printer of the profile, the way an application does it"
     $printed = Print-ToPrinter $PrinterName $document
+    Check "a document is printed to the printer of the profile" ($printed.Code -eq 0)
     if ($printed.Code -ne 0) {
         Say "the print failed."
         $ok = $false
     } else {
         Say "the print was given to the print system of Windows."
+    }
+
+    # ---- the file in the port of the profile ----------------------------------
+    #
+    # The printer of the profile writes into the port of the profile, and the port is a
+    # file. So the file of the document has to be in the folder of the spool of the
+    # profile, and it has to be a PDF. That is the proof that the print really went
+    # through the print system of Windows.
+    $spoolFolder = Join-Path $env:ProgramData ("RustyPrinter\client\spool\" + $Profile)
+    Say "the folder of the spool of the profile is $spoolFolder"
+    $printedFile = $null
+    if (Test-Path $spoolFolder) {
+        $files = @(Get-ChildItem -Path $spoolFolder -File -ErrorAction SilentlyContinue)
+        foreach ($file in $files) { Say "  the file in the spool is '$($file.Name)'." }
+        if ($files.Count -gt 0) { $printedFile = $files[0].FullName }
+    } else {
+        Say "the folder of the spool is not there."
+    }
+    $isPdf = $false
+    if ($printedFile) {
+        $head = [System.IO.File]::ReadAllBytes($printedFile)[0..4]
+        $isPdf = ([System.Text.Encoding]::ASCII.GetString($head) -like "%PDF*")
+    }
+    if ($printedFile) {
+        Say "  the file in the port of the profile is a PDF: $isPdf"
+    } else {
+        # The file can already be gone, because the service takes the document out of the
+        # spool as soon as it has sent it to the server. So this is said out loud, and it is
+        # not a check of its own. The check is the job on the server.
+        Say "  the file is not in the port any more, the service has probably sent it already."
     }
 
     # ---- the job on the server ------------------------------------------------
@@ -480,8 +638,9 @@ try {
             Say "  the job cannot be read: $($job.Err.Trim())"
         }
     }
+    Check "the job is done on the server" $arrived
     if ($arrived) {
-        Say "the job 1 is done on the server, so the document really went through the printer."
+        Say "the job $jobId is done on the server, so the document really went through the printer."
     } else {
         Say "the job did not arrive on the server in $WaitSeconds seconds."
         Say "The last answer of the server was: $lastJob"
@@ -495,31 +654,17 @@ try {
         $ok = $false
     }
 
-    # The document has to have been in the port of the profile, or the printer never wrote it
-    # and the job on the server came from somewhere else.
-    $spoolFolder = Join-Path $env:ProgramData ("RustyPrinter\client\spool\" + $Profile)
-    Say "the folder of the spool of the profile is $spoolFolder"
-    if (Test-Path $spoolFolder) {
-        $left = @(Get-ChildItem -Path $spoolFolder -File -ErrorAction SilentlyContinue)
-        if ($left.Count -eq 0) {
-            Say "the folder of the spool is empty, so the printer took the document away."
-        } else {
-            foreach ($file in $left) { Say "  the file '$($file.Name)' is still in the spool." }
-        }
-    } else {
-        Say "the folder of the spool is not there."
-    }
-
     # ---- the removal ---------------------------------------------------------
     Say "the printer of the profile is taken away again"
     $remove = Run-Client @("remove-profile", $Server, $Profile)
+    Check "the printer of the profile is taken away" ($remove.Code -eq 0)
     if ($remove.Code -ne 0) {
         Say "the printer cannot be taken away."
         $ok = $false
     } else {
         Say "the printer is taken away."
     }
-    if (Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue) {
+    if (Get-PrinterSafely $PrinterName) {
         Say "the printer '$PrinterName' is STILL there after the removal."
         $ok = $false
     } else {
@@ -535,7 +680,33 @@ try {
         Run-Client @("service", "stop") | Out-Null
         Run-Client @("service", "uninstall") | Out-Null
     }
-    if ($ok) {
+
+    # The verdict comes from the list of the checks and not from a single flag.
+    #
+    # A run that is cut in the middle, with the keys Ctrl+C, still comes to this place. When
+    # the verdict was only a flag, such a run said `PASSED` while it had done nothing. So
+    # every check of the acceptance has to be there and has to have passed, and the checks
+    # that were never done are said out loud.
+    $missing = MissingChecks
+    $failed = @($script:checks | Where-Object { -not $_.Passed })
+
+    Say "the checks of the run:"
+    foreach ($check in $script:checks) {
+        $mark = "no"
+        if ($check.Passed) { $mark = "yes" }
+        Say "  $mark  $($check.Name)"
+    }
+    if ($missing.Count -gt 0) {
+        Say "these checks were NOT done at all:"
+        foreach ($name in $missing) { Say "  - $name" }
+    }
+    if ($failed.Count -gt 0) {
+        Say "these checks did not pass:"
+        foreach ($check in $failed) { Say "  - $($check.Name)" }
+    }
+
+    $passed = ($ok -and $failed.Count -eq 0 -and $missing.Count -eq 0)
+    if ($passed) {
         Say "the result is: PASSED"
     } else {
         Say "the result is: FAILED"

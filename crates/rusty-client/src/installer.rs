@@ -338,9 +338,30 @@ foreach ($p in @(Get-Printer | Where-Object { $_.Name -like 'rusty-printer*' }))
     .to_string()
 }
 
+/// How long the print system of Windows is given to answer, in seconds.
+#[cfg(windows)]
+const TIMEOUT_SECONDS: u32 = 120;
+
 /// Run a script of the print system and give back what it said.
 #[cfg(windows)]
 fn run_powershell(script: &str) -> Result<String, InstallError> {
+    // The call of the print system of Windows can wait a long time on a machine where the
+    // print spooler was just started, and a call that waits forever is a call that never
+    // comes back. So the script is put in a job of the PowerShell with a time, and the job
+    // is stopped when the time is over.
+    let wrapped = format!(
+        "$job = Start-Job -ScriptBlock {{ {script} }}
+if (Wait-Job $job -Timeout {TIMEOUT_SECONDS}) {{
+  Receive-Job $job
+  Remove-Job $job -Force
+}} else {{
+  Stop-Job $job
+  Remove-Job $job -Force
+  Write-Error 'the print system of Windows did not answer in time'
+  exit 1
+}}"
+    );
+
     let child = Command::new("powershell.exe")
         .args([
             "-NoProfile",
@@ -348,7 +369,7 @@ fn run_powershell(script: &str) -> Result<String, InstallError> {
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            script,
+            &wrapped,
         ])
         .output()
         .map_err(|e| InstallError::Run(format!("powershell.exe cannot be run: {e}")))?;

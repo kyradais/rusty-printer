@@ -2,6 +2,34 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the fourth run on two real Windows machines: the verdict was a lie
+
+The fourth run said `the result is: PASSED` while it had done almost nothing. The reason was
+that the verdict was one flag, and the run was cut in the middle with the keys Ctrl+C. The
+block `finally` still runs after that, and the flag was still true. So a run that was cut
+after the print spooler was started said PASSED, even though the printer was never installed
+and no document was ever printed.
+
+The verdict comes from a list of checks now, and every check of the acceptance has to be
+there and has to have passed. The checks that were never done are said out loud, and the
+run says FAILED when there is one.
+
+Two other things were wrong in that run:
+
+1. **The print spooler of Windows was stopped** on PC2. That is why the list of the drivers
+   was empty in the earlier runs. The run starts the spooler now, and waits a moment for the
+   print system to come up.
+2. **The call of the print system of Windows could wait forever.** `Get-Printer` hung for
+   more than a minute on that machine. The calls of the print system go into a job of the
+   PowerShell with a time now, in the script and in the installer of the printer, so a run
+   that hangs is a run that is stopped and not a run that waits forever.
+
+Also: the variable that holds the folder of the result was used for the answer of
+`Enable-WindowsOptionalFeature` as well, and that overwrote it.
+
+The package was made again: 4493520 bytes, sha256
+`867d31759dd83f0c8e9fdebe1eda35a670a14ee2ed8d762fda72f7a3b01700a4`.
+
 ### S07 — the third run on two real Windows machines
 
 The third run was much better: the path of the configuration was right, the pairing worked,
