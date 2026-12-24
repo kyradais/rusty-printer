@@ -334,7 +334,24 @@ pub async fn service_run(args: &[String]) -> Result<(), String> {
         "the service watches {} profiles",
         watcher.service().profiles().len()
     );
+
+    // When the program is started by the Service Control Manager of Windows, the service has
+    // to talk to it, or the manager kills the program after a while. When a person starts the
+    // program by hand, there is no manager, and the loop runs on its own.
+    let by_the_manager = crate::windows_service::run_as_service(SERVICE_NAME)
+        .map_err(|e| format!("the service cannot be started: {e}"))?;
+    if by_the_manager {
+        println!("the service is started by the service manager of Windows.");
+    } else {
+        println!("the service is started by hand, and not by the service manager of Windows.");
+    }
+
     loop {
+        // The Service Control Manager asks the service to stop, and then the loop has to end.
+        if crate::windows_service::must_stop() {
+            println!("the service is asked to stop.");
+            break Ok(());
+        }
         let results = watcher.turn().await;
         for (document, outcome) in results {
             match outcome {
@@ -355,6 +372,16 @@ pub async fn service_run(args: &[String]) -> Result<(), String> {
         }
         tokio::time::sleep(watcher.next_wait()).await;
     }
+}
+
+/// Start the Windows service that is installed.
+pub fn service_start(_args: &[String]) -> Result<(), String> {
+    crate::windows_service::start(SERVICE_NAME)
+}
+
+/// Stop the Windows service that is running.
+pub fn service_stop(_args: &[String]) -> Result<(), String> {
+    crate::windows_service::stop(SERVICE_NAME)
 }
 
 /// Install the Windows service.

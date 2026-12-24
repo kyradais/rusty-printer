@@ -53,10 +53,10 @@ usage:
   rusty-client printers
   rusty-client installed
   rusty-client spool
-  rusty-client service run | install | uninstall | status
+  rusty-client service run | install | uninstall | start | stop | status
 
 the options:
-  --config <file>   the file of the configuration. It is %ProgramData%\\rusty-printer\\client.toml
+  --config <file>   the file of the configuration. It is %ProgramData%\\RustyPrinter\\client\\client.toml
                    on Windows, and ~/.config/rusty-printer/client.toml everywhere else.
   --address <host[:port]>   the address of the server. The port is 47631 when it is not given.
   --port <port>     the port of the API of the server. It is 47631 when it is not given.
@@ -141,9 +141,11 @@ async fn service(args: &[String]) -> Result<(), String> {
         "run" => commands_s07::service_run(args).await,
         "install" => commands_s07::service_install(args),
         "uninstall" => commands_s07::service_uninstall(args),
+        "start" => commands_s07::service_start(args),
+        "stop" => commands_s07::service_stop(args),
         "status" => commands_s07::service_status(args),
         other => Err(format!(
-            "'{other}' is not a thing for the service. It can be 'run', 'install', 'uninstall' or 'status'."
+            "'{other}' is not a thing for the service. It can be 'run', 'install', 'uninstall', 'start', 'stop' or 'status'."
         )),
     }
 }

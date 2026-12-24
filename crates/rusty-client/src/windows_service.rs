@@ -13,6 +13,8 @@
 //!
 //! On the platforms that are not Windows there is no service, and the functions here say so.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 /// The state of a service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -42,6 +44,22 @@ impl std::fmt::Display for State {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.as_str())
     }
+}
+
+/// The flag that says the service has to stop.
+///
+/// The handler of the Service Control Manager runs in its own thread, so the flag has to be
+/// something both threads can see.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// Ask the loop of the service to stop.
+pub fn ask_to_stop() {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+/// Whether the loop of the service has to stop.
+pub fn must_stop() -> bool {
+    STOP.load(Ordering::SeqCst)
 }
 
 /// Install the service, so it starts by itself when the machine starts.
@@ -141,12 +159,89 @@ pub fn uninstall(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Start the service that is installed.
+#[cfg(windows)]
+pub fn start(name: &str) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, OpenSCManagerW, OpenServiceW, StartServiceW, SC_MANAGER_ALL_ACCESS,
+        SERVICE_ALL_ACCESS,
+    };
+
+    unsafe {
+        let manager = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_ALL_ACCESS);
+        if manager.is_null() {
+            return Err(format!(
+                "the service manager cannot be opened: the error is {}",
+                GetLastError()
+            ));
+        }
+        let service = OpenServiceW(manager, wide(name).as_ptr(), SERVICE_ALL_ACCESS);
+        if service.is_null() {
+            CloseServiceHandle(manager);
+            return Err(format!("the service '{name}' is not installed"));
+        }
+        let ok = StartServiceW(service, 0, std::ptr::null());
+        CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        if ok == 0 {
+            return Err(format!(
+                "the service '{name}' cannot be started: the error is {}",
+                GetLastError()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Stop the service that is running.
+#[cfg(windows)]
+pub fn stop(name: &str) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, ControlService, OpenSCManagerW, OpenServiceW, SC_MANAGER_ALL_ACCESS,
+        SERVICE_ALL_ACCESS, SERVICE_STATUS,
+    };
+
+    unsafe {
+        let manager = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_ALL_ACCESS);
+        if manager.is_null() {
+            return Err(format!(
+                "the service manager cannot be opened: the error is {}",
+                GetLastError()
+            ));
+        }
+        let service = OpenServiceW(manager, wide(name).as_ptr(), SERVICE_ALL_ACCESS);
+        if service.is_null() {
+            CloseServiceHandle(manager);
+            return Err(format!("the service '{name}' is not installed"));
+        }
+        // The control 1 is the stop.
+        let mut status: SERVICE_STATUS = std::mem::zeroed();
+        let ok = ControlService(service, 1, &mut status);
+        CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        if ok == 0 {
+            return Err(format!(
+                "the service '{name}' cannot be stopped: the error is {}",
+                GetLastError()
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The state of the service.
+///
+/// The plain `QueryServiceStatus` is used and not `QueryServiceStatusEx`, because the second
+/// one wants a buffer of `SERVICE_STATUS_PROCESS` for the level of the process, and the plain
+/// one wants a `SERVICE_STATUS` and nothing else. With the wrong pair of them, the call
+/// fails with the error 124, which is `ERROR_INVALID_LEVEL`.
 #[cfg(windows)]
 pub fn status(name: &str) -> Result<State, String> {
     use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::System::Services::{
-        CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx,
+        CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus,
         SC_MANAGER_ALL_ACCESS, SERVICE_QUERY_STATUS, SERVICE_STATUS,
     };
 
@@ -164,15 +259,7 @@ pub fn status(name: &str) -> Result<State, String> {
             return Ok(State::NotInstalled);
         }
         let mut status: SERVICE_STATUS = std::mem::zeroed();
-        let mut needed = 0u32;
-        // The level 1 is the plain state of the service, without the details of the process.
-        let ok = QueryServiceStatusEx(
-            service,
-            1,
-            &mut status as *mut SERVICE_STATUS as *mut u8,
-            std::mem::size_of::<SERVICE_STATUS>() as u32,
-            &mut needed,
-        );
+        let ok = QueryServiceStatus(service, &mut status);
         CloseServiceHandle(service);
         CloseServiceHandle(manager);
         if ok == 0 {
@@ -191,6 +278,144 @@ pub fn status(name: &str) -> Result<State, String> {
     }
 }
 
+/// Run the program as a real Windows service.
+///
+/// The Service Control Manager starts the program with the mode `service run`, and the
+/// program has to call `StartServiceCtrlDispatcherW` so the manager knows that the service is
+/// alive. The manager also sends a stop when the machine is shut down, and that has to be
+/// answered with `SetServiceStatus`.
+///
+/// The function returns `Ok(true)` when the manager took the program, and the caller has to
+/// wait for the service to be stopped. It returns `Ok(false)` when the program was not
+/// started by the manager, and then the caller runs the loop itself.
+#[cfg(windows)]
+pub fn run_as_service(name: &str) -> Result<bool, String> {
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::System::Services::{
+        RegisterServiceCtrlHandlerExW, SetServiceStatus, StartServiceCtrlDispatcherW,
+        SERVICE_CONTROL_STOP, SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS,
+        SERVICE_STATUS_HANDLE, SERVICE_STOPPED, SERVICE_TABLE_ENTRYW,
+    };
+
+    // The handle of the status of the service is kept where the handler can find it.
+    static mut STATUS_HANDLE: SERVICE_STATUS_HANDLE = std::ptr::null_mut();
+
+    unsafe extern "system" fn handler(
+        control: u32,
+        _event: u32,
+        _data: *mut std::ffi::c_void,
+        _context: *mut std::ffi::c_void,
+    ) -> u32 {
+        if control == SERVICE_CONTROL_STOP {
+            // The service is asked to stop. The flag is set, and the state is told to the
+            // manager, so it does not have to kill the program.
+            STOP.store(true, Ordering::SeqCst);
+            let status = SERVICE_STATUS {
+                dwServiceType: 16,
+                dwCurrentState: SERVICE_STOPPED,
+                dwControlsAccepted: 0,
+                dwWin32ExitCode: 0,
+                dwServiceSpecificExitCode: 0,
+                dwCheckPoint: 0,
+                dwWaitHint: 0,
+            };
+            unsafe {
+                let handle = STATUS_HANDLE;
+                if !handle.is_null() {
+                    SetServiceStatus(handle, &status);
+                }
+            }
+        }
+        0
+    }
+
+    unsafe {
+        // The name is given to the heap for good, because the thread that runs the
+        // dispatcher uses it, and that thread lives longer than this function.
+        let wide_name: &'static mut [u16] = Box::leak(wide(name).into_boxed_slice());
+        let wide_name_ptr = wide_name.as_mut_ptr();
+
+        let status_handle =
+            RegisterServiceCtrlHandlerExW(wide_name_ptr, Some(handler), std::ptr::null());
+        if status_handle.is_null() {
+            // The error 1063 is the one that says: this program was not started by the
+            // manager. Then the caller runs the loop itself.
+            let code = GetLastError();
+            if code == 1063 {
+                return Ok(false);
+            }
+            return Err(format!(
+                "the service cannot register its handler: the error is {code}"
+            ));
+        }
+        STATUS_HANDLE = status_handle;
+
+        // The service is starting.
+        let starting = SERVICE_STATUS {
+            dwServiceType: 16,
+            dwCurrentState: SERVICE_START_PENDING,
+            dwControlsAccepted: SERVICE_CONTROL_STOP,
+            dwWin32ExitCode: 0,
+            dwServiceSpecificExitCode: 0,
+            dwCheckPoint: 0,
+            dwWaitHint: 0,
+        };
+        SetServiceStatus(status_handle, &starting);
+
+        unsafe extern "system" fn main(_args: u32, _argv: *mut windows_sys::core::PWSTR) {
+            // The service is running now.
+            let status = SERVICE_STATUS {
+                dwServiceType: 16,
+                dwCurrentState: SERVICE_RUNNING,
+                dwControlsAccepted: SERVICE_CONTROL_STOP,
+                dwWin32ExitCode: 0,
+                dwServiceSpecificExitCode: 0,
+                dwCheckPoint: 0,
+                dwWaitHint: 0,
+            };
+            unsafe {
+                let handle = STATUS_HANDLE;
+                if !handle.is_null() {
+                    SetServiceStatus(handle, &status);
+                }
+            }
+        }
+
+        // The table of the service: the name and the function that runs it. The function
+        // only says that the service is alive, because the loop of the client is run by the
+        // caller of this function.
+        let table = [
+            SERVICE_TABLE_ENTRYW {
+                lpServiceName: wide_name_ptr,
+                lpServiceProc: Some(main),
+            },
+            SERVICE_TABLE_ENTRYW {
+                lpServiceName: std::ptr::null_mut(),
+                lpServiceProc: None,
+            },
+        ];
+
+        // The call blocks until the service is stopped, so it goes into a thread of its own.
+        // The thread that runs the loop of the client stays free, and it is the one that
+        // watches the flag of the stop.
+        //
+        // The table is given to the heap for good, for the same reason as the name.
+        let table = Box::leak(Box::new(table));
+        // The address of the table is carried as a number, because a table of raw pointers
+        // cannot be sent between threads by itself.
+        let table_address = table.as_ptr() as usize;
+        std::thread::spawn(move || {
+            let table = table_address as *const SERVICE_TABLE_ENTRYW;
+            let ok = StartServiceCtrlDispatcherW(table);
+            if ok == 0 {
+                let code = GetLastError();
+                eprintln!("the service cannot talk to the service manager: the error is {code}");
+            }
+        });
+    }
+    Ok(true)
+}
+
 /// Install the service, on a machine that is not Windows.
 #[cfg(not(windows))]
 pub fn install(_name: &str, _exe: &str) -> Result<(), String> {
@@ -203,10 +428,30 @@ pub fn uninstall(_name: &str) -> Result<(), String> {
     Err("the service can only be taken away on Windows".to_string())
 }
 
+/// Start the service, on a machine that is not Windows.
+#[cfg(not(windows))]
+pub fn start(_name: &str) -> Result<(), String> {
+    Err("the service can only be started on Windows".to_string())
+}
+
+/// Stop the service, on a machine that is not Windows.
+#[cfg(not(windows))]
+pub fn stop(_name: &str) -> Result<(), String> {
+    Err("the service can only be stopped on Windows".to_string())
+}
+
 /// The state of the service, on a machine that is not Windows.
 #[cfg(not(windows))]
 pub fn status(_name: &str) -> Result<State, String> {
     Ok(State::NotInstalled)
+}
+
+/// Run the program as a service, on a machine that is not Windows.
+///
+/// There is no service manager here, so the caller runs the loop itself.
+#[cfg(not(windows))]
+pub fn run_as_service(_name: &str) -> Result<bool, String> {
+    Ok(false)
 }
 
 /// Turn a string into the wide string that the API of Windows wants.
@@ -227,6 +472,16 @@ mod tests {
         assert_eq!(State::Pending.to_string(), "starting or stopping");
     }
 
+    #[test]
+    fn the_flag_of_the_stop_can_be_set_and_read() {
+        // The flag is a static one, so the test is the one that sets it. It is set back at
+        // the end, so the other tests of the program are not disturbed by it.
+        assert!(!must_stop());
+        ask_to_stop();
+        assert!(must_stop());
+        STOP.store(false, Ordering::SeqCst);
+    }
+
     #[cfg(windows)]
     #[test]
     fn a_wide_string_ends_with_a_zero() {
@@ -239,5 +494,8 @@ mod tests {
         assert_eq!(status("rusty-printer-client").unwrap(), State::NotInstalled);
         assert!(install("rusty-printer-client", "/bin/true").is_err());
         assert!(uninstall("rusty-printer-client").is_err());
+        assert!(start("rusty-printer-client").is_err());
+        assert!(stop("rusty-printer-client").is_err());
+        assert!(!run_as_service("rusty-printer-client").unwrap());
     }
 }

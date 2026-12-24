@@ -2,6 +2,28 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the first run on two real Windows machines
+
+The first run of the package over two machines (Windows 10 build 19045 on both) showed that
+the printer, the port, the pairing and the profiles were all right, and that four things were
+wrong:
+
+1. `service status` failed with the error 124. The call `QueryServiceStatusEx` was made with
+   a level that does not exist. The plain `QueryServiceStatus` is used now.
+2. The service was not a real Windows service: the program never called
+   `StartServiceCtrlDispatcherW`, so the Service Control Manager could not start it or stop
+   it. The dispatcher, the handler of the control, and the commands `service start` and
+   `service stop` are there now.
+3. Notepad refused to print, with the dialog that the name of the file or the folder is not
+   right. The name of the printer of the test had a space in it, and `notepad /PT` reads the
+   name of the printer as two names. The name has no space in it now, and the arguments are
+   put between quotes.
+4. The run said `the result is: PASSED` while it had failed, because the verdict did not
+   depend on the job on the server. It depends on it now.
+
+The package was made again: 4487376 bytes, sha256
+`afbb03cce7e4c8109d7f307da52726d282bb58f29f61ac5fd1bfeba9e58595b6`.
+
 ### S07 — the client service: the code is done and green
 
 `crates/rusty-client/src/{spool_watcher.rs,service.rs,uploader.rs,installer.rs,installed.rs,windows_service.rs,commands_s07.rs}`

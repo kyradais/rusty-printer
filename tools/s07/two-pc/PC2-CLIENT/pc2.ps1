@@ -22,7 +22,10 @@ param(
     [int]$Port = 47631,
     [int]$DiscoveryPort = 47632,
     # The printer of the profile on this machine.
-    [string]$PrinterName = "rusty-printer test",
+    # The name of the printer of the profile on this machine. It has no space in it, because
+    # the command line of Notepad breaks on a space in the name of the printer, and the test
+    # would fail on a fault of the command line and not on a fault of the program.
+    [string]$PrinterName = "rusty-printer-test",
     # The number of the seconds the service is given to take the document.
     [int]$WaitSeconds = 90
 )
@@ -114,11 +117,12 @@ function Print-ToPrinter([string]$Printer, [string]$Document) {
         try {
             $doc = $word.Documents.Add()
             $doc.Content.Text = "rusty-printer PC2 service test, printed with Word."
-            $doc.SaveAs([ref]$Document, [ref]16)
-            $doc.PrintOut([ref]$false, [ref]$false, [ref]$Printer)
-            $doc.Close([ref]$false)
+            # The print is given to the print system of Windows, and not written into a file
+            # first, because the driver of the printer has to do the work.
+            $doc.PrintOut($false, $false, $Printer)
+            $doc.Close($false)
             $word.Quit()
-            Start-Sleep -Seconds 2
+            Start-Sleep -Seconds 3
             return @{ Code = 0; Out = "printed with Word to $Printer"; Err = "" }
         } catch {
             Say "  the print with Word failed: $($_.Exception.Message)"
@@ -130,8 +134,11 @@ function Print-ToPrinter([string]$Printer, [string]$Document) {
     Say "  the document is printed with Notepad."
     $out = Join-Path $result "print.out"
     $err = Join-Path $result "print.err"
+    # The arguments are put between quotes by hand, because `Start-Process` puts a space
+    # between the arguments and Notepad reads the name of the printer as two names.
+    $arguments = '/PT "' + $Printer + '" "' + $textFile + '"'
     $process = Start-Process -FilePath "notepad.exe" `
-        -ArgumentList @("/PT", $Printer, $textFile) `
+        -ArgumentList $arguments `
         -RedirectStandardOutput $out -RedirectStandardError $err `
         -PassThru -WindowStyle Hidden
     # Notepad prints and comes back on its own. It is given a minute, and only then it is
@@ -180,7 +187,6 @@ function New-TestPdf([string]$Path) {
 }
 
 $ok = $true
-$serviceProcess = $null
 
 try {
     $os = Get-CimInstance Win32_OperatingSystem
@@ -295,7 +301,11 @@ try {
     }
 
     # ---- the service ---------------------------------------------------------
-    Say "the service is installed and started"
+    #
+    # The service is a real Windows service, so it is installed, started and stopped with the
+    # Service Control Manager. That is the only way to prove that the service starts by
+    # itself when the machine starts.
+    Say "the service is installed"
     $installService = Run-Client @("service", "install")
     if ($installService.Code -ne 0) {
         Say "the service cannot be installed."
@@ -308,17 +318,33 @@ try {
     $status = Run-Client @("service", "status")
     foreach ($line in ($status.Out -split "`r?`n")) { if ($line.Trim()) { Say "  the service says: $line" } }
 
-    # The service is started as a program of its own, so the run can see what it says.
-    $serviceLog = Join-Path $result "service.log"
-    $serviceErr = Join-Path $result "service.err"
-    Say "the service is started"
-    $serviceProcess = Start-Process -FilePath $client `
-        -ArgumentList @("service", "run", "--config", $ClientConfig) `
-        -RedirectStandardOutput $serviceLog `
-        -RedirectStandardError $serviceErr `
-        -PassThru -WindowStyle Hidden
-    Say "the service has the pid $($serviceProcess.Id)"
-    Start-Sleep -Seconds 3
+    Say "the service is started by the service manager of Windows"
+    $startService = Run-Client @("service", "start")
+    if ($startService.Code -ne 0) {
+        Say "the service cannot be started."
+        foreach ($line in ($startService.Err -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } }
+        $ok = $false
+    } else {
+        Say "the service is started."
+    }
+
+    # The service needs a moment to come up, and then its state has to be `running`.
+    $running = $false
+    for ($try = 1; $try -le 10; $try++) {
+        Start-Sleep -Seconds 1
+        $status = Run-Client @("service", "status")
+        foreach ($line in ($status.Out -split "`r?`n")) { if ($line.Trim()) { Say "  the service says: $line" } }
+        if ($status.Out -match "running") { $running = $true; break }
+        if ($status.Err) {
+            foreach ($line in ($status.Err -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } }
+        }
+    }
+    if ($running) {
+        Say "the service is running, and it is a service of Windows."
+    } else {
+        Say "the service is NOT running."
+        $ok = $false
+    }
 
     # ---- the print -----------------------------------------------------------
     $document = Join-Path $here "test.pdf"
@@ -337,22 +363,33 @@ try {
     }
 
     # ---- the job on the server ------------------------------------------------
+    #
+    # The job is asked for by its number, and the numbers of the jobs of a server start at
+    # one. The state of the job has to be `done`, because that is the state that says the
+    # server really printed the document.
     Say "the client waits for the job to arrive on the server"
     $arrived = $false
-    for ($try = 1; $try -le [Math]::Max(1, [int]($WaitSeconds / 3)); $try++) {
+    $lastJob = ""
+    $tries = [Math]::Max(1, [int]($WaitSeconds / 3))
+    for ($try = 1; $try -le $tries; $try++) {
         Start-Sleep -Seconds 3
         $job = Run-Client @("cli", "job", "--server", $Server, "--id", "1")
-        if ($job.Out -match "done") { $arrived = $true; break }
-        if ($job.Out -match "failed") {
-            Say "the job failed. The error of the server is in PC1-SERVER\result\server.err."
+        $lastJob = $job.Out
+        if ($job.Out -match "job 1: done") { $arrived = $true; break }
+        if ($job.Out -match "job 1: failed") {
+            Say "the job failed on the server. The error of the server is in PC1-SERVER\result\server.err."
             $ok = $false
             break
         }
+        if ($job.Err) {
+            Say "  the job cannot be read: $($job.Err.Trim())"
+        }
     }
     if ($arrived) {
-        Say "the job is done on the server, so the document really went through the printer."
+        Say "the job 1 is done on the server, so the document really went through the printer."
     } else {
         Say "the job did not arrive on the server in $WaitSeconds seconds."
+        Say "The last answer of the server was: $lastJob"
         Say "The service log of this machine says:"
         if (Test-Path $serviceLog) {
             $text = Get-Content $serviceLog -Raw
@@ -363,6 +400,21 @@ try {
             if ($null -ne $text) { foreach ($line in ($text -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } } }
         }
         $ok = $false
+    }
+
+    # The document has to have been in the port of the profile, or the printer never wrote it
+    # and the job on the server came from somewhere else.
+    $spoolFolder = Join-Path $env:ProgramData ("RustyPrinter\client\spool\" + $Profile)
+    Say "the folder of the spool of the profile is $spoolFolder"
+    if (Test-Path $spoolFolder) {
+        $left = @(Get-ChildItem -Path $spoolFolder -File -ErrorAction SilentlyContinue)
+        if ($left.Count -eq 0) {
+            Say "the folder of the spool is empty, so the printer took the document away."
+        } else {
+            foreach ($file in $left) { Say "  the file '$($file.Name)' is still in the spool." }
+        }
+    } else {
+        Say "the folder of the spool is not there."
     }
 
     # ---- the removal ---------------------------------------------------------
@@ -385,8 +437,10 @@ try {
     Say "the run threw: $($_.Exception.Message)"
     $ok = $false
 } finally {
-    if ($serviceProcess) {
-        try { Stop-Process -Id $serviceProcess.Id -Force -ErrorAction Stop } catch { }
+    # The service of Windows is stopped and taken away, so the machine is left as it was.
+    if ($script:client) {
+        Run-Client @("service", "stop") | Out-Null
+        Run-Client @("service", "uninstall") | Out-Null
     }
     if ($ok) {
         Say "the result is: PASSED"

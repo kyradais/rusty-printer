@@ -662,6 +662,29 @@ The whole workspace is green: **277 tests**, `cargo fmt --all -- --check` clean,
 `cargo clippy --workspace --all-targets -- -D warnings` clean **on Linux and on
 `x86_64-pc-windows-gnu`**.
 
+### The faults that the first run on a real Windows found
+
+The first run of the package over two machines (Windows 10, build 19045) found four faults
+that no test on Linux could have found:
+
+1. **`service status` failed with the error 124.** The call `QueryServiceStatusEx` was made
+   with the level 1, but the only level that exists is 0, and that one wants a buffer of
+   `SERVICE_STATUS_PROCESS`. The plain `QueryServiceStatus` is used now, and it wants a
+   `SERVICE_STATUS` and nothing else. The error 124 is `ERROR_INVALID_LEVEL`.
+2. **The service was not a real Windows service.** The program never called
+   `StartServiceCtrlDispatcherW`, so the Service Control Manager did not know that the
+   service was alive, and it could not stop it or start it. The dispatcher, the handler of the
+   control, and the commands `service start` and `service stop` are there now.
+3. **Notepad refused to print.** The dialog said that the name of the file or the folder is
+   not right. The name of the printer had a space in it, and `notepad /PT` reads the name of
+   the printer as two names. The name of the printer of the test has no space in it now, and
+   the arguments are put between quotes.
+4. **The run said `PASSED` while it had failed.** The verdict was written without the check
+   of the job on the server, because the wait for the job never ran: the print of Notepad
+   raised a dialog, the script waited for it, and the run was cut in the middle. The verdict
+   now depends on the state of the job 1 on the server, and every step of the run has to
+   succeed for it.
+
 ### The faults that were found while it was written
 
 1. **An address of IPv6 was cut into a port.** `split_address` took the last colon of the
