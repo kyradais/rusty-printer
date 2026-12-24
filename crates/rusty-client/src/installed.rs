@@ -5,7 +5,7 @@
 //! That list is in a file of its own, next to the configuration:
 //!
 //! ```text
-//! %ProgramData%\rusty-printer\client.json
+//! %ProgramData%\RustyPrinter\client\client.json
 //! ```
 //!
 //! **The file holds the name of the printer and the path of the port.** The name of the printer

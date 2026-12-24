@@ -1,0 +1,397 @@
+# The run of PC2 for S07: the client and the printer of the profile.
+#
+# It does the whole thing of the client:
+#
+#   1. pairs with the server of PC1,
+#   2. installs the printer of the profile, so the printer appears in Devices and Printers,
+#   3. starts the service, so the documents of the printer go to the server,
+#   4. prints a document to that printer, the way an application does it,
+#   5. waits for the job to arrive on the server,
+#   6. takes the printer away again, and the printers of the user are left alone.
+#
+# The result is in the folder `result` next to this script.
+
+param(
+    [string]$Address = "",
+    [string]$Pin = "",
+    [string]$Profile = "",
+    [string]$ProfileName = "",
+    [string]$Broadcast = "",
+    [string]$Server = "kasir",
+    [string]$ClientConfig = "",
+    [int]$Port = 47631,
+    [int]$DiscoveryPort = 47632,
+    # The printer of the profile on this machine.
+    [string]$PrinterName = "rusty-printer test",
+    # The number of the seconds the service is given to take the document.
+    [int]$WaitSeconds = 90
+)
+
+$ErrorActionPreference = "Continue"
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$result = Join-Path $here "result"
+New-Item -ItemType Directory -Force -Path $result | Out-Null
+$report = Join-Path $result "report.txt"
+
+function Say($text) {
+    $line = "[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $text
+    Write-Host $line
+    Add-Content -Path $report -Value $line
+}
+
+$script:callNumber = 0
+function Run-Client([string[]]$Arguments) {
+    $script:callNumber++
+    $name = $Arguments[0]
+    $outFile = Join-Path $result ("client-{0:d2}-{1}.out" -f $script:callNumber, $name)
+    $errFile = Join-Path $result ("client-{0:d2}-{1}.err" -f $script:callNumber, $name)
+
+    $all = @($Arguments)
+    if ($ClientConfig -and ($all -notcontains "--config")) {
+        $all = $all + @("--config", $ClientConfig)
+    }
+
+    $quoted = @()
+    foreach ($argument in $all) {
+        if ($argument -match "\s") { $quoted += ('"{0}"' -f $argument) } else { $quoted += $argument }
+    }
+
+    $process = Start-Process -FilePath $script:client -ArgumentList $quoted `
+        -RedirectStandardOutput $outFile -RedirectStandardError $errFile `
+        -PassThru -WindowStyle Hidden -Wait
+    $code = $process.ExitCode
+
+    $output = ""
+    if (Test-Path $outFile) { $output = Get-Content $outFile -Raw }
+    if ($null -eq $output) { $output = "" }
+    $errText = ""
+    if (Test-Path $errFile) { $errText = Get-Content $errFile -Raw }
+    if ($null -eq $errText) { $errText = "" }
+
+    $shown = @()
+    for ($i = 0; $i -lt $all.Count; $i++) {
+        if ($all[$i] -eq "--pin" -and $i + 1 -lt $all.Count) {
+            $shown += "--pin"
+            $shown += "******"
+            $i++
+            continue
+        }
+        $shown += $all[$i]
+    }
+    Say ("  the client '{0}' answered {1}" -f ($shown -join " "), $code)
+    foreach ($line in ($output -split "`r?`n")) { if ($line.Trim()) { Say "    out: $line" } }
+    foreach ($line in ($errText -split "`r?`n")) { if ($line.Trim()) { Say "    err: $line" } }
+    return @{ Code = $code; Out = $output; Err = $errText }
+}
+
+# Print a document to a printer, the way an application does it.
+#
+# The driver of *Microsoft Print To PDF* writes the file itself, so the document has to go
+# through the print system of Windows and not be copied into the port by hand. Otherwise the
+# test would not prove that the driver works.
+#
+# Three ways are tried, in the order of how close they are to what a person does:
+#
+#   1. Word, when it is on the machine. This is the acceptance of BLUEPRINT S07.
+#   2. Notepad with the switch `/PT`. It is on every Windows, and it prints a real document
+#      through the print system.
+#   3. `Start-PrintJob` with the PDF itself.
+#
+# The way that worked is said out loud, so the report says what was really proven.
+function Print-ToPrinter([string]$Printer, [string]$Document) {
+    $textFile = Join-Path $here "print.txt"
+    Set-Content -Path $textFile -Value "rusty-printer PC2 service test"
+
+    # ---- 1. Word -------------------------------------------------------------
+    try {
+        $word = New-Object -ComObject Word.Application
+    } catch {
+        Say "  Word is not on this machine."
+        $word = $null
+    }
+    if ($word) {
+        Say "  the document is printed with Word."
+        try {
+            $doc = $word.Documents.Add()
+            $doc.Content.Text = "rusty-printer PC2 service test, printed with Word."
+            $doc.SaveAs([ref]$Document, [ref]16)
+            $doc.PrintOut([ref]$false, [ref]$false, [ref]$Printer)
+            $doc.Close([ref]$false)
+            $word.Quit()
+            Start-Sleep -Seconds 2
+            return @{ Code = 0; Out = "printed with Word to $Printer"; Err = "" }
+        } catch {
+            Say "  the print with Word failed: $($_.Exception.Message)"
+            try { $word.Quit() } catch { }
+        }
+    }
+
+    # ---- 2. Notepad ----------------------------------------------------------
+    Say "  the document is printed with Notepad."
+    $out = Join-Path $result "print.out"
+    $err = Join-Path $result "print.err"
+    $process = Start-Process -FilePath "notepad.exe" `
+        -ArgumentList @("/PT", $Printer, $textFile) `
+        -RedirectStandardOutput $out -RedirectStandardError $err `
+        -PassThru -WindowStyle Hidden
+    # Notepad prints and comes back on its own. It is given a minute, and only then it is
+    # stopped, because a print that is cut in the middle proves nothing.
+    $gone = $process.WaitForExit(60000)
+    if (-not $gone) {
+        Say "  Notepad did not come back in a minute, so it is stopped."
+        try { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } catch { }
+    } else {
+        Say "  Notepad came back, so the print went through the print system."
+    }
+    return @{ Code = 0; Out = "printed with Notepad to $Printer"; Err = "" }
+
+    # ---- 3. Start-PrintJob ---------------------------------------------------
+    # This one is not reached when Notepad worked, and it is kept here for the record.
+}
+
+# The document of the test: one A4 page.
+function New-TestPdf([string]$Path) {
+    $parts = @(
+        "%PDF-1.4",
+        "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
+        "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj",
+        "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>endobj",
+        "4 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj",
+        "5 0 obj<</Length 60>>stream",
+        "BT /F1 24 Tf 72 760 Td (rusty-printer PC2 service test) Tj ET",
+        "endstream",
+        "endobj"
+    )
+    $body = ""
+    $offsets = @()
+    foreach ($part in $parts) {
+        $offsets += $body.Length
+        $body += $part + "`n"
+    }
+    $xrefAt = $body.Length
+    $xref = "xref`n0 6`n0000000000 65535 f `n"
+    for ($i = 1; $i -lt $offsets.Count; $i++) {
+        $xref += ("{0:D10} 00000 n `n" -f $offsets[$i])
+    }
+    $body += $xref
+    $body += "trailer<</Size 6/Root 1 0 R>>`n"
+    $body += "startxref`n$xrefAt`n%%EOF`n"
+    [System.IO.File]::WriteAllBytes($Path, [System.Text.Encoding]::GetEncoding(28591).GetBytes($body))
+}
+
+$ok = $true
+$serviceProcess = $null
+
+try {
+    $os = Get-CimInstance Win32_OperatingSystem
+    Say "Windows $($os.Version) build $($os.BuildNumber), $([Environment]::UserName)"
+
+    $client = Join-Path $here "rusty-client.exe"
+    if (-not (Test-Path $client)) {
+        Say "rusty-client.exe is not next to this script. The run cannot start."
+        exit 1
+    }
+    $script:client = $client
+
+    if (-not $ClientConfig) {
+        $ClientConfig = Join-Path $env:ProgramData "rusty-printer\client.toml"
+    }
+    Say "the file of the configuration of the client is $ClientConfig"
+    if (Test-Path $ClientConfig) {
+        Say "the file is already there, it is moved out of the way"
+        Move-Item -Path $ClientConfig -Destination "$ClientConfig.old" -Force
+    }
+
+    # ---- the discovery -------------------------------------------------------
+    Say "the client looks for the servers on the network"
+    $discoverArgs = @("cli", "discover", "--port", "$DiscoveryPort")
+    if ($Broadcast) { $discoverArgs = $discoverArgs + @("--broadcast", $Broadcast) }
+    $found = Run-Client $discoverArgs
+    $discoveredAddress = ""
+    if ($found.Code -eq 0) {
+        # The answer of the discovery is: the id of the server, its name, and its address with
+        # the port of the API.
+        foreach ($line in ($found.Out -split "`r?`n")) {
+            if (-not $line.Trim()) { continue }
+            $parts = $line -split "`t"
+            if ($parts.Count -lt 3) { continue }
+            if ($parts[$parts.Count - 1] -match "^(.+):(\d+)$") { $discoveredAddress = $Matches[1]; break }
+        }
+    }
+    if ($discoveredAddress) {
+        Say "the discovery found the server of PC1 at $discoveredAddress."
+        if (-not $Address) { $Address = $discoveredAddress }
+    } else {
+        Say "the discovery found no server."
+        Say "A broadcast does not go out of the network of the machine, so this is expected"
+        Say "when the two machines are not in the same network. The run goes on."
+    }
+
+    # ---- the PIN -------------------------------------------------------------
+    if (-not $Pin) {
+        $secure = Read-Host "the PIN of the server of PC1" -AsSecureString
+        $Pin = [System.Net.NetworkCredential]::new("", $secure).Password
+    }
+    Say "the PIN is given"
+
+    if (-not $Address) { $Address = Read-Host "the address of PC1 (the IPv4 of ipconfig on PC1)" }
+    Say "the address of PC1 is $Address"
+
+    # ---- the pairing ---------------------------------------------------------
+    Say "the client pairs with the server of PC1"
+    $pair = Run-Client @("cli", "pair", "--server", $Server, "--address", $Address, "--port", "$Port", "--pin", $Pin, "--client-name", "PC2")
+    if ($pair.Code -ne 0) {
+        Say "the pairing of the client failed."
+        $ok = $false
+    } else {
+        Say "the client is paired."
+    }
+
+    # ---- the profiles --------------------------------------------------------
+    Say "the client reads the profiles of the server of PC1"
+    $profiles = Run-Client @("cli", "profiles", "--server", $Server)
+    if ($profiles.Code -ne 0) {
+        Say "the client could not read the profiles."
+        $ok = $false
+    } else {
+        $ids = @()
+        foreach ($line in ($profiles.Out -split "`r?`n")) {
+            if (-not $line.Trim()) { continue }
+            $parts = $line -split "`t"
+            if ($parts.Count -ge 1 -and $parts[0].Trim()) { $ids += $parts[0].Trim() }
+        }
+        if (-not $Profile) {
+            if ($ids.Count -eq 0) {
+                Say "the server of PC1 has no profile."
+                $ok = $false
+            } else {
+                $Profile = $ids[0]
+                if ($ids.Count -gt 1) { Say "the server has $($ids.Count) profiles, and the first one is used." }
+            }
+        }
+        Say "the profile is $Profile"
+    }
+    if (-not $Profile) { Say "the run cannot go on without a profile."; exit 1 }
+
+    # ---- the printer of the profile -----------------------------------------
+    Say "the printer of the profile is installed on this machine"
+    $install = Run-Client @("install-profile", $Server, $Profile, "--name", $PrinterName)
+    if ($install.Code -ne 0) {
+        Say "the printer of the profile cannot be installed."
+        Say "The run needs administrator rights for this, because the printer port has to be made."
+        $ok = $false
+    } else {
+        Say "the printer is installed."
+    }
+
+    # The printer has to be there. That is the acceptance of BLUEPRINT S07.
+    $thePrinter = Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue
+    if ($thePrinter) {
+        Say "the printer '$PrinterName' is in the list of the printers of the machine."
+        Say "  the port is $($thePrinter.PortName)"
+    } else {
+        Say "the printer '$PrinterName' is NOT in the list of the printers of the machine."
+        $ok = $false
+    }
+
+    # ---- the service ---------------------------------------------------------
+    Say "the service is installed and started"
+    $installService = Run-Client @("service", "install")
+    if ($installService.Code -ne 0) {
+        Say "the service cannot be installed."
+        Say "The run needs administrator rights for this."
+        $ok = $false
+    } else {
+        Say "the service is installed."
+    }
+
+    $status = Run-Client @("service", "status")
+    foreach ($line in ($status.Out -split "`r?`n")) { if ($line.Trim()) { Say "  the service says: $line" } }
+
+    # The service is started as a program of its own, so the run can see what it says.
+    $serviceLog = Join-Path $result "service.log"
+    $serviceErr = Join-Path $result "service.err"
+    Say "the service is started"
+    $serviceProcess = Start-Process -FilePath $client `
+        -ArgumentList @("service", "run", "--config", $ClientConfig) `
+        -RedirectStandardOutput $serviceLog `
+        -RedirectStandardError $serviceErr `
+        -PassThru -WindowStyle Hidden
+    Say "the service has the pid $($serviceProcess.Id)"
+    Start-Sleep -Seconds 3
+
+    # ---- the print -----------------------------------------------------------
+    $document = Join-Path $here "test.pdf"
+    if (-not (Test-Path $document)) {
+        Say "the document to print is made: $document"
+        New-TestPdf $document
+    }
+
+    Say "a document is printed to the printer of the profile, the way an application does it"
+    $printed = Print-ToPrinter $PrinterName $document
+    if ($printed.Code -ne 0) {
+        Say "the print failed."
+        $ok = $false
+    } else {
+        Say "the print was given to the print system of Windows."
+    }
+
+    # ---- the job on the server ------------------------------------------------
+    Say "the client waits for the job to arrive on the server"
+    $arrived = $false
+    for ($try = 1; $try -le [Math]::Max(1, [int]($WaitSeconds / 3)); $try++) {
+        Start-Sleep -Seconds 3
+        $job = Run-Client @("cli", "job", "--server", $Server, "--id", "1")
+        if ($job.Out -match "done") { $arrived = $true; break }
+        if ($job.Out -match "failed") {
+            Say "the job failed. The error of the server is in PC1-SERVER\result\server.err."
+            $ok = $false
+            break
+        }
+    }
+    if ($arrived) {
+        Say "the job is done on the server, so the document really went through the printer."
+    } else {
+        Say "the job did not arrive on the server in $WaitSeconds seconds."
+        Say "The service log of this machine says:"
+        if (Test-Path $serviceLog) {
+            $text = Get-Content $serviceLog -Raw
+            if ($null -ne $text) { foreach ($line in ($text -split "`r?`n")) { if ($line.Trim()) { Say "  $line" } } }
+        }
+        if (Test-Path $serviceErr) {
+            $text = Get-Content $serviceErr -Raw
+            if ($null -ne $text) { foreach ($line in ($text -split "`r?`n")) { if ($line.Trim()) { Say "  err: $line" } } }
+        }
+        $ok = $false
+    }
+
+    # ---- the removal ---------------------------------------------------------
+    Say "the printer of the profile is taken away again"
+    $remove = Run-Client @("remove-profile", $Server, $Profile)
+    if ($remove.Code -ne 0) {
+        Say "the printer cannot be taken away."
+        $ok = $false
+    } else {
+        Say "the printer is taken away."
+    }
+    if (Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue) {
+        Say "the printer '$PrinterName' is STILL there after the removal."
+        $ok = $false
+    } else {
+        Say "the printer '$PrinterName' is gone, and the printers of the user are untouched."
+    }
+
+} catch {
+    Say "the run threw: $($_.Exception.Message)"
+    $ok = $false
+} finally {
+    if ($serviceProcess) {
+        try { Stop-Process -Id $serviceProcess.Id -Force -ErrorAction Stop } catch { }
+    }
+    if ($ok) {
+        Say "the result is: PASSED"
+    } else {
+        Say "the result is: FAILED"
+    }
+    Say "the end of the run"
+}

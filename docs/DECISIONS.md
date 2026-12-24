@@ -24,6 +24,24 @@ reasoning and the answers the human gave.
   installation of the service needs the rights of an administrator, and the service itself runs
   as the local system.
 
+## D-009 The data of the client lives in `%ProgramData%\RustyPrinter\client\`
+- Date: 2026-12-24 | By: Hermes Agent | Status: ACTIVE
+- Context: BLUEPRINT §4 (conventions) and §5.6 (the printer installation) both say that the data
+  of the client is in `%ProgramData%\RustyPrinter\client\`, with `client.json`, `spool\` and
+  `logs\` in it. The code of S07 had drifted to `%ProgramData%\rusty-printer\`, and the
+  configuration file was one folder above the spool.
+- Decision: the code follows the blueprint. The folder of the client is
+  `%ProgramData%\RustyPrinter\client\`, and the configuration of the client is
+  `%ProgramData%\RustyPrinter\client\client.toml`, next to `client.json` and to `spool\`.
+- Rejected alternatives:
+  - `%ProgramData%\rusty-printer\` — the blueprint says `RustyPrinter`, and the spool of §5.6
+    is written as `C:\ProgramData\RustyPrinter\client\spool\<local_id>.pdf`.
+  - One file in `%ProgramData%\RustyPrinter\client.toml` — the spool and the list of the
+    printers belong with the configuration, not in the folder above it.
+- Impact: `crates/rusty-client/src/config.rs` and `crates/rusty-client/src/installed.rs`. The
+  paths on Linux and on macOS keep their own shape, because the program data of Windows is the
+  only thing that is written down here.
+
 ## D-007 The client intake path is Plan C: the local file drop (ACTIVE)
 - Date: 2026-12-16 | By: human + Hermes Agent | Status: **ACTIVE** — signed off by the human on 2026-12-16 ("kakak putuskan untuk tinggalkan IPP, dan beralih ke Plan C yang lebih futureproof"). BLUEPRINT §1, §3.1, §3.2, §3.3, §4, §5.1, §5.4, §5.5, §5.6, §5.7, D3 and S07 are rewritten to match.
 - Context: S02 (BL-003) is stuck at its gate. Six Windows runs proved that the *Microsoft IPP Class

@@ -7,7 +7,7 @@
 //! The file is TOML and it lives in the data folder of the client:
 //!
 //! ```text
-//! %ProgramData%\rusty-printer\client.toml
+//! %ProgramData%\RustyPrinter\client\client.toml
 //! ```
 //!
 //! The token is in there, so the folder has to be for the service account only. On Linux and
@@ -113,7 +113,7 @@ pub fn default_config_path() -> PathBuf {
         let base = std::env::var_os("ProgramData")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        base.join("rusty-printer").join("client.toml")
+        base.join("RustyPrinter").join("client").join("client.toml")
     } else {
         let base = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
@@ -129,7 +129,7 @@ pub fn default_config_path() -> PathBuf {
 /// On Windows it is in the folder of the program data, next to the configuration:
 ///
 /// ```text
-/// %ProgramData%\rusty-printer\client\spool\<profile_id>\out.pdf
+/// %ProgramData%\RustyPrinter\client\spool\<profile_id>\out.pdf
 /// ```
 ///
 /// Everywhere else it is in the folder of the data of the user.
@@ -138,7 +138,7 @@ pub fn default_spool_root() -> PathBuf {
         let base = std::env::var_os("ProgramData")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        base.join("rusty-printer").join("client").join("spool")
+        base.join("RustyPrinter").join("client").join("spool")
     } else {
         let base = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)

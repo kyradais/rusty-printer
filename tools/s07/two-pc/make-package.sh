@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Make the package of the run of S07 over two machines.
+#
+# PC1 gets the server and the tool of the command line. PC2 gets the client. Both get the
+# scripts of the run.
+#
+# The result is a zip file in the folder above `tools`.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$here/../../.." && pwd)"
+out="${1:-/home/ubuntu/azalea-projects/s07-two-pc.zip}"
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+
+target="x86_64-pc-windows-gnu"
+cargo="${CARGO:-$HOME/.cargo/bin/cargo}"
+
+echo "the build for $target"
+(cd "$root" && "$cargo" build --offline --release --target "$target" -p rusty-server -p rusty-client)
+
+bin="$root/target/$target/release"
+for exe in rusty-server.exe rusty-cli.exe rusty-client.exe; do
+    if [ ! -f "$bin/$exe" ]; then
+        echo "the file $bin/$exe is not there. The build did not make it."
+        exit 1
+    fi
+done
+
+echo "the package is put together"
+mkdir -p "$stage/PC1-SERVER" "$stage/PC2-CLIENT"
+cp "$here/PC1-SERVER/"* "$stage/PC1-SERVER/"
+cp "$here/PC2-CLIENT/"* "$stage/PC2-CLIENT/"
+cp "$bin/rusty-server.exe" "$bin/rusty-cli.exe" "$stage/PC1-SERVER/"
+cp "$bin/rusty-client.exe" "$stage/PC2-CLIENT/"
+
+cat > "$stage/README-TWO-PC.md" <<'EOF'
+# The run of S07 over two machines
+
+S07 is the client service: the printer of a profile is installed on the machine of the user,
+and the documents that are printed to it go to the server.
+
+This package has two folders:
+
+- `PC1-SERVER` — the machine of the server. It prints with SumatraPDF, so the server really
+  prints something.
+- `PC2-CLIENT` — the machine of the user. It installs the printer of the profile, starts the
+  service, prints a document the way an application does, and waits for the job to arrive on
+  the server.
+
+## What is needed
+
+- Two Windows machines, Windows 10 or Windows 11.
+- The rights of an administrator on both machines. The printer port and the service have to
+  be made, and that needs the rights.
+- The two machines have to reach each other on the port 47631 (the API of the server) and on
+  the port 47632 (the discovery). The script of PC1 makes the rules of the firewall, when it
+  is run as an administrator.
+- SumatraPDF on PC1. The script downloads it when it is not there, and it checks the hash of
+  the file. SumatraPDF is not in this package, because it is under the GPLv3.
+
+## The run
+
+1. On PC1: right-click `PC1-SERVER\pc1.cmd` and run it as an administrator.
+2. It asks for the PIN of the server. It has to be six digits. Remember it.
+3. It asks whether the address it found is the one that PC2 can reach. If it is not, give it
+   the right one.
+4. It says the id of the profile. Leave the window open.
+5. On PC2: right-click `PC2-CLIENT\pc2.cmd` and run it as an administrator.
+6. It asks for the same PIN. The PIN is never written in a file.
+7. The report is in `PC2-CLIENT\result\report.txt`. The last line says `the result is: PASSED`
+   or `the result is: FAILED`.
+
+## What the run proves
+
+- the client pairs with the server,
+- the printer of the profile appears in *Devices and Printers*,
+- the service of the client is installed and starts,
+- a document printed by an application (Word when it is there, otherwise Notepad) reaches the
+  server as a job, and the server prints it,
+- the printer and its port are taken away again, and the printers of the user are left alone.
+
+## The note on the discovery
+
+The discovery is a broadcast on the UDP port 47632. A broadcast does not go out of the network
+of the machine, so the discovery only finds the server when the two machines are in the same
+network. When they are not, the run asks for the address of PC1 by hand, and it goes on.
+That is a property of the network and not a fault of the program.
+EOF
+
+cat > "$stage/PC1-SERVER/README-PC1.md" <<'EOF'
+# PC1 — the server
+
+Run `pc1.cmd` as an administrator.
+
+It makes the rules of the firewall, sets the PIN, makes a profile that prints with
+SumatraPDF, starts the server, and says the id of the profile and the address of the machine.
+
+Leave the window open while PC2 runs.
+
+The result is in the folder `result`:
+
+- `report.txt` — what the run did, in order,
+- `pc1-info.txt` — the address, the profile, the fingerprint and the printer of the server.
+  **The PIN is not in this file.** It is given by a person on both machines.
+- `server.log`, `server.err` — what the server said,
+- `printed\printed.pdf` — the PDF that the server printed.
+
+The printer of the test and its port are taken away when the run ends.
+EOF
+
+cat > "$stage/PC2-CLIENT/README-PC2.md" <<'EOF'
+# PC2 — the client
+
+Run `pc2.cmd` as an administrator.
+
+It pairs with the server of PC1, installs the printer of the profile, installs and starts the
+service, prints a document the way an application does, waits for the job on the server, and
+takes the printer away again.
+
+Give the same PIN that was given on PC1. The PIN is asked for in a way that it is not shown,
+and it is never written in a file.
+
+The result is in the folder `result`:
+
+- `report.txt` — what the run did, in order. The PIN is shown as `******`,
+- `client-*.out`, `client-*.err` — what the client said for each command,
+- `service.log`, `service.err` — what the service said.
+
+The printer of the profile and its port are taken away at the end of the run. The printers of
+the user are never touched.
+EOF
+
+echo "the zip is made"
+rm -f "$out"
+python3 - "$stage" "$out" <<'PYEOF'
+import os, sys, zipfile
+stage, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+    for root, dirs, files in os.walk(stage):
+        dirs.sort()
+        for name in sorted(files):
+            full = os.path.join(root, name)
+            rel = os.path.relpath(full, stage).replace(os.sep, "/")
+            archive.write(full, rel)
+PYEOF
+size=$(stat -c%s "$out")
+hash=$(sha256sum "$out" | cut -d' ' -f1)
+echo "the package is $out"
+echo "it is $size bytes"
+echo "the sha256 is $hash"

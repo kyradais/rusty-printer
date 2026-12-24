@@ -638,6 +638,10 @@ rusty-client service run
 - **the printers of the user are never touched**: the removal takes the port away by the
   exact path that was written down when it was made, and not by the name that Windows has now.
 
+The data of the client is in `%ProgramData%\RustyPrinter\client\`: `client.toml` (the token is
+in there), `client.json` (the name of the printer and the path of the port), and `spool\` with
+one folder per profile. The reason is in `docs/DECISIONS.md` D-009.
+
 ### The tests
 
 8 end-to-end tests in `crates/rusty-client/tests/e2e_s07.rs`, against a real server of the

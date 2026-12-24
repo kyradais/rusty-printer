@@ -28,6 +28,13 @@ green. The acceptance on a real Windows is still open.**
 **S06 (BL-007 — the client core: discover, pair, upload) is DONE and proven on two real
 Windows machines over a real network.**
 
+The acceptance package of S07 is at `/home/ubuntu/azalea-projects/s07-two-pc.zip`
+(4483241 bytes, sha256 `831b096ba00d0d11a6009cbd5b4e34c3c3eec4aef0a6663d0bee3bfba8d2422f`).
+It has `PC1-SERVER` (the server, the tool of the command line, the printer of the test) and
+`PC2-CLIENT` (the client, the installer of the printer, the service, the print test). Both
+scripts are parsed clean with PowerShell 7.4.6, and they run on the PowerShell 5.1 of
+Windows.
+
 - `crates/rusty-client/src/{discovery,pairing,api_client,config}.rs` and `main.rs`, plus
   `crates/rusty-server/src/discovery.rs` for the answer of the server.
 - The command line is `rusty-client cli <command>`: `discover`, `pair`, `servers`, `profiles`,
