@@ -247,34 +247,42 @@ function Run-Client([string[]]$Arguments) {
         if ($argument -match "\s") { $quoted += ('"{0}"' -f $argument) } else { $quoted += $argument }
     }
 
-    $process = $null
-    try {
-        $process = Start-Process -FilePath $script:client -ArgumentList $quoted `
-            -RedirectStandardOutput $outFile -RedirectStandardError $errFile `
-            -PassThru -WindowStyle Hidden
-    } catch {
-        Say "  the client '$name' cannot be run: $($_.Exception.Message)"
-        return @{ Code = 125; Out = ""; Err = "the client cannot be run" }
-    }
-    if (-not $process) {
-        Say "  the client '$name' did not start."
-        return @{ Code = 125; Out = ""; Err = "the client did not start" }
-    }
+    # The call is made in a job of the PowerShell, and the job is given a time.
+    #
+    # The call is not made with Start-Process, because the object that Start-Process gives
+    # back does not have the code of the exit of a program that was quick. Then the code was
+    # nothing, and a call that worked looked like a call that failed.
+    $codeFile = Join-Path $result ("client-{0:d2}-{1}.code" -f $script:callNumber, $name)
+
+    $job = Start-Job -ScriptBlock {
+        param($exe, $argList, $outPath, $errPath, $codePath)
+        & $exe @argList 1> $outPath 2> $errPath
+        $code = $LASTEXITCODE
+        if ($null -eq $code) { $code = 0 }
+        Set-Content -Path $codePath -Value $code
+    } -ArgumentList $script:client, $all, $outFile, $errFile, $codeFile
 
     # The client is given a time. A client that never comes back is a step that never ends,
     # and a run that never ends says nothing. So the client is stopped when the time is
     # over, and the step is told that it failed.
-    $gone = $process.WaitForExit($TimeoutSeconds * 1000)
-    if (-not $gone) {
+    if (-not (Wait-Job $job -Timeout $TimeoutSeconds)) {
         Say "  the client '$name' did not come back in $TimeoutSeconds seconds, so it is stopped."
-        try { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } catch { }
-        try { $process.WaitForExit(5000) | Out-Null } catch { }
+        Stop-Job $job -ErrorAction SilentlyContinue
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
         $code = 124
     } else {
-        $process.WaitForExit()
-        $code = $process.ExitCode
+        Receive-Job $job -ErrorAction SilentlyContinue | Out-Null
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
+        # The code of the exit is read as a number, so a comparison with zero always means
+        # something.
+        $code = 125
+        if (Test-Path $codeFile) {
+            $text = (Get-Content $codeFile -Raw)
+            if ($text -and $text.Trim()) { $code = [int]$text.Trim() }
+        }
     }
 
+    # What the client said is in the files of the run, so it can be looked at afterwards.
     $output = ""
     if (Test-Path $outFile) { $output = Get-Content $outFile -Raw }
     if ($null -eq $output) { $output = "" }
@@ -417,6 +425,7 @@ try {
         exit 1
     }
     $script:client = $client
+    $script:clientFolder = $here
 
     if (-not $ClientConfig) {
         # The path is the one of BLUEPRINT §4: the data of the client is in

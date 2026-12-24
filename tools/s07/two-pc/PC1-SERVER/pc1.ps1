@@ -74,37 +74,56 @@ public static class RustyStop {
 #
 # A call that does not come back in this time is stopped, and the run goes on to its end.
 # Without this, one call that hangs takes the whole run down and the run says nothing.
+# A call of the program of the server, with a time.
+#
+# The program is started with the .NET and not with Start-Process, because Start-Process
+# gives back a process object whose ExitCode is empty when the program was quick. Then the
+# code of the exit is nothing, and a call that worked looked like a call that failed.
+#
+# The output and the error of the program are read while it runs, so a program that fills
+# the pipe cannot make the run wait for ever.
 function Run-Server([string[]]$Arguments, [int]$Seconds = 120) {
+    # The call is made in a job of the PowerShell, and the job is given a time.
+    #
+    # The call is not made with Start-Process, because the object that Start-Process gives
+    # back does not have the code of the exit of a program that was quick. Then the code was
+    # nothing, and a call that worked looked like a call that failed.
     $outFile = Join-Path $ResultFolder "server-call.out"
     $errFile = Join-Path $ResultFolder "server-call.err"
-    $process = $null
-    try {
-        $process = Start-Process -FilePath $script:serverExe -ArgumentList $Arguments `
-            -RedirectStandardOutput $outFile -RedirectStandardError $errFile `
-            -PassThru -WindowStyle Hidden
-    } catch {
-        Say "  the server cannot be run: $($_.Exception.Message)"
-        return @{ Code = 125; Out = ""; Err = "the server cannot be run" }
-    }
-    if (-not $process) {
-        Say "  the server did not start."
-        return @{ Code = 125; Out = ""; Err = "the server did not start" }
-    }
-    $gone = $process.WaitForExit($Seconds * 1000)
-    if (-not $gone) {
+    $codeFile = Join-Path $ResultFolder "server-call.code"
+
+    $job = Start-Job -ScriptBlock {
+        param($exe, $argList, $outPath, $errPath, $codePath)
+        & $exe @argList 1> $outPath 2> $errPath
+        $code = $LASTEXITCODE
+        if ($null -eq $code) { $code = 0 }
+        Set-Content -Path $codePath -Value $code
+    } -ArgumentList $script:serverExe, $Arguments, $outFile, $errFile, $codeFile
+
+    if (-not (Wait-Job $job -Timeout $Seconds)) {
         Say "  the server did not come back in $Seconds seconds, so it is stopped."
-        try { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } catch { }
-        try { $process.WaitForExit(5000) | Out-Null } catch { }
+        Stop-Job $job -ErrorAction SilentlyContinue
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
         return @{ Code = 124; Out = ""; Err = "the server did not come back in time" }
     }
-    $process.WaitForExit()
+    Receive-Job $job -ErrorAction SilentlyContinue | Out-Null
+    Remove-Job $job -Force -ErrorAction SilentlyContinue
+
+    # The code of the exit is read from the file of the job, and it is given back as a
+    # number, so a comparison with zero always means something.
+    $code = 125
+    if (Test-Path $codeFile) {
+        $text = (Get-Content $codeFile -Raw)
+        if ($text -and $text.Trim()) { $code = [int]$text.Trim() }
+    }
     $out = ""
     if (Test-Path $outFile) { $out = Get-Content $outFile -Raw }
     if ($null -eq $out) { $out = "" }
     $err = ""
     if (Test-Path $errFile) { $err = Get-Content $errFile -Raw }
     if ($null -eq $err) { $err = "" }
-    return @{ Code = $process.ExitCode; Out = $out; Err = $err }
+
+    return @{ Code = $code; Out = $out; Err = $err }
 }
 
 # A slow call of the print system of Windows, with a time.
@@ -404,23 +423,31 @@ try {
     # ---- the data of the server ---------------------------------------------
     New-Item -ItemType Directory -Force -Path $DataFolder | Out-Null
 
-    Say "the PIN of the server is set"
     # Every call of the program gets a time. A call that does not come back in this time is
     # stopped, and the run goes on to its end.
     $script:serverExe = $server
+    $script:serverFolder = $here
     $pinAnswer = Run-Server @("pin", "set", $Pin, "--data-dir", $DataFolder)
+    foreach ($line in ($pinAnswer.Out -split "`r?`n")) { if ($line.Trim()) { Say "  $line" } }
+    foreach ($line in ($pinAnswer.Err -split "`r?`n")) { if ($line.Trim()) { Say "  the server said: $line" } }
     Check "the PIN of the server is set" ($pinAnswer.Code -eq 0)
     if ($pinAnswer.Code -ne 0) {
-        Say "the PIN could not be set."
+        Say "the PIN could not be set. The code of the exit of the server is $($pinAnswer.Code)."
         $ok = $false
         throw "the PIN of the server could not be set"
     }
+    Say "the PIN of the server is set"
 
     $profileAnswer = Run-Server @("profile", "add", "--name", $ProfileName, "--printer", $PrinterName, "--data-dir", $DataFolder)
     $profileOut = @($profileAnswer.Out -split "`r?`n")
     foreach ($line in $profileOut) { if ($line.Trim()) { Say "  $line" } }
+    foreach ($line in ($profileAnswer.Err -split "`r?`n")) { if ($line.Trim()) { Say "  the server said: $line" } }
+    if ($profileAnswer.Code -ne 0) {
+        Say "the profile could not be made. The code of the exit of the server is $($profileAnswer.Code)."
+    }
     $profileId = ""
     foreach ($line in $profileOut) {
+        # The server says: "the profile '<id>' is added for the printer '<printer>'".
         if ($line -match "the profile '([^']+)' is added") { $profileId = $Matches[1] }
     }
     Check "the profile of the test is made" ([bool]$profileId)
@@ -435,11 +462,36 @@ try {
     $serverLog = Join-Path $ResultFolder "server.log"
     $serverErr = Join-Path $ResultFolder "server.err"
     Say "the server is started on the port $Port, and the discovery is on the port $DiscoveryPort"
-    $serverProcess = Start-Process -FilePath $server `
-        -ArgumentList @("serve", "--data-dir", $DataFolder, "--port", "$Port", "--discovery-port", "$DiscoveryPort") `
-        -RedirectStandardOutput $serverLog `
-        -RedirectStandardError $serverErr `
-        -PassThru -WindowStyle Hidden
+    # The server is started with Start-Process and not with the .NET, because the server
+    # keeps running and the run does not need the code of its exit. The window is hidden
+    # only on Windows, where the option exists.
+    $serverProcess = $null
+    try {
+        # The variable $IsWindows is only there in the PowerShell 6 and later, and this run
+        # also goes on the PowerShell 5.1 of Windows.
+        if ($env:OS -eq "Windows_NT") {
+            $serverProcess = Start-Process -FilePath $server `
+                -ArgumentList @("serve", "--data-dir", $DataFolder, "--port", "$Port", "--discovery-port", "$DiscoveryPort") `
+                -RedirectStandardOutput $serverLog `
+                -RedirectStandardError $serverErr `
+                -PassThru -WindowStyle Hidden
+        } else {
+            $serverProcess = Start-Process -FilePath $server `
+                -ArgumentList @("serve", "--data-dir", $DataFolder, "--port", "$Port", "--discovery-port", "$DiscoveryPort") `
+                -RedirectStandardOutput $serverLog `
+                -RedirectStandardError $serverErr `
+                -PassThru
+        }
+    } catch {
+        Say "the server cannot be started: $($_.Exception.Message)"
+        $ok = $false
+        throw "the server cannot be started"
+    }
+    if (-not $serverProcess) {
+        Say "the server did not start."
+        $ok = $false
+        throw "the server did not start"
+    }
     Say "the server has the pid $($serverProcess.Id)"
 
     $certPath = Join-Path $DataFolder "tls\cert.pem"

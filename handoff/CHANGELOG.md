@@ -2,6 +2,36 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the calls of the programs had no code of the exit
+
+The run on PC1 came to the PIN of the server and stopped there. The check said `the PIN of
+the server is set` is `no`, and the report did not say a single word about what the server
+said.
+
+**`Start-Process -PassThru` has no code of the exit for a program that was quick.** The
+object of the process gives back nothing when the program was gone before the run asked for
+it, and `nothing -eq 0` is false. So a call that worked looked like a call that failed. The
+same was in PC2, so the pairing of the client would have failed there too.
+
+Every call of a program is now made in a job of the PowerShell, and the code of the exit is
+written in a file by the job and read by the run. The job also has the time of the call, so a
+program that hangs is stopped and the step is told that it failed. The test of this:
+
+```
+exit 0 -> code 0
+exit 3 -> code 3 err 'boom'
+sleep -> code 124
+```
+
+What a program says is now in the report, so a call that fails says why it failed.
+
+The server of PC1 still runs in the background, so it keeps `Start-Process` with a file of
+the log. The window is hidden only on Windows, where the option exists, because the
+PowerShell 5.1 of Windows does not know the variable `$IsWindows` of the PowerShell 6.
+
+The package was made again: 4500009 bytes, sha256
+`60208c23eaac20d79284cab43e268d9c0594d4583973119648b56a50d61f0065`.
+
 ### S07 — the port of the test was never really made on PC1
 
 The run on PC1 stopped at the port of the test and never came to PC2. The report said
