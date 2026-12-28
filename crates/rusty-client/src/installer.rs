@@ -330,8 +330,10 @@ if ($port) {{ Remove-PrinterPort -Name $port -ErrorAction SilentlyContinue }}
 /// The script that says which printers of rusty-printer are on the machine.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn list_script() -> String {
+    // Two shapes of name are looked for: the old one, `rusty-printer <profile>`, and the
+    // new one, `[IP]-[ProfileName]-Rusty`.
     r#"$ErrorActionPreference = 'SilentlyContinue'
-foreach ($p in @(Get-Printer | Where-Object { $_.Name -like 'rusty-printer*' })) {
+foreach ($p in @(Get-Printer | Where-Object { $_.Name -like 'rusty-printer*' -or $_.Name -like '*-Rusty*' })) {
   Write-Output ("PRINTER|" + $p.Name + "|" + $p.PortName)
 }
 "#
@@ -501,6 +503,40 @@ pub fn remove(printer_name: &str, port_path: &str) -> Result<(), InstallError> {
 pub fn remove(_printer_name: &str, _port_path: &str) -> Result<(), InstallError> {
     Err(InstallError::Windows(
         "the printers can only be removed on Windows".to_string(),
+    ))
+}
+
+/// Open the settings of a printer.
+///
+/// It opens the window of the properties of the printer of Windows, so the settings of the
+/// paper, the colour, the both sides and the copies are the ones of Windows, and they show
+/// up in the print window of every program.
+#[cfg(windows)]
+pub fn open_properties(printer_name: &str) -> Result<(), InstallError> {
+    check_printer_name(printer_name)?;
+    // The window of the properties is the one of Windows, and it is opened by the print
+    // system of Windows itself. `printui.dll` is the door to it.
+    let child = Command::new("rundll32.exe")
+        .args([
+            "printui.dll,PrintUIEntry",
+            "/S",
+            "-n",
+            printer_name,
+        ])
+        .spawn()
+        .map_err(|e| InstallError::Run(format!("rundll32.exe cannot be run: {e}")))?;
+    // The window lives its own life, so the handle is let go of it at once.
+    drop(child);
+    Ok(())
+}
+
+/// Open the settings of a printer, on a machine that is not Windows.
+///
+/// There is no print system to talk to, so this says so.
+#[cfg(not(windows))]
+pub fn open_properties(_printer_name: &str) -> Result<(), InstallError> {
+    Err(InstallError::Windows(
+        "the settings of a printer can only be opened on Windows".to_string(),
     ))
 }
 

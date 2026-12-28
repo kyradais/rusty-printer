@@ -25,6 +25,11 @@ use tokio_rustls::TlsConnector;
 pub const OPTIONS_HEADER: &str = "x-options";
 /// The header that carries the name of the document.
 pub const DOC_NAME_HEADER: &str = "x-doc-name";
+/// The header that carries the PIN of the profile.
+///
+/// The PIN belongs to the profile, not to the server (D2), and the server checks it on every
+/// job of that profile.
+pub const PROFILE_PIN_HEADER: &str = "x-profile-pin";
 
 /// Why a call to the server did not work.
 #[derive(Debug)]

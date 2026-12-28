@@ -83,6 +83,7 @@ impl TestServer {
             material,
             api::Limits::default(),
             queue,
+            47631,
         ));
 
         let app = api::router(state.clone()).layer(MockConnectInfo(client()));
@@ -171,7 +172,10 @@ async fn the_info_is_open_and_says_that_the_server_is_there() {
 }
 
 #[tokio::test]
-async fn a_server_without_a_pin_does_not_let_anybody_in() {
+async fn a_server_without_a_pin_pairs_anybody() {
+    // There is no PIN of the server any more (D2): the PIN belongs to the profile, and it
+    // is asked for when the profile is installed. So a server without a PIN lets a client
+    // pair, and the gate of the profile is the PIN of the profile.
     let server = TestServer::without_pin();
     let request = Request::builder()
         .uri("/api/v1/info")
@@ -180,10 +184,10 @@ async fn a_server_without_a_pin_does_not_let_anybody_in() {
     let (status, text) = server.call(request).await;
     assert_eq!(status, StatusCode::OK);
     let info: ServerInfo = serde_json::from_str(&text).expect("the answer is JSON");
-    assert!(!info.pairing_enabled, "there is no PIN");
+    assert!(info.pairing_enabled, "the pairing is always open now");
 
-    let (status, _) = server.pair("123456").await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "nobody can pair");
+    let (status, _) = server.pair("").await;
+    assert_eq!(status, StatusCode::CREATED, "the pairing goes through");
 }
 
 #[tokio::test]
@@ -257,6 +261,7 @@ async fn the_token_can_read_the_profiles() {
                 enabled: true,
                 defaults: rusty_proto::options::PrintOptions::default(),
                 created_at: api::now(),
+                pin_hash: None,
             },
         )
         .expect("the profile is written");
@@ -321,7 +326,7 @@ async fn a_token_that_was_never_given_is_401() {
 }
 
 #[tokio::test]
-async fn a_disabled_profile_is_not_shown() {
+async fn a_disabled_profile_is_shown_with_enabled_false() {
     let server = TestServer::with_pin("123456");
     {
         let db = server
@@ -338,6 +343,7 @@ async fn a_disabled_profile_is_not_shown() {
                 enabled: false,
                 defaults: rusty_proto::options::PrintOptions::default(),
                 created_at: api::now(),
+                pin_hash: None,
             },
         )
         .expect("the profile is written");
@@ -349,9 +355,13 @@ async fn a_disabled_profile_is_not_shown() {
     let (status, text) = server.profiles(&answer.token).await;
     assert_eq!(status, StatusCode::OK);
 
+    // A profile that is turned off is in the list, with `enabled` false, so a client can
+    // say that the profile cannot be used instead of saying that it does not exist.
     let profiles: ProfilesResponse = serde_json::from_str(&text).expect("the answer is JSON");
-    assert!(
-        profiles.profiles.is_empty(),
-        "a disabled profile must not be shown: {text}"
-    );
+    let off = profiles
+        .profiles
+        .iter()
+        .find(|profile| profile.id == "profile-off")
+        .expect("the profile that is turned off is in the list");
+    assert!(!off.enabled, "the profile says that it is turned off");
 }

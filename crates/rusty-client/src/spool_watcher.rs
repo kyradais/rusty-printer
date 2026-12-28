@@ -129,6 +129,7 @@ mod tests {
             name: id.to_string(),
             printer_name: format!("rusty-printer {id}"),
             options: PrintOptions::default(),
+            pin: None,
         }
     }
 

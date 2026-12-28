@@ -44,6 +44,11 @@ pub struct WatchedProfile {
     pub printer_name: String,
     /// The options that a document of this profile gets.
     pub options: PrintOptions,
+    /// The PIN of the profile, when it has one (D2).
+    ///
+    /// The PIN belongs to the profile, and the server checks it on every job. The PIN of a
+    /// profile without a PIN is nothing.
+    pub pin: Option<String>,
 }
 
 /// What happened with one document.
@@ -169,7 +174,15 @@ impl Service {
             waiting.sort();
 
             for document in waiting {
-                match uploader::send(client, &profile.id, &document, &profile.options).await {
+                match uploader::send_with_pin(
+                    client,
+                    &profile.id,
+                    &document,
+                    &profile.options,
+                    profile.pin.as_deref(),
+                )
+                .await
+                {
                     Ok(sent) => {
                         self.attempts.remove(&document);
                         // The document is sent, so it is not needed on this machine any more.
@@ -249,8 +262,22 @@ pub fn watched_profiles(profiles: &[ProfileSummary]) -> Vec<WatchedProfile> {
             name: profile.name.clone(),
             printer_name: crate::installer::printer_name(&profile.name),
             options: profile.defaults,
+            pin: None,
         })
         .collect()
+}
+
+/// Put the PIN of every profile in the list of the watched ones.
+///
+/// The PIN of a profile is in the configuration of the client, and it is put in the profile
+/// that is watched, so the uploader can send it with every job of that profile.
+pub fn put_pins(watched: &mut [WatchedProfile], pins: &[crate::config::ProfilePin]) {
+    for profile in watched.iter_mut() {
+        profile.pin = pins
+            .iter()
+            .find(|pin| pin.profile_id == profile.id)
+            .map(|pin| pin.pin.clone());
+    }
 }
 
 #[cfg(test)]
@@ -275,6 +302,7 @@ mod tests {
             name: id.to_string(),
             printer_name: format!("rusty-printer {id}"),
             options: PrintOptions::default(),
+            pin: None,
         }
     }
 

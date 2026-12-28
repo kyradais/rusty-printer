@@ -17,9 +17,13 @@
 //! - [`installed`]: the list of the printers that are on this machine.
 //! - [`windows_service`]: the service of Windows that watches the ports.
 //! - [`commands_s07`]: the commands of the service.
+//! - [`control_api`]: the dashboard of the client and the API it uses.
+//! - [`tray`]: the icon in the corner of the screen and its menu.
 
 pub mod api_client;
 pub mod commands_s07;
+pub mod control_api;
+pub mod tray;
 pub mod config;
 pub mod discovery;
 pub mod installed;

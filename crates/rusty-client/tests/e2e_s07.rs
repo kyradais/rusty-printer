@@ -66,16 +66,21 @@ impl TestServer {
                 &rusty_server::auth::hash_pin("123456").expect("the PIN is hashed"),
             )
             .expect("the PIN is written");
-            for (id, name) in [("profile-1", "Kasir"), ("profile-2", "Struk")] {
+            // A printer belongs to one profile only, so every profile gets its own printer.
+            for (id, name, printer) in [
+                ("profile-1", "Kasir", "Fake Printer 1"),
+                ("profile-2", "Struk", "Fake Printer 2"),
+            ] {
                 rusty_server::db::insert_profile(
                     &db,
                     &rusty_server::db::Profile {
                         id: id.to_string(),
                         name: name.to_string(),
-                        windows_printer: "Fake Printer".to_string(),
+                        windows_printer: printer.to_string(),
                         enabled: true,
                         defaults: Default::default(),
                         created_at: rusty_server::api::now(),
+                        pin_hash: None,
                     },
                 )
                 .expect("the profile is written");
@@ -151,6 +156,7 @@ fn watched(id: &str, name: &str) -> WatchedProfile {
         name: name.to_string(),
         printer_name: installer::printer_name(name),
         options: PrintOptions::default(),
+        pin: None,
     }
 }
 

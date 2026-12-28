@@ -97,6 +97,7 @@ pub fn build(config: &Config) -> Result<Server, String> {
             max_body_bytes: config.max_body_bytes,
         },
         queue.clone(),
+        config.listen.port(),
     ));
 
     Ok(Server {
@@ -164,6 +165,34 @@ pub fn start_workers(server: &Server) {
 /// The router of the server.
 pub fn router(server: &Server) -> Router {
     api::router(server.state.clone())
+}
+
+/// The router of the admin: the dashboard and the API of the admin.
+///
+/// It is a router of its own, on a port of its own, and it is bound to `127.0.0.1` only.
+pub fn admin_router(server: &Server) -> Router {
+    crate::admin_api::router(server.state.clone())
+}
+
+/// Start the admin API and the dashboard, and listen.
+///
+/// The listener is bound to the loopback only, so nothing outside this machine can reach the
+/// dashboard or the API of the admin. There is one admin on the machine and there is no
+/// login, so the loopback is the thing that keeps the dashboard to the admin.
+pub async fn listen_admin(server: Server) -> std::io::Result<SocketAddr> {
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], crate::admin_api::ADMIN_PORT));
+    let listener = TcpListener::bind(address).await?;
+    let bound = listener.local_addr()?;
+
+    let app = admin_router(&server);
+
+    tokio::spawn(async move {
+        // The dashboard is plain HTTP on the loopback. It does not need a certificate,
+        // because it never leaves this machine.
+        let _ = axum::serve(listener, app.into_make_service()).await;
+    });
+
+    Ok(bound)
 }
 
 /// Start the server and listen.

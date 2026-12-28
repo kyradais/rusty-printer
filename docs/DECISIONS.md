@@ -4,6 +4,27 @@ Technical decisions for rusty-printer. Newest first. Never deleted — supersede
 marked `SUPERSEDED by D-xxx`. The BLUEPRINT §4 table is the source; this file records the
 reasoning and the answers the human gave.
 
+## D-010 The PIN is per profile, and the dashboard is plain HTML in the binary
+- Date: 2026-12-28 | By: Hermes Agent | Status: ACTIVE
+- Context: the human asked for a dashboard of the server and of the client, with a tray, and
+  with the PIN asked when a profile is installed. The design is in `docs/GUI-DESIGN.md`.
+- Decision: the PIN belongs to the profile. The `profiles` table gets a `pin_hash` column, and
+  the PIN of the server stays in `settings` so an old client keeps working, but nothing asks
+  for it any more. The dashboard of both programs is plain HTML and CSS written by hand, in
+  the binary, with no build step and no framework. The tray is native, because the icon in
+  the notification area of Windows has to be one.
+- Rejected alternatives:
+  - A PIN of the server, as it is now — the human said no: the PIN is asked when the profile
+    is installed, so the PIN belongs to the profile.
+  - A framework of the front end (React, Vue, Svelte) — it wants a build step and a
+    `node_modules` folder, and the BLUEPRINT says no build step. The page is three files.
+  - One program that is the server and the client at the same time — the server is on the
+    machine with the printers and the client is on the machine that prints. They are two
+    packages.
+- Impact: `crates/rusty-server` gets `admin_api.rs` and `tray.rs` and the admin UI files,
+  `crates/rusty-client` gets the same on its side. The database of the server gets the
+  `pin_hash` column and a unique index on the name of a profile and on its printer.
+
 ## D-008 The Windows service of the client is registered with the API of Windows
 - Date: 2026-12-24 | By: Hermes Agent | Status: ACTIVE
 - Context: S07 has to run the client as a Windows Service that starts by itself when the machine

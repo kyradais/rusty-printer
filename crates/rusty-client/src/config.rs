@@ -59,6 +59,35 @@ impl ServerEntry {
     }
 }
 
+/// The PIN of one profile of one server.
+///
+/// The PIN belongs to the profile, not to the server (D2). The client asks for it when the
+/// profile is installed, and it sends it with every job of that profile, because the server
+/// checks it on every job.
+///
+/// The PIN is in this file, and the folder of the file is for the service account only. The
+/// file already has the token of the client in it, and the token is worth more than the PIN.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfilePin {
+    /// The name of the server the profile is on.
+    pub server: String,
+    /// The identity of the profile.
+    pub profile_id: String,
+    /// The PIN itself.
+    pub pin: String,
+}
+
+impl ProfilePin {
+    /// A PIN of a profile.
+    pub fn new(server: impl Into<String>, profile_id: impl Into<String>, pin: impl Into<String>) -> Self {
+        Self {
+            server: server.into(),
+            profile_id: profile_id.into(),
+            pin: pin.into(),
+        }
+    }
+}
+
 /// The whole configuration of the client.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
@@ -68,6 +97,9 @@ pub struct Config {
     /// The server the commands use when the user does not name one.
     #[serde(default)]
     pub default_server: String,
+    /// The PINs of the profiles that were installed.
+    #[serde(default)]
+    pub pins: Vec<ProfilePin>,
 }
 
 impl Config {
@@ -95,6 +127,34 @@ impl Config {
         }
     }
 
+    /// The PIN of a profile of a server.
+    pub fn pin_of(&self, server: &str, profile_id: &str) -> Option<&ProfilePin> {
+        self.pins
+            .iter()
+            .find(|p| p.server == server && p.profile_id == profile_id)
+    }
+
+    /// The PIN of a profile of a server, ready to be changed.
+    pub fn pin_of_mut(&mut self, server: &str, profile_id: &str) -> Option<&mut ProfilePin> {
+        self.pins
+            .iter_mut()
+            .find(|p| p.server == server && p.profile_id == profile_id)
+    }
+
+    /// Put the PIN of a profile in the list, or change the one that is there.
+    pub fn put_pin(&mut self, pin: ProfilePin) {
+        match self.pin_of_mut(&pin.server, &pin.profile_id) {
+            Some(existing) => *existing = pin,
+            None => self.pins.push(pin),
+        }
+    }
+
+    /// Take the PIN of a profile out of the list.
+    pub fn remove_pin(&mut self, server: &str, profile_id: &str) {
+        self.pins
+            .retain(|p| !(p.server == server && p.profile_id == profile_id));
+    }
+
     /// Put a server in the list, or change the one that has the same name.
     pub fn put(&mut self, entry: ServerEntry) {
         match self.server_mut(&entry.name) {
@@ -102,6 +162,16 @@ impl Config {
             None => self.servers.push(entry),
         }
     }
+}
+
+/// The name of this machine.
+///
+/// It is what the client tells the server it is, so the admin of the server can tell the
+/// clients apart.
+pub fn local_hostname() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "rusty-printer-client".to_string())
 }
 
 /// Where the configuration of the client lives.

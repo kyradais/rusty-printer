@@ -30,6 +30,12 @@ pub struct InstalledEntry {
     pub printer_name: String,
     /// The path of the file the driver writes. That is the name of the port.
     pub port_path: String,
+    /// The name of the server the profile is on.
+    ///
+    /// It is there so the line of the profile can be asked for that server, and it is empty
+    /// for the printers that were made before this field was there.
+    #[serde(default)]
+    pub server: String,
 }
 
 impl InstalledEntry {
@@ -45,7 +51,14 @@ impl InstalledEntry {
             profile_name: profile_name.into(),
             printer_name: printer_name.into(),
             port_path: port_path.into(),
+            server: String::new(),
         }
+    }
+
+    /// The same printer, but with the name of its server.
+    pub fn on_server(mut self, server: impl Into<String>) -> Self {
+        self.server = server.into();
+        self
     }
 }
 

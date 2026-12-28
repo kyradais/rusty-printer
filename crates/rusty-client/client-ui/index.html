@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Rusty Printer Client</title>
+<link rel="stylesheet" href="/style.css" />
+<link rel="manifest" href="/manifest.webmanifest" />
+</head>
+<body>
+<div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">R</div>
+    <div>
+      <h1>Rusty Printer</h1>
+      <p class="sub" id="hostname">client</p>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <span class="pill" id="server-count">0 servers</span>
+    <span class="pill" id="printer-count">0 printers</span>
+    <button class="btn ghost" id="btn-refresh">Refresh</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Servers</h2>
+      <span class="hint">The servers this machine knows</span>
+    </div>
+    <div id="servers" class="server-list"></div>
+  </section>
+
+  <section class="panel" id="scan-panel" hidden>
+    <div class="panel-head">
+      <h2>Scan a server</h2>
+      <span class="hint" id="scan-hint">Give the address of the server</span>
+    </div>
+    <form class="row" id="scan-form">
+      <input id="scan-address" placeholder="192.168.1.10:47631" autocomplete="off" />
+      <input id="scan-name" placeholder="name (optional)" autocomplete="off" />
+      <button class="btn primary" type="submit" id="btn-scan">Scan</button>
+    </form>
+    <div id="scan-message" class="message" hidden></div>
+    <div id="scan-profiles" class="profile-grid"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Installed printers</h2>
+      <span class="hint">Printers on this machine</span>
+    </div>
+    <div id="installed" class="profile-grid"></div>
+  </section>
+</main>
+
+<div class="modal-back" id="modal-back" hidden>
+  <div class="modal">
+    <h3 id="modal-title">Install the printer</h3>
+    <p id="modal-text" class="modal-text"></p>
+    <label class="field" id="modal-pin-field">
+      <span>PIN of the profile</span>
+      <input id="modal-pin" type="password" inputmode="numeric" autocomplete="off" />
+    </label>
+    <div class="modal-actions">
+      <button class="btn ghost" id="modal-cancel">Cancel</button>
+      <button class="btn primary" id="modal-ok">Install</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

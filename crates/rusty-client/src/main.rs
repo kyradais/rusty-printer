@@ -53,6 +53,7 @@ usage:
   rusty-client printers
   rusty-client installed
   rusty-client spool
+  rusty-client dashboard
   rusty-client service run | install | uninstall | start | stop | status
 
 the options:
@@ -155,6 +156,7 @@ async fn run(args: &[String]) -> Result<(), String> {
         "printers" => commands_s07::list_printers(rest),
         "installed" => commands_s07::installed_list(rest),
         "spool" => commands_s07::show_spool(rest),
+        "dashboard" => dashboard(rest).await,
         "service" => service(rest).await,
         "help" | "--help" | "-h" => {
             print!("{HELP}");
@@ -162,6 +164,57 @@ async fn run(args: &[String]) -> Result<(), String> {
         }
         other => Err(format!("'{other}' is not a command of the client")),
     }
+}
+
+/// Run the dashboard of the client.
+///
+/// It opens the dashboard in the browser of the person, and it puts the icon of the tray in
+/// the corner of the screen. The dashboard is the door to the client while it is open, and
+/// the tray is the door to the dashboard while the dashboard is closed. Nothing is lost
+/// when the dashboard is closed: the profiles, the printers, the servers and the PINs are
+/// all written down on the disk.
+///
+/// The service of Windows is the one that owns the printers. The dashboard does not touch
+/// the printers by itself: it asks the service to do it, through the same code the command
+/// line uses. So the dashboard can be closed and opened again as often as the person wants,
+/// and the printers keep working.
+async fn dashboard(args: &[String]) -> Result<(), String> {
+    use std::sync::Arc;
+
+    let config_path = commands_s07::config_path(args);
+    let spool_root = commands_s07::spool_root(args);
+    let installed_path = commands_s07::installed_path(args);
+
+    let state = Arc::new(rusty_client::control_api::ControlState::new(
+        config_path,
+        spool_root,
+        installed_path,
+    ));
+
+    let router = rusty_client::control_api::router(Arc::clone(&state));
+
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], rusty_client::control_api::CONTROL_PORT));
+    let listener = tokio::net::TcpListener::bind(address)
+        .await
+        .map_err(|e| format!("the dashboard cannot be opened on {address}: {e}"))?;
+    let url = format!("http://127.0.0.1:{}/", rusty_client::control_api::CONTROL_PORT);
+    println!("the dashboard of the client is on {url}");
+
+    // The icon of the tray is the small door to the dashboard when the dashboard is closed.
+    match rusty_client::tray::spawn(Arc::clone(&state), &url) {
+        Ok(_) => {
+            // The dashboard opens by itself, so the person does not have to look for the
+            // address of it.
+            rusty_client::tray::open_in_browser(&url);
+        }
+        Err(error) => {
+            eprintln!("rusty-client: the icon of the tray cannot be made: {error}");
+        }
+    }
+
+    axum::serve(listener, router)
+        .await
+        .map_err(|e| format!("the dashboard stops: {e}"))
 }
 
 /// The commands of the service.

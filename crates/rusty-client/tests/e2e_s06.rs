@@ -81,6 +81,7 @@ impl TestServer {
                     enabled: true,
                     defaults: Default::default(),
                     created_at: api::now(),
+                pin_hash: None,
                 },
             )
             .expect("the profile is written");
@@ -372,6 +373,7 @@ async fn a_job_of_a_printer_that_is_not_there_can_be_cancelled_after_a_few_tries
                 enabled: true,
                 defaults: Default::default(),
                 created_at: api::now(),
+            pin_hash: None,
             },
         )
         .expect("the profile is written");

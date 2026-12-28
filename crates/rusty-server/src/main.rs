@@ -23,6 +23,7 @@ use rusty_server::auth;
 use rusty_server::config::{self, Config};
 use rusty_server::db::{self, Profile};
 use rusty_server::server;
+use rusty_server::tray;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -164,6 +165,41 @@ fn serve(args: &[String]) -> Result<(), String> {
         );
 
         server::start_workers(&server);
+
+        // The dashboard and the API of the admin come up on the loopback of this machine.
+        //
+        // The admin server is a server of its own, on a port of its own, and it is bound to
+        // 127.0.0.1 and to nothing else. The dashboard is in the binary, so there is nothing
+        // to install and nothing to lose.
+        let admin = server.clone();
+        match server::listen_admin(admin).await {
+            Ok(admin_address) => {
+                let dashboard = format!("http://{admin_address}/");
+                println!("the dashboard is on {dashboard}");
+
+                // The icon in the corner of the screen is the small door to the server
+                // when the dashboard is closed. It is only made on Windows.
+                match tray::spawn(server.state.clone(), &dashboard) {
+                    Ok(_) => {
+                        // The dashboard opens by itself, so the person does not have to
+                        // look for the address of it.
+                        tray::open_in_browser(&dashboard);
+                    }
+                    Err(error) => {
+                        eprintln!("rusty-server: the icon of the tray cannot be made: {error}");
+                    }
+                }
+            }
+            Err(error) => {
+                // The server itself is the important thing. If the admin port is taken, the
+                // server still runs, and it says so.
+                eprintln!(
+                    "rusty-server: the dashboard could not be started on the port {}: {error}",
+                    rusty_server::admin_api::ADMIN_PORT
+                );
+            }
+        }
+
         let address = server::listen(server)
             .await
             .map_err(|e| format!("the server cannot listen: {e}"))?;
@@ -188,6 +224,12 @@ fn profile(args: &[String]) -> Result<(), String> {
             let printer = option(args, "--printer")
                 .ok_or_else(|| "profile add wants a --printer".to_string())?;
             let id = option(args, "--id").unwrap_or_else(api::new_id);
+            // The PIN of the profile is optional. It is hashed at once, and only the hash is
+            // written down.
+            let pin_hash = match option(args, "--pin") {
+                Some(pin) => Some(auth::hash_pin(&pin).map_err(|e| e.to_string())?),
+                None => None,
+            };
             let profile = Profile {
                 id: id.clone(),
                 name,
@@ -195,6 +237,7 @@ fn profile(args: &[String]) -> Result<(), String> {
                 enabled: true,
                 defaults: PrintOptions::default(),
                 created_at: api::now(),
+                pin_hash,
             };
             db::insert_profile(&connection, &profile).map_err(|e| e.to_string())?;
             db::audit(

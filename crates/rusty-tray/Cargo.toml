@@ -1,0 +1,22 @@
+[package]
+name = "rusty-tray"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "rusty-printer: the icon in the corner of the screen and its menu."
+
+[lib]
+name = "rusty_tray"
+path = "src/lib.rs"
+
+[dependencies]
+
+# The tray is only on Windows. The menu of the tray needs `muda` and the icon needs
+# `tray-icon`, and both of them are pulled in only for Windows, so the build on Linux and
+# on macOS stays free of the libraries of the windows of the desktop.
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.24.2", default-features = false }
+muda = { version = "0.19.3", default-features = false }

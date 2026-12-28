@@ -67,6 +67,10 @@ pub struct ServerState {
     pub queue: Arc<Queue>,
     /// The largest document the API takes, in bytes.
     pub max_body_bytes: usize,
+    /// The port of the API of the clients.
+    ///
+    /// The dashboard shows it, so the admin can give the right address to a client.
+    pub api_port: u16,
 }
 
 impl ServerState {
@@ -79,6 +83,7 @@ impl ServerState {
         tls: TlsMaterial,
         limits: Limits,
         queue: Arc<Queue>,
+        api_port: u16,
     ) -> Self {
         Self {
             db,
@@ -94,6 +99,7 @@ impl ServerState {
             lockout_seconds: limits.lockout_seconds,
             queue,
             max_body_bytes: limits.max_body_bytes,
+            api_port,
         }
     }
 
@@ -131,6 +137,8 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/api/v1/pair", post(pair))
         .route("/api/v1/profiles", get(profiles))
         .route("/api/v1/profiles/{profile_id}/jobs", post(submit_job))
+        .route("/api/v1/profiles/{profile_id}/check-pin", post(check_profile_pin))
+        .route("/api/v1/profiles/{profile_id}/jobs", get(profile_queue))
         .route("/api/v1/jobs/{job_id}", get(job_status).delete(cancel_job))
         .with_state(state)
 }
@@ -140,15 +148,12 @@ pub fn router(state: Arc<ServerState>) -> Router {
 /// It says that the server is there, and nothing else. It is open to everybody who can reach
 /// the server, so it cannot say anything about the printers.
 async fn info(State(state): State<Arc<ServerState>>) -> Json<ServerInfo> {
-    let pairing_enabled = {
-        let db = state
-            .db
-            .lock()
-            .expect("the lock of the database is not poisoned");
-        db::get_setting(&db, auth::PIN_SETTING_KEY)
-            .expect("the setting is read")
-            .is_some()
-    };
+    // The PIN of the server is not asked for any more (D2): the PIN belongs to the
+    // profile, and the client asks for it when the profile is installed.
+    //
+    // The old PIN of the server stays in the database as it is, and when it is there it is
+    // still checked when a client pairs, so a client of the old kind keeps working.
+    let pairing_enabled = true;
     Json(ServerInfo {
         server_id: state.server_id.clone(),
         name: state.name.clone(),
@@ -190,18 +195,17 @@ async fn pair(
         db::get_setting(&db, auth::PIN_SETTING_KEY).expect("the setting is read")
     };
 
-    let Some(hash) = hash else {
-        return fail(
-            StatusCode::FORBIDDEN,
-            PairError::PairingDisabled.to_string(),
-        );
-    };
-
-    let right = match auth::verify_pin(&request.pin, &hash) {
-        Ok(right) => right,
-        Err(e) => {
-            return fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
-        }
+    // There is no PIN of the server any more (D2). When the old PIN is still in the
+    // database, it is still checked, so a client of the old kind keeps working. When there
+    // is none, the pairing goes through: the gate of a profile is the PIN of the profile.
+    let right = match hash {
+        Some(hash) => match auth::verify_pin(&request.pin, &hash) {
+            Ok(right) => right,
+            Err(e) => {
+                return fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+            }
+        },
+        None => true,
     };
 
     if !right {
@@ -297,17 +301,33 @@ async fn profiles(
         return fail(StatusCode::UNAUTHORIZED, "the token was taken away");
     }
 
+    // Every profile comes back, the ones that are disabled too.
+    //
+    // A profile that is disabled cannot be installed on a client, and it cannot be used to
+    // print. But the client has to be able to say so when the person tries to install it,
+    // and it can only say that if the profile is in the list with `enabled` false. A
+    // profile that is not in the list at all would look like a profile that does not exist.
     let profiles = {
         let db = state
             .db
             .lock()
             .expect("the lock of the database is not poisoned");
-        db::list_enabled_profiles(&db).expect("the profiles are read")
+        db::list_profiles(&db).expect("the profiles are read")
     };
 
     let summaries: Vec<ProfileSummary> = profiles
         .into_iter()
-        .map(|p| ProfileSummary::new(p.id, p.name, PrinterStatus::Unknown, p.defaults))
+        .map(|p| {
+            ProfileSummary::with_state(
+                p.id,
+                p.name,
+                PrinterStatus::Unknown,
+                p.defaults,
+                p.enabled,
+                p.pin_hash.is_some(),
+                p.windows_printer,
+            )
+        })
         .collect();
 
     (
@@ -339,6 +359,121 @@ fn authenticate(state: &ServerState, headers: &axum::http::HeaderMap) -> Option<
         return None;
     }
     Some(client.id)
+}
+
+/// `GET /api/v1/profiles/{profile_id}/jobs`.
+///
+/// The jobs of a profile that are waiting. The tray of the client shows this, so a person
+/// sees how long the line is on the server of a profile.
+async fn profile_queue(
+    State(state): State<Arc<ServerState>>,
+    Path(profile_id): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    if authenticate(&state, &headers).is_none() {
+        return fail(StatusCode::UNAUTHORIZED, "there is no token in the request");
+    }
+
+    let profile = {
+        let db = state
+            .db
+            .lock()
+            .expect("the lock of the database is not poisoned");
+        db::get_profile(&db, &profile_id).ok().flatten()
+    };
+    let Some(profile) = profile else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            format!("the profile '{profile_id}' is not there"),
+        );
+    };
+
+    let jobs = {
+        let db = state
+            .db
+            .lock()
+            .expect("the lock of the database is not poisoned");
+        db::list_queued_jobs(&db, &profile_id).unwrap_or_default()
+    };
+
+    let out: Vec<serde_json::Value> = jobs
+        .iter()
+        .map(|job| {
+            serde_json::json!({
+                "job_id": job.id,
+                "state": job.state,
+                "doc_name": job.doc_name,
+                "created_at": job.created_at,
+            })
+        })
+        .collect();
+
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "profile_id": profile.id,
+            "profile_name": profile.name,
+            "enabled": profile.enabled,
+            "waiting": out.len(),
+            "jobs": out,
+        })),
+    )
+        .into_response()
+}
+
+/// `POST /api/v1/profiles/{profile_id}/check-pin`.
+///
+/// It says whether the PIN of the profile is the right one. The client asks this before it
+/// installs the printer of the profile, so a wrong PIN is said at once and not at the first
+/// print (D2).
+///
+/// The PIN of the profile goes in the header `X-Profile-Pin`. The PIN never comes back.
+async fn check_profile_pin(
+    State(state): State<Arc<ServerState>>,
+    Path(profile_id): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let Some(client_id) = authenticate(&state, &headers) else {
+        return fail(StatusCode::UNAUTHORIZED, "there is no token in the request");
+    };
+    let _ = client_id;
+
+    let profile = {
+        let db = state
+            .db
+            .lock()
+            .expect("the lock of the database is not poisoned");
+        db::get_profile(&db, &profile_id).ok().flatten()
+    };
+    let Some(profile) = profile else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            format!("the profile '{profile_id}' is not there"),
+        );
+    };
+
+    let Some(hash) = profile.pin_hash.as_deref() else {
+        // A profile without a PIN takes every job, so there is nothing to check.
+        return (StatusCode::OK, Json(serde_json::json!({ "ok": true, "has_pin": false })))
+            .into_response();
+    };
+
+    let given = headers
+        .get("x-profile-pin")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let right = match auth::verify_pin(given, hash) {
+        Ok(right) => right,
+        Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    };
+    if !right {
+        return fail(
+            StatusCode::UNAUTHORIZED,
+            format!("the PIN of the profile '{profile_id}' is wrong"),
+        );
+    }
+
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true, "has_pin": true }))).into_response()
 }
 
 /// `POST /api/v1/profiles/{profile_id}/jobs`.
@@ -410,6 +545,28 @@ async fn submit_job(
             StatusCode::FORBIDDEN,
             format!("the profile '{profile_id}' is turned off"),
         );
+    }
+
+    // The PIN of the profile is checked on every job (D2). The PIN belongs to the profile,
+    // not to the server, and it never comes back to the client: only its hash is kept.
+    //
+    // A profile without a PIN takes every job. A profile with a PIN takes only the jobs
+    // that carry the right PIN in the header `X-Profile-Pin`.
+    if let Some(hash) = profile.pin_hash.as_deref() {
+        let given = headers
+            .get("x-profile-pin")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        let right = match auth::verify_pin(given, hash) {
+            Ok(right) => right,
+            Err(e) => return fail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+        };
+        if !right {
+            return fail(
+                StatusCode::UNAUTHORIZED,
+                format!("the PIN of the profile '{profile_id}' is wrong"),
+            );
+        }
     }
 
     // The options of the profile are the ones that are used when the client asks for

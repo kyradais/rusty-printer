@@ -5,6 +5,7 @@ members = [
     "crates/rusty-ipp",
     "crates/rusty-server",
     "crates/rusty-client",
+    "crates/rusty-tray",
 ]
 
 [workspace.package]

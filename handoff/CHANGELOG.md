@@ -2,6 +2,50 @@
 
 Newest first. One entry per meaningful change.
 
+### S09/S10 — the dashboard and the tray of the server and of the client
+
+The program is not a program of a command line any more. It opens its dashboard in the
+browser of the person, and it puts an icon in the corner of the screen. The dashboard is
+the door to the program while it is open, and the icon is the door to the dashboard while
+the dashboard is closed. Closing the dashboard loses nothing: the profiles, the printers,
+the servers, the PINs and the line are all written down on the disk.
+
+**The server** (`http://127.0.0.1:47640/`):
+
+- a grid of the profiles, and a button to make one when there is none,
+- a profile has a name of its own, a printer of the machine, and a PIN that is not needed,
+- a printer cannot be the printer of two profiles, and the server says which profile has it,
+- a profile can be turned off and on, its printer can be changed, and it can be taken away,
+- the address of the machine of the server is on the dashboard, so the address to give to a
+  client is right there,
+- the tray has the list of the profiles, the number of the documents that wait for each of
+  them, a click that turns a profile off or on at once, a button for the dashboard and a
+  button to go out of the server for good.
+
+**The client** (`http://127.0.0.1:47641/`):
+
+- the address of a server is typed in, and the server is scanned,
+- a server that is not there says so, and it says how to check it,
+- a server that is there without a profile says so, and it says who to ask,
+- a server that is there with profiles shows them, and the PIN of a profile is asked for
+  when it has one,
+- the printer of a profile is named `[IP]-[ProfileName]-Rusty`, and it gets `-1`, `-2` and
+  so on when that name is taken already,
+- a profile that is turned off on the server cannot be installed, and the reason is said,
+- the printers that are installed are on the dashboard, with the line of each of them on the
+  server, and with the button to open the settings of the printer of Windows,
+- the tray has the profiles that are installed, the line of each of them, a click that opens
+  the settings of the printer of it, a button for the dashboard and a button to go out of
+  the client for good.
+
+**The new crate `rusty-tray`** holds the icon of the corner of the screen, so the server and
+the client share it. It is only made on Windows; on the other machines there is no icon and
+the dashboard is the only door.
+
+**What is proved:** `cargo build --workspace` and `cargo test --workspace` are green. The
+windows of the tray and the printers of Windows are not proved yet, because that needs a
+real Windows machine.
+
 ### S07 — the printer of the person: the documents of PC2 come out of a real printer of PC1
 
 Before, the documents of PC2 always came out of the printer of the test, that is a printer

@@ -176,6 +176,109 @@ pub async fn profiles_of(client: &ApiClient) -> Result<Vec<ProfileSummary>, Stri
     Ok(answer.profiles)
 }
 
+/// Ask the server whether the PIN of a profile is the right one.
+///
+/// It is asked before the printer of the profile is installed, so a wrong PIN is said at
+/// once and not at the first print.
+pub async fn check_profile_pin(
+    client: &ApiClient,
+    profile_id: &str,
+    pin: &str,
+) -> Result<bool, String> {
+    let (status, raw) = client
+        .call(
+            "POST",
+            &format!("/api/v1/profiles/{profile_id}/check-pin"),
+            None,
+            &[(crate::api_client::PROFILE_PIN_HEADER, pin.to_string())],
+        )
+        .await
+        .map_err(|e| format!("the PIN cannot be checked: {e}"))?;
+    if status == 401 {
+        return Ok(false);
+    }
+    if !(200..300).contains(&status) {
+        let text = String::from_utf8_lossy(&raw).to_string();
+        return Err(format!("the PIN cannot be checked: the server answered {status}: {text}"));
+    }
+    Ok(true)
+}
+
+/// The line of a profile on the server.
+///
+/// It says how many documents are waiting for that profile, and it says whether the profile
+/// is turned off on the server. A profile that is turned off cannot be used to print, and
+/// the person sees that in the dashboard and in the tray.
+pub async fn queue_of(client: &ApiClient, profile_id: &str) -> Result<ProfileQueue, String> {
+    let text = client
+        .call_json(
+            "GET",
+            &format!("/api/v1/profiles/{profile_id}/jobs"),
+            None,
+            &[],
+        )
+        .await
+        .map_err(|e| format!("the line of the profile cannot be read: {e}"))?;
+    let answer: ProfileQueue =
+        serde_json::from_str(&text).map_err(|e| format!("the answer is not right: {e}"))?;
+    Ok(answer)
+}
+
+/// The line of one profile on the server.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct ProfileQueue {
+    /// The identity of the profile.
+    pub profile_id: String,
+    /// The name of the profile.
+    pub profile_name: String,
+    /// Whether the profile is turned on on the server.
+    pub enabled: bool,
+    /// How many documents are waiting.
+    pub waiting: usize,
+}
+
+/// The host of an address, without the port.
+pub fn host_of(address: &str) -> String {
+    let (host, _) = split_address(address);
+    host
+}
+
+/// The name of the server in the configuration that a command uses.
+///
+/// It is the name that was given on the command line, or the default server, or the first
+/// one. It is the name the PIN of a profile is written down with, so it has to be the same
+/// name every time.
+pub fn server_name_of(config: &Config, named: Option<&str>) -> String {
+    match named {
+        Some(name) => name.to_string(),
+        None => config
+            .pick(None)
+            .map(|entry| entry.name.clone())
+            .unwrap_or_default(),
+    }
+}
+
+/// The name of the printer of a profile on this machine.
+///
+/// The name is `[IP]-[ProfileName]-Rusty`, for example `192.168.1.10-Kasir-Rusty` (D3).
+///
+/// When the name is taken already, it gets a number on the end: `-1`, `-2`, and so on.
+/// Windows refuses two printers with the same name, so the number is what makes the second
+/// one possible at all.
+pub fn printer_name_for(ip: &str, profile_name: &str, taken: &[String]) -> String {
+    let base = format!("{ip}-{profile_name}-Rusty");
+    if !taken.iter().any(|name| name.eq_ignore_ascii_case(&base)) {
+        return base;
+    }
+    for number in 1..1000 {
+        let candidate = format!("{base}-{number}");
+        if !taken.iter().any(|name| name.eq_ignore_ascii_case(&candidate)) {
+            return candidate;
+        }
+    }
+    format!("{base}-{}", crate::installer::PRINTER_NAME_PREFIX.len())
+}
+
 /// Install the printer of a profile.
 ///
 /// The printer appears in *Printers & scanners* (Windows 11) and in *Devices and Printers*
@@ -233,9 +336,47 @@ pub async fn install_profile(args: &[String]) -> Result<(), String> {
             )
         })?;
 
+    // A profile that is turned off on the server cannot be installed (D1). It is still
+    // found, and it is still in the list, and it says why it cannot be installed.
+    if !profile.enabled {
+        return Err(format!(
+            "the profile '{}' is turned off on the server '{}'. It cannot be installed until the admin of the server turns it on.",
+            profile.name, server
+        ));
+    }
+
+    // The PIN of the profile is asked for when the profile is installed (D2). A profile
+    // without a PIN is installed without asking anything.
+    let pin = if profile.has_pin {
+        let given = match option(args, "--pin") {
+            Some(pin) => pin.trim().to_string(),
+            None => {
+                return Err(format!(
+                    "the profile '{}' has a PIN. Give it with --pin.",
+                    profile.name
+                ))
+            }
+        };
+        // The server is asked whether the PIN is the right one, so a wrong PIN is said at
+        // once and not at the first print.
+        let ok = check_profile_pin(&client, &profile.id, &given).await?;
+        if !ok {
+            return Err(format!("the PIN of the profile '{}' is wrong.", profile.name));
+        }
+        Some(given)
+    } else {
+        None
+    };
+
+    // The name of the printer is `[IP]-[ProfileName]-Rusty`, and it gets a number on the
+    // end when that name is taken already.
+    let taken: Vec<String> = installer::list()
+        .map(|printers| printers.into_iter().map(|p| p.name).collect())
+        .unwrap_or_default();
+    let ip = host_of(&server);
     let printer_name = match option(args, "--name") {
         Some(name) => name,
-        None => installer::printer_name(&profile.name),
+        None => printer_name_for(&ip, &profile.name, &taken),
     };
 
     let root = spool_root(args);
@@ -252,6 +393,19 @@ pub async fn install_profile(args: &[String]) -> Result<(), String> {
         &made.port,
     ));
     installed::save(&installed_path, &list)?;
+
+    // The PIN of the profile is written down, so the service can send it with every job of
+    // that profile. The file of the configuration is for the service account only.
+    let mut config = config::load(&path)?;
+    let server_name = server_name_of(&config, named);
+    if let Some(pin) = pin {
+        config.put_pin(config::ProfilePin::new(
+            server_name.clone(),
+            &profile.id,
+            &pin,
+        ));
+        config::save(&path, &config)?;
+    }
 
     println!(
         "the printer '{}' is installed for the profile '{}' of the server '{}'",
@@ -421,7 +575,10 @@ pub async fn service_run(args: &[String]) -> Result<(), String> {
         }
     }
 
-    let watched = watched_profiles(&profiles);
+    let mut watched = watched_profiles(&profiles);
+    // The PIN of every profile is put in the profile that is watched, so the uploader can
+    // send it with every job of that profile (D2).
+    crate::service::put_pins(&mut watched, &config.pins);
     let mut watcher = WatcherLoop::new(root, watched, DEFAULT_POLL);
     for (profile_id, client) in clients {
         watcher.set_client(profile_id, client);

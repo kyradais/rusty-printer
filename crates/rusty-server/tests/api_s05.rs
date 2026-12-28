@@ -94,6 +94,7 @@ impl TestServer {
             material,
             api::Limits::default(),
             queue,
+            47631,
         ));
 
         let app = api::router(state.clone()).layer(MockConnectInfo(client()));
@@ -200,6 +201,7 @@ impl TestServer {
                 enabled: true,
                 defaults: PrintOptions::default(),
                 created_at: api::now(),
+                pin_hash: None,
             },
         )
         .expect("the profile is written");
@@ -332,8 +334,9 @@ async fn the_jobs_of_a_profile_are_printed_in_the_order_they_came_in() {
 #[tokio::test]
 async fn the_jobs_of_two_profiles_are_printed_at_the_same_time() {
     let server = TestServer::with_pin("123456");
-    server.add_profile("profile-1", "Kasir", "Fake Printer");
-    server.add_profile("profile-2", "Struk", "Fake Printer");
+    // A printer belongs to one profile only, so the two profiles get their own printers.
+    server.add_profile("profile-1", "Kasir", "Fake Printer 1");
+    server.add_profile("profile-2", "Struk", "Fake Printer 2");
     let token = server.pair("123456").await;
 
     server.submit(&token, "profile-1", &pdf(), None).await;

@@ -27,6 +27,11 @@ pub struct Profile {
     pub defaults: PrintOptions,
     /// When the profile was made.
     pub created_at: String,
+    /// The hash of the PIN of the profile.
+    ///
+    /// It is empty when the profile has no PIN. The PIN itself is never written down, only
+    /// its hash, and the hash is not the PIN either, so the PIN cannot be found out of it.
+    pub pin_hash: Option<String>,
 }
 
 /// One job of the queue.
@@ -222,6 +227,36 @@ pub fn migrate(connection: &Connection) -> DbResult<()> {
         "not_before",
         "INTEGER NOT NULL DEFAULT 0",
     )?;
+
+    // The PIN of a profile. The PIN of the server stays in the settings table, so an old
+    // client keeps working, but nothing asks for it any more.
+    add_column_if_missing(connection, "profiles", "pin_hash", "TEXT")?;
+
+    // The name of a profile cannot be the name of another profile, and the printer of a
+    // profile cannot be the printer of another profile.
+    //
+    // The comparison is without the case, because the names of Windows are without the case
+    // too: a printer called 'Canon' and a printer called 'canon' are the same printer to
+    // Windows.
+    //
+    // The index is made with a partial index that leaves out the profiles that are gone, so
+    // a name that was used can be used again after the profile was deleted.
+    //
+    // A database that was made before this can hold two profiles with the same name, and
+    // then the index cannot be made. That is not a fault that stops the server: the index is
+    // simply not made, the check of the name is done in the code of the API, and the server
+    // says so in the log.
+    for statement in [
+        "CREATE UNIQUE INDEX IF NOT EXISTS profiles_name_unique ON profiles (name COLLATE NOCASE)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS profiles_printer_unique ON profiles (windows_printer COLLATE NOCASE)",
+    ] {
+        if let Err(error) = connection.execute_batch(statement) {
+            // The index is not made. The uniqueness is checked in the code of the API.
+            eprintln!(
+                "rusty-server: the index of the profiles could not be made: {error}. The names and the printers are checked in the code instead."
+            );
+        }
+    }
     Ok(())
 }
 
@@ -258,8 +293,8 @@ fn add_column_if_missing(
 pub fn insert_profile(connection: &Connection, profile: &Profile) -> DbResult<()> {
     connection
         .execute(
-            "INSERT INTO profiles (id, name, windows_printer, enabled, defaults_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO profiles (id, name, windows_printer, enabled, defaults_json, created_at, pin_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             rusqlite::params![
                 profile.id,
                 profile.name,
@@ -267,6 +302,7 @@ pub fn insert_profile(connection: &Connection, profile: &Profile) -> DbResult<()
                 profile.enabled as i64,
                 serde_json::to_string(&profile.defaults).ok(),
                 profile.created_at,
+                profile.pin_hash,
             ],
         )
         .map_err(|e| DbError::Query(e.to_string()))?;
@@ -278,13 +314,14 @@ pub fn update_profile(connection: &Connection, profile: &Profile) -> DbResult<()
     let changed = connection
         .execute(
             "UPDATE profiles SET name = ?2, windows_printer = ?3, enabled = ?4,
-                    defaults_json = ?5 WHERE id = ?1",
+                    defaults_json = ?5, pin_hash = ?6 WHERE id = ?1",
             rusqlite::params![
                 profile.id,
                 profile.name,
                 profile.windows_printer,
                 profile.enabled as i64,
                 serde_json::to_string(&profile.defaults).ok(),
+                profile.pin_hash,
             ],
         )
         .map_err(|e| DbError::Query(e.to_string()))?;
@@ -309,7 +346,7 @@ pub fn delete_profile(connection: &Connection, id: &str) -> DbResult<()> {
 pub fn get_profile(connection: &Connection, id: &str) -> DbResult<Option<Profile>> {
     let mut statement = connection
         .prepare(
-            "SELECT id, name, windows_printer, enabled, defaults_json, created_at
+            "SELECT id, name, windows_printer, enabled, defaults_json, created_at, pin_hash
              FROM profiles WHERE id = ?1",
         )
         .map_err(|e| DbError::Query(e.to_string()))?;
@@ -324,7 +361,7 @@ pub fn get_profile(connection: &Connection, id: &str) -> DbResult<Option<Profile
 pub fn list_profiles(connection: &Connection) -> DbResult<Vec<Profile>> {
     let mut statement = connection
         .prepare(
-            "SELECT id, name, windows_printer, enabled, defaults_json, created_at
+            "SELECT id, name, windows_printer, enabled, defaults_json, created_at, pin_hash
              FROM profiles ORDER BY created_at, name",
         )
         .map_err(|e| DbError::Query(e.to_string()))?;
@@ -359,6 +396,7 @@ fn row_to_profile(row: &rusqlite::Row<'_>) -> rusqlite::Result<Profile> {
         enabled: row.get::<_, i64>(3)? != 0,
         defaults,
         created_at: row.get(5)?,
+        pin_hash: row.get(6)?,
     })
 }
 
@@ -853,6 +891,7 @@ mod tests {
             enabled: true,
             defaults: PrintOptions::default(),
             created_at: "2026-12-17T00:00:00Z".to_string(),
+            pin_hash: None,
         }
     }
 
@@ -900,6 +939,10 @@ mod tests {
         insert_profile(&connection, &on).expect("the profile goes in");
         on.id = "p2".into();
         on.enabled = false;
+        // A name and a printer belong to one profile only, so the second profile gets its
+        // own name and its own printer.
+        on.name = "Struk".to_string();
+        on.windows_printer = "EPSON L360 Series".to_string();
         insert_profile(&connection, &on).expect("the profile goes in");
 
         assert_eq!(list_profiles(&connection).expect("read").len(), 2);

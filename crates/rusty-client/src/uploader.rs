@@ -17,7 +17,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::api_client::{ApiClient, ApiError, DOC_NAME_HEADER, OPTIONS_HEADER};
+use crate::api_client::{ApiClient, ApiError, DOC_NAME_HEADER, OPTIONS_HEADER, PROFILE_PIN_HEADER};
 use rusty_proto::options::PrintOptions;
 
 /// How many times a document is tried before it is put aside.
@@ -98,6 +98,20 @@ pub async fn send(
     document: &Path,
     options: &PrintOptions,
 ) -> Result<Sent, UploadError> {
+    send_with_pin(client, profile_id, document, options, None).await
+}
+
+/// Send one document to the server, under a profile, with the PIN of that profile.
+///
+/// The PIN of the profile goes in the header `x-profile-pin`, and the server checks it on
+/// every job. A profile without a PIN takes every job, so the header is left out then.
+pub async fn send_with_pin(
+    client: &ApiClient,
+    profile_id: &str,
+    document: &Path,
+    options: &PrintOptions,
+    pin: Option<&str>,
+) -> Result<Sent, UploadError> {
     let body = std::fs::read(document)
         .map_err(|e| UploadError::Local(format!("'{}' cannot be read: {e}", document.display())))?;
     if !body.starts_with(b"%PDF") {
@@ -111,16 +125,23 @@ pub async fn send(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "document.pdf".to_string());
 
+    let mut headers = vec![
+        ("content-type", "application/pdf".to_string()),
+        (OPTIONS_HEADER, options_text),
+        (DOC_NAME_HEADER, name),
+    ];
+    if let Some(pin) = pin {
+        if !pin.is_empty() {
+            headers.push((PROFILE_PIN_HEADER, pin.to_string()));
+        }
+    }
+
     let (status, raw) = client
         .call(
             "POST",
             &format!("/api/v1/profiles/{profile_id}/jobs"),
             Some(body),
-            &[
-                ("content-type", "application/pdf".to_string()),
-                (OPTIONS_HEADER, options_text),
-                (DOC_NAME_HEADER, name),
-            ],
+            &headers,
         )
         .await
         .map_err(classify)?;

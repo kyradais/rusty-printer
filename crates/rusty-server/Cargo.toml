@@ -38,6 +38,7 @@ base64 = "0.22"
 hex = "0.4"
 toml = { version = "0.9", features = ["serde"] }
 getifaddrs = "0.6"
+rusty-tray = { version = "0.1.0", path = "../rusty-tray" }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

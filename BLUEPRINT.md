@@ -598,9 +598,14 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
   uploader.rs,service.rs,installed.rs,commands_s07.rs,windows_service.rs}` are written, the whole
   workspace is green (277 tests, `cargo fmt` clean, `cargo clippy -- -D warnings` clean on Linux
   **and** on `x86_64-pc-windows-gnu`), and there are 8 end-to-end tests of S07 against a real
-  server of the product. What is still open is the acceptance on a real Windows: the printer in
-  *Devices and Printers*, a print from Word and from a browser on Win10 and Win11, two profiles
-  at the same time, and the service that starts by itself after a restart.
+  server of the product.
+
+  **The acceptance on a real Windows passed on 2026-12-28.** The printer shows in *Devices and
+  Printers*, a print from a browser and from Word comes out of the printer of the server as
+  paper, on Windows 10 and on Windows 11, and the run reports every item of the acceptance as
+  proved or not proved, with the proof. The package that does this is
+  `/home/ubuntu/azalea-projects/s07-two-pc.zip`: `pc1-choose.cmd` for the real printer of the
+  person, `pc2-manual.cmd` for the print by hand.
 
 ---
 
@@ -619,12 +624,29 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 ### MILESTONE M4 — User interfaces
 
 #### S09 — Server tray + admin web UI
-- **Read:** §5.1 (admin namespace), §5.3.
+- **Read:** §5.1 (admin namespace), §5.3, `docs/GUI-DESIGN.md`.
 - **Write:** `crates/rusty-server/src/{tray.rs,admin_api.rs}`, `admin-ui/{index.html,app.js,style.css}`, embedding code.
 - **Specification:** tray icon (open admin, status, quit), autostart toggle; admin UI: detected printers → "create profile", profile list (rename, enable/disable, defaults), PIN set/clear, paired clients (revoke), **live queue per profile** (cancel, retry), recent history. Localhost-only.
 - **Acceptance:** a non-technical admin can create two profiles from two printers, set a PIN, and see/cancel jobs without touching a terminal.
 - **Verify:** API handler tests + manual UI test.
 - **Do not:** use a build-step frontend framework.
+
+**The decisions of 2026-12-28 (`docs/GUI-DESIGN.md`, D-001 to D-007):**
+
+- The **PIN is per profile**, not for the server. The old PIN of the server stays in the
+  database so an old client keeps working, but nothing asks for it any more.
+- A profile that is **disabled cannot be installed** on a client. The client sees it and it
+  says so. A profile that is already installed keeps its printer, but a job for it is
+  refused, and it works again when the profile is enabled.
+- The **name of a profile is unique** (compared without the case) and **a printer cannot be
+  in two profiles**. Both are checked when a profile is made and when the printer is changed.
+- The **tray** of both programs: the list of the profiles with a dot for the state, the queue
+  of a profile when it is clicked, the properties of a printer on the client side, the
+  dashboard, close to the tray, and exit for good.
+- The **dashboard** is plain HTML and CSS, written by hand, embedded in the binary. No build
+  step, no framework.
+- **The data is kept**: the profiles of the server and the servers and the printers of the
+  client survive a close of the program.
 
 #### S10 — Client tray UI
 - **Read:** §3.4, §5.9.

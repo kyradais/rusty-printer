@@ -62,12 +62,28 @@ pub struct ProfileSummary {
     pub printer_status: String,
     /// The options that a job gets when the client asks for nothing in particular.
     pub defaults: PrintOptions,
+    /// Whether the profile is enabled on the server.
+    ///
+    /// A profile that is disabled is still in the list, so a client can say so when the
+    /// person tries to install it. It cannot be used to print, and it is not printed on
+    /// while it is disabled.
+    pub enabled: bool,
+    /// Whether the profile has a PIN.
+    ///
+    /// The PIN itself never comes back to a client. The client asks the person for it when
+    /// the profile is installed, and it sends it with every job.
+    pub has_pin: bool,
+    /// The name of the Windows printer behind the profile.
+    pub printer_name: String,
 }
 
 /// The answer of `GET /api/v1/profiles`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProfilesResponse {
-    /// The profiles that are enabled.
+    /// The profiles of the server.
+    ///
+    /// The profiles that are disabled are in here too, with `enabled` false, so a client can
+    /// say that a profile cannot be used instead of saying that it does not exist.
     pub profiles: Vec<ProfileSummary>,
 }
 
@@ -146,6 +162,33 @@ impl ProfileSummary {
             name: name.into(),
             printer_status: printer_status.as_str().to_string(),
             defaults,
+            enabled: true,
+            has_pin: false,
+            printer_name: String::new(),
+        }
+    }
+
+    /// Make a summary of a profile that has everything.
+    ///
+    /// The three fields that came later are there: whether the profile is enabled, whether it
+    /// has a PIN, and the name of the printer behind it.
+    pub fn with_state(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        printer_status: PrinterStatus,
+        defaults: PrintOptions,
+        enabled: bool,
+        has_pin: bool,
+        printer_name: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            printer_status: printer_status.as_str().to_string(),
+            defaults,
+            enabled,
+            has_pin,
+            printer_name: printer_name.into(),
         }
     }
 }
