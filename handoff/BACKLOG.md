@@ -15,8 +15,8 @@ Priority: P0 (critical) P1 P2 P3
 | BL-007 | FEATURE | P1 | Client core (CLI): discover, pair, upload | S06 | DONE | Hermes Agent | 2026-12-17 |
 | BL-008 | FEATURE | P1 | Client service: the spool watcher + the printer install | S07 | DONE | Hermes Agent | 2026-12-28 |
 | BL-009 | FEATURE | P2 | Events, queue position, notifications, cancel | S08 | PROPOSED | - | 2026-12-16 |
-| BL-010 | FEATURE | P2 | Server tray + admin web UI | S09 | IN-PROGRESS | Hermes Agent | 2026-12-28 |
-| BL-011 | FEATURE | P2 | Client tray UI | S10 | PROPOSED | - | 2026-12-16 |
+| BL-010 | FEATURE | P2 | Server tray + admin web UI | S09 | DONE | Hermes Agent | 2026-12-28 |
+| BL-011 | FEATURE | P2 | Client tray UI | S10 | DONE | Hermes Agent | 2026-12-28 |
 | BL-012 | FEATURE | P3 | Installers & autostart | S11 | PROPOSED | - | 2026-12-16 |
 | BL-013 | FEATURE | P3 | End-to-end test matrix & docs | S12 | PROPOSED | - | 2026-12-16 |
 | BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray | S02b | DONE | Hermes Agent | 2026-12-16 |

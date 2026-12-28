@@ -1,0 +1,88 @@
+# Rusty Printer
+
+The program that prints from one machine on a printer of another machine.
+
+There are two programs in two zips. There is no installer, and nothing has to be installed:
+take the zip out, take it apart in any folder, and run the exe.
+
+## The server
+
+`rusty-printer-server.zip` holds `rusty-server.exe`.
+
+Run it on the machine that has the printer. It opens its dashboard in the browser, and it
+puts an icon in the corner of the screen.
+
+The dashboard is on `http://127.0.0.1:47640/`. The dashboard of the server:
+
+- makes a profile: a name of its own, the printer of the machine that does the printing,
+  and a PIN that is not needed,
+- turns a profile off and on, changes the printer of a profile, and takes a profile away,
+- shows the address of the machine of the server, which is the address the clients need,
+- shows the list of the printers of the machine.
+
+A printer cannot be the printer of two profiles, and two profiles cannot have the same name.
+The server says so when it is asked for something that cannot be.
+
+The icon in the corner of the screen has the list of the profiles, the number of the
+documents that wait for each of them, a click that turns a profile off or on at once, a
+button for the dashboard and a button to go out of the server for good.
+
+## The client
+
+`rusty-printer-client.zip` holds `rusty-client.exe`.
+
+Run it on the machine that prints. It opens its dashboard in the browser, and it puts an
+icon in the corner of the screen.
+
+The dashboard is on `http://127.0.0.1:47641/`. The dashboard of the client:
+
+- takes the address of a server and scans it,
+- says so when the server is not there, and says how to check it,
+- says so when the server is there but has no profile yet,
+- shows the profiles of the server, and asks for the PIN of a profile when it has one,
+- installs a profile as a printer of Windows, named `[IP]-[ProfileName]-Rusty`,
+- takes a profile away, and the printer of it goes away with it,
+- opens the settings of the printer of a profile: the quality, the gray, the two sides and
+  the rest of what Windows has.
+
+A profile that is turned off on the server is still found and still shown, and it cannot be
+installed. When the admin of the server turns it on, it can be installed, and it can be
+used to print.
+
+The icon in the corner of the screen has the profiles that are installed on this machine,
+the number of the documents that wait for each of them on the server, a click that opens
+the settings of the printer of it, a button for the dashboard and a button to go out of the
+client for good.
+
+## What is written down, and where
+
+The program does not keep anything in its memory only. Everything is written down, and it
+is read back the next time, so the dashboard can be closed and opened again as often as
+the person wants, and the printers keep working.
+
+The server writes its profiles in the folder of the user:
+
+- `%LOCALAPPDATA%\rusty-printer\server\`
+
+The client writes its servers, its PINs and its printers in the folder of the user:
+
+- `%LOCALAPPDATA%\rusty-printer\client\`
+
+## The printer on the client
+
+The printer of a profile is made on the client, and it is not a printer of the server: it
+is a printer of the client that sends the document to the server.
+
+The name of it is `[IP]-[ProfileName]-Rusty`. When that name is taken already, it gets a
+number on the end: `-1`, `-2`, and so on.
+
+The port of the printer is made by the program too, and it goes away with the printer.
+
+## The firewall
+
+The server listens on the port 47631. When the program asks the Windows for the firewall,
+let it in. Without that, the client cannot reach the server.
+
+## The word of the end
+
+The icon of the corner of the screen and the two dashboards are only made on Windows.

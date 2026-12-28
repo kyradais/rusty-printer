@@ -1,6 +1,42 @@
-# CHANGELOG
+### The two portable packages, and what was proved
 
-Newest first. One entry per meaningful change.
+The two zips are built by `tools/s09/make-package.sh`. There is no installer in them: the
+person takes the zip out, takes it apart in any folder and runs the exe.
+
+- `rusty-printer-server.zip` — 3235311 bytes —
+  sha256 `625d60976ff74fbfff4939ccc709abbf8d0a6fd63ba140469e815dd95ea84a86`
+- `rusty-printer-client.zip` — 2081622 bytes —
+  sha256 `8bd646ff08df011e2fad586f0080d60d33b11dde36bf9c392247a66f506af6c2`
+
+Each zip holds one exe and one readme. The exe needs nothing of the outside: the only
+libraries it wants are the ones of Windows itself.
+
+**What was proved on a real run of the program:**
+
+- the server starts, and the dashboard is on `http://127.0.0.1:47640/`,
+- the dashboard shows the address of the machine (`10.0.0.95`),
+- a profile is made with a name, a printer and a PIN, and the PIN is never given back,
+- a name that is taken gets the number on the end (`Kasir` and `Kasir-1`),
+- a printer that is used by a profile is refused for another profile,
+- a profile is turned off and on again, and the line of it is seen,
+- the client pairs with the server, and the profiles of the server are seen,
+- a profile that is turned off on the server is still found, and it says why it cannot be
+  installed,
+- the PIN of a profile is checked when the profile is installed, and the wrong PIN is
+  refused,
+- the PIN of a profile is checked again on every job, and a job without the PIN is
+  refused with 401,
+- the client scans a server that is not there, and it says how to check it,
+- the client scans a server that is there, and it shows the profiles of it,
+- both dashboards are looked at in a browser, and they are whole and clean.
+
+**A bug that was found and fixed:** the window of the PIN of the client did not go away
+when it was closed. The reason was that the CSS of the window said `display: grid`, and
+that won over the `hidden` of the element. The rule `[hidden] { display: none !important; }`
+was added to the CSS of the client.
+
+**What is not proved yet:** the icon of the corner of the screen and the printers of
+Windows need a real Windows machine.
 
 ### S09/S10 — the dashboard and the tray of the server and of the client
 

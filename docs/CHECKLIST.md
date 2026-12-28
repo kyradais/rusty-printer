@@ -24,8 +24,8 @@ Date: 2026-12-17.
 | **S06** | **the client core: discover, pair, upload** | **DONE and PASSED on two machines** |
 | S07 | the client service, the spool watcher, the printer install | **CODE DONE, green.** The acceptance on a real Windows is open |
 | S08 | the events, the notifications, the cancel | PROPOSED |
-| S09 | the server tray and the admin UI | PROPOSED |
-| S10 | the client tray | PROPOSED |
+| S09 | the server tray and the admin UI | DONE |
+| S10 | the client tray | DONE |
 | S11 | the installers and the autostart | PROPOSED |
 | S12 | the test matrix and the docs | PROPOSED |
 

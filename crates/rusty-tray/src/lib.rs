@@ -201,8 +201,26 @@ fn tray_loop(
     refresh: Receiver<()>,
     title: String,
 ) {
-    use muda::{Menu, MenuEvent};
+    use muda::MenuEvent;
     use tray_icon::{MouseButton, TrayIconBuilder, TrayIconEvent};
+
+    // The icon is made once, and it lives as long as the program. The menu of it is put
+    // again and again, and the icon itself is never made again, so it does not blink and
+    // it does not go away.
+    let mut builder = TrayIconBuilder::new()
+        .with_tooltip(title.clone())
+        .with_menu_on_left_click(false)
+        .with_menu_on_right_click(true);
+    if let Some(icon) = icon_data() {
+        builder = builder.with_icon(icon);
+    }
+    let tray = match builder.build() {
+        Ok(tray) => tray,
+        Err(error) => {
+            eprintln!("the icon of the tray cannot be made: {error}");
+            return;
+        }
+    };
 
     loop {
         // The state of the menu is read, and the menu is made out of it.
@@ -218,22 +236,8 @@ fn tray_loop(
                 return;
             }
         };
-
-        let mut builder = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
-            .with_tooltip(title.clone())
-            .with_menu_on_left_click(false)
-            .with_menu_on_right_click(true);
-        if let Some(icon) = icon_data() {
-            builder = builder.with_icon(icon);
-        }
-        let tray = match builder.build() {
-            Ok(tray) => tray,
-            Err(error) => {
-                eprintln!("the icon of the tray cannot be made: {error}");
-                return;
-            }
-        };
+        // The menu of the icon is put again. The icon stays where it is.
+        tray.set_menu(Some(Box::new(menu)));
 
         // The loop of the messages of Windows. A click on the icon on the left opens the
         // dashboard.
@@ -264,18 +268,44 @@ fn tray_loop(
                 } else if id == ID_EXIT {
                     let _ = actions.send(TrayAction::Exit);
                 } else if let Some(rest) = id.strip_prefix(ID_PROFILE) {
-                    // The rest is the identity of the profile, and then the name of it.
-                    let mut parts = rest.splitn(2, '|');
-                    let profile_id = parts.next().unwrap_or_default().to_string();
-                    let profile_name = parts.next().unwrap_or_default().to_string();
+                    // The rest is the identity of the profile, in the way of a hex.
+                    let profile_id = decode_id(rest);
                     let _ = actions.send(TrayAction::ToggleProfile {
                         id: profile_id,
-                        name: profile_name,
+                        name: String::new(),
                     });
                 }
             }
         }
     }
+}
+
+/// The identity of a profile, in the way of a hex.
+///
+/// The identity of a profile is a number, and it is written out of the letters of the hex,
+/// so it never holds a character that would break the reading of the ID of the item.
+#[cfg(windows)]
+fn encode_id(id: &str) -> String {
+    id.bytes()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+/// The identity of a profile, out of the way of a hex.
+#[cfg(windows)]
+fn decode_id(hex: &str) -> String {
+    let mut out = Vec::new();
+    let bytes = hex.as_bytes();
+    let mut index = 0;
+    while index + 1 < bytes.len() {
+        let text = &hex[index..index + 2];
+        if let Ok(byte) = u8::from_str_radix(text, 16) {
+            out.push(byte);
+        }
+        index += 2;
+    }
+    String::from_utf8_lossy(&out).to_string()
 }
 
 /// Make the menu of the tray out of the profiles.
@@ -294,7 +324,9 @@ fn build_menu(profiles: &[TrayProfile]) -> Result<muda::Menu, String> {
             format!("{}  (off)", profile.name)
         };
         // The ID of the item says which profile it is about, so the click knows it too.
-        let id = format!("{ID_PROFILE}{}|{}", profile.id, profile.name);
+        // The identity of the profile is put in it, and it is put in the way of a hex, so
+        // a name with any character in it cannot break the reading of it.
+        let id = format!("{ID_PROFILE}{}", encode_id(&profile.id));
         let item = MenuItem::with_id(id, text, true, None);
         profile_items.push(item);
     }

@@ -60,8 +60,8 @@ pub fn spawn(state: Arc<ServerState>, dashboard: &str) -> Result<Arc<Tray>, Stri
                         .output();
                     std::process::exit(0);
                 }
-                TrayAction::ToggleProfile { id, name } => {
-                    toggle(&state_for_clicks, &id, &name);
+                TrayAction::ToggleProfile { id, .. } => {
+                    toggle(&state_for_clicks, &id);
                 }
             }
         }
@@ -96,12 +96,16 @@ fn profiles_for_tray(state: &Arc<ServerState>) -> Vec<TrayProfile> {
 }
 
 /// Turn a profile off, or on.
-fn toggle(state: &Arc<ServerState>, id: &str, name: &str) {
+///
+/// The name of the profile is looked for in the database, because the tray only knows the
+/// identity of it.
+fn toggle(state: &Arc<ServerState>, id: &str) {
     let db = state.db.lock().expect("the lock of the database is not poisoned");
     let Some(mut profile) = db::get_profile(&db, id).ok().flatten() else {
         eprintln!("rusty-server: the profile '{id}' is not there any more");
         return;
     };
+    let name = profile.name.clone();
     profile.enabled = !profile.enabled;
     match db::update_profile(&db, &profile) {
         Ok(()) => {

@@ -49,10 +49,15 @@ pub fn spawn(state: Arc<ControlState>, dashboard: &str) -> Result<Arc<Tray>, Str
                     println!("rusty-client: the tray says to go out. The client goes out.");
                     std::process::exit(0);
                 }
-                TrayAction::ToggleProfile { id, name } => {
+                TrayAction::ToggleProfile { id, .. } => {
                     // In the client, a click on a profile opens the properties of its
                     // printer. There is no on and off in the client, because the on and off
                     // of a profile belongs to the server.
+                    //
+                    // The name of the printer is looked for in the list of the printers
+                    // that are installed, because the tray only knows the identity of the
+                    // profile.
+                    let name = printer_name_of(&state_for_clicks, &id);
                     println!("rusty-client: the properties of '{name}' are opened.");
                     if let Err(error) = open_properties_of(&state_for_clicks, &id) {
                         eprintln!("rusty-client: the properties of '{name}' cannot be opened: {error}");
@@ -164,6 +169,17 @@ fn profiles_for_tray(state: &Arc<ControlState>) -> Vec<TrayProfile> {
             }
         })
         .collect()
+}
+
+/// The name of the printer of a profile that is installed.
+fn printer_name_of(state: &Arc<ControlState>, profile_id: &str) -> String {
+    let installed = installed::load(&state.installed_path).unwrap_or_default();
+    installed
+        .printers
+        .iter()
+        .find(|printer| printer.profile_id == profile_id)
+        .map(|printer| printer.printer_name.clone())
+        .unwrap_or_else(|| profile_id.to_string())
 }
 
 /// Open the properties of the printer of a profile.

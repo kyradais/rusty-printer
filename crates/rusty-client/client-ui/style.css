@@ -184,6 +184,10 @@ input::placeholder { color: #6b7688; }
 .empty { color: var(--muted); font-size: 13px; padding: 8px 2px; }
 
 /* ---------- modal ---------- */
+/* The `hidden` of the element has to win over the display of it, or the modal stays
+   there when it is closed. */
+[hidden] { display: none !important; }
+
 .modal-back {
   position: fixed; inset: 0; z-index: 50;
   background: rgba(4, 7, 14, 0.7); backdrop-filter: blur(6px);
