@@ -1,13 +1,41 @@
+# CHANGELOG
+
+Newest first. One entry per meaningful change.
+
+### When the exe is opened with the mouse
+
+A person who takes the zip, takes it apart and opens the exe with the mouse wants the
+program to run. Four things stopped that, and all four are fixed.
+
+**The exe closed right away.** Without a word on the command line, both programs printed
+the text of their help and went out. The window of the console was there for a moment and
+then it was gone, and the person was left with nothing. Now the server starts when the exe
+is opened, and the client opens its dashboard.
+
+**The dashboard did not open when the icon of the tray could not be made.** The browser was
+opened only when the tray came up, and the tray can fail. Now the browser is opened in any
+case, and the tray is the small extra.
+
+**The folder of the program data could not be made.** `%ProgramData%` belongs to the
+administrator, and a person who opens an exe is not an administrator most of the time. The
+folder of the user is used then, and the server says where it keeps its data.
+
+**There was nowhere to read the reason.** Now there is a log file: `rusty-printer.log` in
+the folder of the data. Every fault is written in it.
+
+The four were found because the exes were run under Wine, and the way they behave with the
+mouse was looked at.
+
 ### The two portable packages, and what was proved
 
 The two zips are built by `tools/s09/make-package.sh`. There is no installer in them: the
 person takes the zip out, takes it apart in any folder and runs the exe.
 
-- `rusty-printer-server.zip` — 13734353 bytes —
-  sha256 `45f98aa0f4f86e6ac215bcd22a46becda77466d533c0f7959a1b78c64f8a00af`
+- `rusty-printer-server.zip` — 13738343 bytes —
+  sha256 `efd60ab280dd26954ce2e28cdc38e90678cd8acd51339f9fff1b8f0775045344`
   (`rusty-server.exe`, `SumatraPDF.exe`, `SumatraPDF-LICENSE.txt`, `README-WINDOWS.md`)
-- `rusty-printer-client.zip` — 2081847 bytes —
-  sha256 `68ec32e8a109f8c9b83d7784a9a52edddb78519bc0ad89bcef99582cee4039ee`
+- `rusty-printer-client.zip` — 2084631 bytes —
+  sha256 `2c673216bb229d40842cedff138f8687313e0a1af9d29178c8515e23ed07157a`
   (`rusty-client.exe`, `README-WINDOWS.md`)
 
 The exe needs nothing of the outside: the only libraries it wants are the ones of Windows

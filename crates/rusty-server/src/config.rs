@@ -98,7 +98,25 @@ impl Config {
 /// On Windows that is `%ProgramData%\rusty-printer`, because the server runs as a service and
 /// needs a place that every account of the machine can read. Everywhere else it is
 /// `$XDG_DATA_HOME/rusty-printer`, and it falls back to `~/.local/share/rusty-printer`.
+///
+/// The folder of the program data belongs to the administrator. A person who takes the zip
+/// and opens the exe is not an administrator most of the time, and the folder cannot be made
+/// then. So the folder of the user is used then, and the server says where it keeps its
+/// data, so a person knows.
 pub fn default_data_dir() -> PathBuf {
+    let wanted = preferred_data_dir();
+    if is_writable_dir(&wanted) {
+        return wanted;
+    }
+    let fallback = user_data_dir();
+    if is_writable_dir(&fallback) {
+        return fallback;
+    }
+    wanted
+}
+
+/// The folder of the program data, the one that is wanted first.
+fn preferred_data_dir() -> PathBuf {
     if cfg!(windows) {
         if let Ok(program_data) = std::env::var("ProgramData") {
             if !program_data.is_empty() {
@@ -121,6 +139,35 @@ pub fn default_data_dir() -> PathBuf {
     }
     PathBuf::from(APP_DIR_NAME)
 }
+
+/// The folder of the user, which everybody can write in.
+fn user_data_dir() -> PathBuf {
+    if cfg!(windows) {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            if !local.is_empty() {
+                return PathBuf::from(local).join(APP_DIR_NAME);
+            }
+        }
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            if !profile.is_empty() {
+                return PathBuf::from(profile)
+                    .join("AppData")
+                    .join("Local")
+                    .join(APP_DIR_NAME);
+            }
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        if !home.is_empty() {
+            return PathBuf::from(home)
+                .join(".local")
+                .join("share")
+                .join(APP_DIR_NAME);
+        }
+    }
+    PathBuf::from(APP_DIR_NAME)
+}
+
 
 /// The settings that are read from the file of the server.
 ///

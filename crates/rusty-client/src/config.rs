@@ -8,6 +8,9 @@
 //!
 //! ```text
 //! %ProgramData%\rusty-printer\client\client.toml
+//!
+//! When the folder of the program data cannot be written in, which is the case for a person
+//! who is not an administrator, the folder of the user is used instead.
 //! ```
 //!
 //! The token is in there, so the folder has to be for the service account only. On Linux and
@@ -187,9 +190,7 @@ pub fn local_hostname() -> String {
 /// Everywhere else it is the folder of the configuration of the user.
 pub fn default_config_path() -> PathBuf {
     if cfg!(windows) {
-        let base = std::env::var_os("ProgramData")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+        let base = writable_base_dir();
         // The name of the folder is the same as the one of the server, in the same small
         // letters. Windows does not tell the small letters from the big ones, so the two
         // programs are in the same folder of the program data and not in two.
@@ -215,9 +216,7 @@ pub fn default_config_path() -> PathBuf {
 /// Everywhere else it is in the folder of the data of the user.
 pub fn default_spool_root() -> PathBuf {
     if cfg!(windows) {
-        let base = std::env::var_os("ProgramData")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+        let base = writable_base_dir();
         base.join(APP_DIR_NAME).join("client").join("spool")
     } else {
         let base = std::env::var_os("XDG_DATA_HOME")
@@ -228,6 +227,44 @@ pub fn default_spool_root() -> PathBuf {
                     .join("share")
             });
         base.join("rusty-printer").join("client").join("spool")
+    }
+}
+
+
+/// The folder the client keeps its things in, on Windows.
+///
+/// The folder of the program data belongs to the administrator, and a person who opens the
+/// exe with the mouse is not an administrator most of the time. So the folder of the program
+/// data is used when it can be written in, and the folder of the user is used when it
+/// cannot.
+fn writable_base_dir() -> PathBuf {
+    let program_data = std::env::var_os("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+    if writable(&program_data) {
+        return program_data;
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(local);
+    }
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        return PathBuf::from(profile).join("AppData").join("Local");
+    }
+    program_data
+}
+
+/// Whether a folder can be made and written in.
+fn writable(path: &Path) -> bool {
+    if std::fs::create_dir_all(path).is_err() {
+        return false;
+    }
+    let probe = path.join(".rusty-printer-write-probe");
+    match std::fs::write(&probe, b"") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
     }
 }
 

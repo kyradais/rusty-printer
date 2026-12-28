@@ -92,6 +92,18 @@ The port of the printer is made by the program too, and it goes away with the pr
 The server listens on the port 47631. When the program asks the Windows for the firewall,
 let it in. Without that, the client cannot reach the server.
 
+## The log
+
+When the program does not do what it should, the reason is in a text file:
+
+- the server: `%ProgramData%\rusty-printer\rusty-printer.log`
+- the client: `%ProgramData%\rusty-printer\client\rusty-printer.log`
+
+When the folder of the program data cannot be written in, which is the case for a person who
+is not an administrator, the folder of the user is used instead
+(`%LOCALAPPDATA%\rusty-printer\`). The server says on the screen where it keeps its data
+when it starts, and that line is the first line of the log.
+
 ## The word of the end
 
 The icon of the corner of the screen and the two dashboards are only made on Windows.

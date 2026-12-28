@@ -40,6 +40,7 @@ const HELP: &str = "\
 rusty-client — the client of rusty-printer
 
 usage:
+  rusty-client                   (the same as `dashboard`: the dashboard opens and the tray comes)
   rusty-client discover
   rusty-client pair --server <name> --address <host[:port]> --pin <pin> [--client-name <name>]
   rusty-client servers
@@ -57,8 +58,10 @@ usage:
   rusty-client service run | install | uninstall | start | stop | status
 
 the options:
-  --config <file>   the file of the configuration. It is %ProgramData%\\RustyPrinter\\client\\client.toml
+  --config <file>   the file of the configuration. It is %ProgramData%\\rusty-printer\\client\\client.toml
                    on Windows, and ~/.config/rusty-printer/client.toml everywhere else.
+                   When the folder of the program data cannot be written in, the folder of
+                   the user is used instead.
   --address <host[:port]>   the address of the server. The port is 47631 when it is not given.
   --port <port>     the port of the API of the server. It is 47631 when it is not given.
   --spool <folder>  the folder of the documents that wait to be printed. It is
@@ -125,9 +128,10 @@ fn main() -> ExitCode {
 
 /// Run the command line.
 async fn run(args: &[String]) -> Result<(), String> {
+    // The exe is opened with the mouse most of the time, and then there is no word at all.
+    // The dashboard runs then, and not a text of help that closes right away.
     let Some(command) = args.first() else {
-        print!("{HELP}");
-        return Ok(());
+        return dashboard(&[]).await;
     };
     // The mode `cli` is what the blueprint calls it, and it is the same commands without the
     // word in front.
@@ -185,6 +189,14 @@ async fn dashboard(args: &[String]) -> Result<(), String> {
     let spool_root = commands_s07::spool_root(args);
     let installed_path = commands_s07::installed_path(args);
 
+    // The log is opened before anything else, so every fault from now on is written down in
+    // a file that a person can read. A person who opens the exe with the mouse sees a
+    // window of a console that closes right away, and this file is where the reason of a
+    // fault is.
+    let log_path = rusty_proto::runlog::path_in(&installed_path.parent().unwrap_or(&spool_root));
+    rusty_proto::runlog::open(log_path);
+    rusty_proto::runlog::line("the client starts. the dashboard is coming up");
+
     let state = Arc::new(rusty_client::control_api::ControlState::new(
         config_path,
         spool_root,
@@ -201,16 +213,18 @@ async fn dashboard(args: &[String]) -> Result<(), String> {
     println!("the dashboard of the client is on {url}");
 
     // The icon of the tray is the small door to the dashboard when the dashboard is closed.
+    // The icon of the tray is a small extra. The dashboard is the door, and it opens even
+    // when the icon cannot be made, or the person would be left with nothing at all and
+    // would not know why.
     match rusty_client::tray::spawn(Arc::clone(&state), &url) {
-        Ok(_) => {
-            // The dashboard opens by itself, so the person does not have to look for the
-            // address of it.
-            rusty_client::tray::open_in_browser(&url);
-        }
+        Ok(_) => {}
         Err(error) => {
             eprintln!("rusty-client: the icon of the tray cannot be made: {error}");
         }
     }
+    // The dashboard opens by itself, so the person does not have to look for the address of
+    // it.
+    rusty_client::tray::open_in_browser(&url);
 
     axum::serve(listener, router)
         .await

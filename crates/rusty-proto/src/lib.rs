@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod options;
+pub mod runlog;
 
 pub const DEFAULT_API_PORT: u16 = 47631;
 pub const DEFAULT_DISCOVERY_PORT: u16 = 47632;

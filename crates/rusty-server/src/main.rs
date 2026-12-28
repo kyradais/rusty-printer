@@ -30,7 +30,14 @@ fn main() -> ExitCode {
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("error: {message}");
+            // The reason is written in the log as well, when the log is open. A person who
+            // opens the exe with the mouse does not see the console, and the log is where
+            // the reason is.
+            if rusty_proto::runlog::path().is_some() {
+                rusty_proto::runlog::fault(&message);
+            } else {
+                eprintln!("error: {message}");
+            }
             ExitCode::FAILURE
         }
     }
@@ -41,6 +48,7 @@ const HELP: &str = "\
 rusty-server — the server of rusty-printer
 
 usage:
+  rusty-server                (the same as `serve`: the server starts and the dashboard opens)
   rusty-server serve
   rusty-server profile add --name <name> --printer <windows printer> [--id <id>]
   rusty-server profile list
@@ -59,9 +67,10 @@ the options:
 
 /// Run the command line.
 fn run(args: &[String]) -> Result<(), String> {
+    // The exe is opened with the mouse most of the time, and then there is no word at all.
+    // The server runs then, and not a text of help that closes right away.
     let Some(command) = args.first() else {
-        print!("{HELP}");
-        return Ok(());
+        return serve(&[]);
     };
 
     let rest = &args[1..];
@@ -146,6 +155,17 @@ fn positional(args: &[String]) -> Option<String> {
 fn serve(args: &[String]) -> Result<(), String> {
     let config = config_of(args)?;
 
+    // The log is opened before anything else, so every fault from now on is written down in
+    // a file that a person can read. A person who opens the exe with the mouse sees a
+    // window of a console that closes right away, and this file is where the reason of a
+    // fault is.
+    let log_path = rusty_proto::runlog::path_in(&config.data_dir);
+    rusty_proto::runlog::open(log_path.clone());
+    rusty_proto::runlog::line(&format!(
+        "the server starts. the data folder is {}",
+        config.data_dir.display()
+    ));
+
     let runtime = tokio::runtime::Runtime::new()
         .map_err(|e| format!("the runtime of the server cannot be made: {e}"))?;
 
@@ -198,16 +218,18 @@ fn serve(args: &[String]) -> Result<(), String> {
 
                 // The icon in the corner of the screen is the small door to the server
                 // when the dashboard is closed. It is only made on Windows.
+                // The icon of the tray is a small extra. The dashboard is the door, and it
+                // opens even when the icon cannot be made, or the person would be left with
+                // nothing at all and would not know why.
                 match tray::spawn(server.state.clone(), &dashboard) {
-                    Ok(_) => {
-                        // The dashboard opens by itself, so the person does not have to
-                        // look for the address of it.
-                        tray::open_in_browser(&dashboard);
-                    }
+                    Ok(_) => {}
                     Err(error) => {
                         eprintln!("rusty-server: the icon of the tray cannot be made: {error}");
                     }
                 }
+                // The dashboard opens by itself, so the person does not have to look for
+                // the address of it.
+                tray::open_in_browser(&dashboard);
             }
             Err(error) => {
                 // The server itself is the important thing. If the admin port is taken, the
