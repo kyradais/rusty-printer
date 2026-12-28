@@ -56,6 +56,11 @@ if ($ResultFolder) {
 New-Item -ItemType Directory -Force -Path $result | Out-Null
 $report = Join-Path $result "report.txt"
 
+# The report is written before anything else happens, and not only when the run says
+# something. So a run that dies before its first word still leaves a report behind, and a
+# person can tell that the run was there.
+Set-Content -Path $report -Value ("[{0}] the run has started" -f (Get-Date -Format "HH:mm:ss")) -Encoding UTF8
+
 # The key Ctrl+C is caught here, so the run does not get cut in the middle. The run sees the
 # flag in the next moment and goes on with the steps that are left, and every step has a
 # time of its own. So the run always comes to its end and always says a verdict.
@@ -79,7 +84,22 @@ public static class RustyStop {
 }
 '@
 }
-[RustyStop]::Hook()
+# The hook of the keys Ctrl+C is put in a try of its own.
+#
+# `Add-Type` makes a piece of C# and reads it into the run. When it fails, it throws, and
+# the throw is not caught by anything, so the whole process of the run goes down without a
+# word and without a report. There is nothing at all to look at then. The hook is only a
+# comfort: the run goes on with the steps that are left when the keys Ctrl+C are used. So
+# when the hook cannot be put in, the run goes on without it.
+try {
+    [RustyStop]::Hook()
+} catch {
+    # The function `Say` is not made yet at this place, so the line is written in the report
+    # by hand.
+    $line = "[{0}] the keys Ctrl+C are not caught by this run, so a run that is cut in the middle ends at once." -f (Get-Date -Format "HH:mm:ss")
+    Write-Host $line
+    Add-Content -Path $report -Value $line
+}
 
 # The steps of the run go one after the other, and a step that fails does not stop the run.
 # The steps that come after it are skipped, and the run goes on to its end and says what was
@@ -432,9 +452,28 @@ function New-TestPdf([string]$Path) {
 
 $ok = $true
 
+# The run says at once that it has started, in a file of its own.
+#
+# A run of many turns can die in the middle, and then the report of the turn is not there
+# and there is no way to tell whether the script never started or whether it died later.
+# So the run writes a file with the time of the start before anything else happens, and
+# that file is there even when the run dies at its very first line.
 try {
-    $os = Get-CimInstance Win32_OperatingSystem
-    Say "Windows $($os.Version) build $($os.BuildNumber), $([Environment]::UserName)"
+    Set-Content -Path (Join-Path $result "started.txt") -Value @(
+        "the run started at $(Get-Date -Format 'HH:mm:ss')",
+        "the folder of the run is $result"
+    ) -Encoding UTF8
+} catch { }
+
+try {
+    # The version of Windows is asked for without the service of WMI.
+    #
+    # `Get-CimInstance` talks to WMI, and when WMI is busy or is in a bad state it can take
+    # the whole PowerShell process down with it. The process goes without a word, without
+    # an error, and without a report: there is nothing at all to look at. The version is
+    # not needed for the run, so it is not worth that risk.
+    $version = [System.Environment]::OSVersion.Version.ToString()
+    Say "Windows $version, $([Environment]::UserName)"
 
     $client = Join-Path $here "rusty-client.exe"
     if (-not (Test-Path $client)) {

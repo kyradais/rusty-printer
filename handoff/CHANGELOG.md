@@ -2,6 +2,40 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the third turn of PC2 died without a word, and now it cannot die without a word
+
+The run of PC1 was good again. The run of PC2 did three turns, and the first two passed. The
+third turn died, and the window of the command closed on its own.
+
+Two things were found about it.
+
+The window closing on its own was not a fault: `pc2-repeat.cmd` had no `pause` at the end, so
+the window closed when the run was over. There is a `pause` now, so the words of the run can
+be read.
+
+The third turn died before its first word: there was no report of the turn at all, and no
+folder of the turn in the files that were sent. Four things are done about it:
+
+1. The folder of the turn and the time of the start are written by the run before the turn
+   is even started. The report of the turn is written at the first line of the turn. So a
+   turn that dies at its first line still leaves a mark behind.
+2. The turn runs in a process of its own, and everything it says is written in the file
+   `console.txt` and `console.err`. The last words of a turn that dies are then to be seen.
+3. The version of Windows is asked for without the service of WMI. `Get-CimInstance` talks
+   to WMI, and when WMI is busy it can take the whole process of the run down with it: the
+   process goes without a word, without an error and without a report.
+4. The hook of the keys Ctrl+C is put in a try of its own. `Add-Type` throws when it fails,
+   and the throw was not caught by anything, so the process went down the same way.
+
+One fault of the script was found while the arguments of a turn were looked at. PowerShell
+does not run the body of a script when an argument is given two times: it says that the
+argument is given more than once, and it stops before the first line of the script. The
+address and the profile of the turn were put in the list of the arguments a second time when
+the turn after the first one read them from the turn before it. There is a helper now,
+`Add-Argument`, that takes the argument out of the list before it puts it in again. It was
+tried with a list that had the same argument three times, and there was no argument twice in
+the list afterwards.
+
 ### S07 — the run of many turns says what happened, even when it is cut in the middle
 
 The run of PC1 was good: six checks passed, the run was stopped with the key S, and the

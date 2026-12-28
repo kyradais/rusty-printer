@@ -172,6 +172,11 @@ pass. The same is in `result\verdicts.txt`, which is one small file with the ver
 every turn. Send that one file when something goes wrong: it says everything that matters,
 and the folders of the turns are big.
 
+The window of the run is kept open at the end, so the words of the run can be read. And a
+turn that dies leaves something behind: the file `started.txt` says that the turn began, the
+file `console.txt` has what the turn said, the file `console.err` has what the turn said on
+the error stream, and the report of the turn says how far it got.
+
 After the first turn the file of the configuration of the client is kept, so the turns after
 the first one do not take the time of the pairing again. When a turn does not pair with the
 server, the next turn pairs again.

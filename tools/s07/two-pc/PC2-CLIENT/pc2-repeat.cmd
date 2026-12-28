@@ -9,4 +9,8 @@ REM `result\summary.txt`.
 setlocal
 cd /d "%~dp0"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0pc2-repeat.ps1" %*
+echo.
+echo The run is over. The window is kept open, so the words of the run can be read.
+echo The summary is in result\summary.txt and the verdicts are in result\verdicts.txt
+pause
 endlocal
