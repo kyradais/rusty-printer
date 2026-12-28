@@ -76,6 +76,20 @@ This package has two folders:
    document that came out of the printer is kept as
    `PC1-SERVER\result\the-document-of-pc2.pdf`.
 
+## The real printer of PC1 — `PC1-SERVER\pc1-choose.cmd`
+
+When the documents of PC2 have to come out of a real printer of PC1, on paper, this is the
+way. The window of PC1 asks for the PIN and then shows the printers of the machine, and the
+number of the printer that is wanted is typed. A profile is made for that printer, so the
+documents of PC2 go straight to it.
+
+The printer that is chosen belongs to the person, so it is used as it is and it is never
+taken away at the end of the run.
+
+The proof of the print is then the queue of the printer: the window of PC1 says when the
+document of PC2 went into it. The file `the-document-of-pc2.pdf` is only made by the run with
+the printer of the test, because that one prints into a file.
+
 ## The print by the person — `PC2-CLIENT\pc2-manual.cmd`
 
 Use this one when the print has to come from a real application of the person: a browser, or
@@ -112,6 +126,29 @@ It makes the rules of the firewall, sets the PIN, makes a profile that prints wi
 SumatraPDF, starts the server, and says the id of the profile and the address of the machine.
 
 Leave the window open while PC2 runs.
+
+## The printer of the person — `pc1-choose.cmd`
+
+This is the way to have the documents of PC2 printed on a real printer of PC1, on paper.
+
+1. Run `pc1-choose.cmd` as an administrator.
+2. Give the PIN.
+3. The window shows the printers of the machine, with the number of each one. Type the number
+   of the printer that the documents of PC2 are to be printed on. Type `0` for the printer of
+   the test, that writes a PDF into a file.
+4. A profile is made for the printer that was chosen, so the server sends the documents of
+   PC2 straight to it.
+5. The window waits. When a document of PC2 goes into the queue of the printer, the window
+   says so.
+
+The printer that is chosen is used as it is. It is never taken away at the end of the run, it
+is not changed in any way, and no port of the test is made for it. The proof of the print is
+then the queue of the printer: the document goes in, and the printer takes it away.
+
+The `pc1.cmd` run is the other way: it makes a printer of its own, on a port that is a path
+to a file, and the document that comes out of it is kept as `the-document-of-pc2.pdf`. That
+file is the proof, and it can be sent. The printer of the person has no such file, because it
+prints on paper.
 
 ## Stopping the run
 

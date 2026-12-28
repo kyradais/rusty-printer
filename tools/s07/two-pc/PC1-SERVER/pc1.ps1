@@ -13,6 +13,19 @@ param(
     [int]$Port = 47631,
     [int]$DiscoveryPort = 47632,
     [string]$PrinterName = "rusty-pc1-test",
+    # Choose the printer that the documents of PC2 are printed on.
+    #
+    # The list of the printers of the machine is shown, and the person chooses one of them.
+    # The printer that is chosen gets a profile on the server, and the documents that come
+    # from PC2 are printed on it.
+    #
+    # A printer that is chosen is never taken away at the end of the run. It belongs to the
+    # person, and the printers of the person are left alone. The printer of the test, with
+    # the file port of its own, is only made when the name of it is given.
+    [switch]$ChoosePrinter,
+    # Do not make the printer of the test. It is used when the printer of the person is
+    # chosen, because then the printer of the test would only take up space.
+    [switch]$NoTestPrinter,
     # The name of the profile that the client of PC2 is going to use.
     [string]$ProfileName = "PC1 Test",
     # The data of the server is deleted when the run is over, so the next run starts from
@@ -407,6 +420,95 @@ try {
     $printersBefore = @(Get-Printer -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
     Say "the machine has $($printersBefore.Count) printers before the run."
 
+    # ---- the printer that the documents of PC2 are printed on ----------------
+    #
+    # There are two ways to run this, and the person chooses.
+    #
+    # The first way is the printer of the test: a printer that this run makes, on a port
+    # that is a path to a file. The document that comes from PC2 is written into that file,
+    # and the file is the proof that the document came out of the printer. The printer of
+    # the test and its port are taken away at the end of the run.
+    #
+    # The second way is a printer of the person: one of the printers that are already on the
+    # machine. The documents of PC2 are printed on it for real, on the paper of it. That
+    # printer is never taken away, because it belongs to the person, and it is not changed
+    # in any way. The proof is then the queue of the printer: the document goes in, and the
+    # printer takes it away again.
+    #
+    # The variable $printerIsOurs says whether the printer of the run was made by the run.
+    # Only a printer that the run made is taken away at the end of it.
+    $printerIsOurs = $true
+    $makeTestPrinter = $true
+    $printerChoice = ""
+    if ($ChoosePrinter) {
+        Say ""
+        Say "=================================================================="
+        Say "  THE PRINTERS OF THIS MACHINE:"
+        Say ""
+        $printerList = @(Get-Printer -ErrorAction SilentlyContinue)
+        for ($i = 0; $i -lt $printerList.Count; $i++) {
+            $one = $printerList[$i]
+            $driver = ""
+            try { $driver = $one.DriverName } catch { }
+            $queue = 0
+            try { $queue = @(Get-PrinterJob -PrinterName $one.Name -ErrorAction SilentlyContinue).Count } catch { }
+            Say ("    {0,2}. {1}    (driver: {2}, jobs in the queue: {3})" -f ($i + 1), $one.Name, $driver, $queue)
+        }
+        Say ""
+        Say "  Type the number of the printer that the documents of PC2 are to be printed on."
+        Say "  Type 0 for the printer of the test, that writes a PDF into a file."
+        Say "  The printer of the person is NEVER taken away by this run."
+        Say "=================================================================="
+        Say ""
+        $printerChoice = Read-Host "the printer for the documents of PC2"
+        $printerChoice = "$printerChoice".Trim()
+    }
+
+    if ($printerChoice -ne "" -and $printerChoice -ne "0") {
+        # A printer of the person is chosen.
+        $chosen = $null
+        if ($printerChoice -match "^[0-9]+$") {
+            $number = [int]$printerChoice
+            if ($number -ge 1 -and $number -le $printerList.Count) {
+                $chosen = $printerList[$number - 1].Name
+            } else {
+                Say "there is no printer with the number $number."
+                $script:ok = $false
+                throw "the number of the printer is not good"
+            }
+        } else {
+            foreach ($one in $printerList) {
+                if ($one.Name -eq $printerChoice) { $chosen = $one.Name }
+            }
+            if (-not $chosen) {
+                Say "there is no printer named '$printerChoice'."
+                $script:ok = $false
+                throw "the name of the printer is not good"
+            }
+        }
+        $PrinterName = $chosen
+        $printerIsOurs = $false
+        $makeTestPrinter = $false
+        Say ""
+        Say "the documents of PC2 are printed on the printer '$PrinterName' of the person."
+        Say "That printer is used as it is, and it is not taken away at the end of the run."
+    } elseif ($NoTestPrinter) {
+        # The printer of the test is not made, and the printer that is named is used.
+        $printerIsOurs = $false
+        $makeTestPrinter = $false
+        Say "the documents of PC2 are printed on the printer '$PrinterName', and no printer of the test is made."
+    } else {
+        Say "the documents of PC2 are printed on the printer of the test '$PrinterName', that writes a PDF into a file."
+    }
+
+    # The port of the test and the printer of the test are only made when the printer of
+    # the person was not chosen. When the printer of the person is used, nothing is made,
+    # and nothing is taken away at the end of the run.
+    if (-not $makeTestPrinter) {
+        Say "no printer of the test and no port of the test are made, because the printer of the person is used."
+        $portName = ""
+    }
+
     # The port of the test is made again every time, and it is not used when it is already
     # there.
     #
@@ -414,6 +516,7 @@ try {
     # the end of a run, so a port that is left over points to a file that is not there any
     # more, and the print goes nowhere. So a port that is already there is taken away first,
     # and then it is made again, and the printer is made on the port that is really there.
+    if ($makeTestPrinter) {
     $oldPort = Invoke-WithTimeout {
         param($wanted)
         Get-PrinterPort -Name $wanted -ErrorAction SilentlyContinue
@@ -484,6 +587,7 @@ try {
     }
     Check "the printer of the test is made" $printerMade
     if (-not $printerMade) { throw "the printer of the test could not be made" }
+    } # end of the making of the printer and the port of the test
 
     # ---- the data of the server ---------------------------------------------
     New-Item -ItemType Directory -Force -Path $DataFolder | Out-Null
@@ -605,15 +709,27 @@ try {
     Say ""
     Say "  The printer of the test on PC1 is: $PrinterName"
     Say ""
-    Say "  The document that comes from PC2 is written into the file:"
-    Say "      $outFile"
-    Say "  and it is watched here. When it is there, this window says so."
+    if ($makeTestPrinter) {
+        Say "  The document that comes from PC2 is written into the file:"
+        Say "      $outFile"
+        Say "  and it is watched here. When it is there, this window says so."
+    } else {
+        Say "  The document that comes from PC2 goes into the queue of the printer:"
+        Say "      $PrinterName"
+        Say "  and the queue is watched here. When the document is in it, this window says so."
+        Say "  The printer prints it on paper."
+    }
     Say "=================================================================="
     Say ""
     Say "The server is stopped with the key S, or with the keys Ctrl+C."
-    Say "The printer of the test and the port of it are taken away then, and the old data"
-    Say "of the server is deleted, so the next run starts from nothing."
-    Say "The document that came out of the printer is kept as 'the-document-of-pc2.pdf'."
+    if ($makeTestPrinter) {
+        Say "The printer of the test and the port of it are taken away then, and the old data"
+        Say "of the server is deleted, so the next run starts from nothing."
+        Say "The document that came out of the printer is kept as 'the-document-of-pc2.pdf'."
+    } else {
+        Say "The printer of the person is NOT taken away. It belongs to you."
+        Say "The old data of the server is deleted, so the next run starts from nothing."
+    }
 
     # The run waits here for the person. The keys Ctrl+C set the flag of the stop, and the
     # loop sees it in the next moment. The loop is used and not `WaitForExit`, because that
@@ -628,10 +744,31 @@ try {
     # some weight. A file of no weight is a file of nothing.
     $printedSeen = $false
     $printedSize = 0
+    # The job that came into the queue of the printer of the person. It is the proof for
+    # that way of running, because there is no file of a print there.
+    $queueJobName = ""
+    $queueJobSize = 0
 
     while (-not $serverProcess.HasExited) {
         if (-not $printedSeen) {
-            if (Test-Path $outFile) {
+            if (-not $makeTestPrinter) {
+                # The printer of the person. The proof is the queue of the printer: the
+                # document of PC2 goes into it, and the printer takes it away again.
+                $jobs = @()
+                try { $jobs = @(Get-PrinterJob -PrinterName $PrinterName -ErrorAction SilentlyContinue) } catch { }
+                if ($jobs.Count -gt 0) {
+                    $job = $jobs[0]
+                    $queueJobName = $job.Name
+                    try { $queueJobSize = $job.Size } catch { }
+                    $printedSeen = $true
+                    Say ""
+                    Say "THE DOCUMENT OF PC2 WENT INTO THE QUEUE OF THE PRINTER '$PrinterName'."
+                    Say "The job is '$queueJobName' and it is $queueJobSize bytes."
+                    Say "The printer takes it away by itself, so it may already be gone."
+                    Say ""
+                }
+            }
+            elseif (Test-Path $outFile) {
                 $info = Get-Item $outFile -ErrorAction SilentlyContinue
                 # The file is still being written for a moment. So the file is looked at
                 # again in a second, and only then it is taken for the printed document.
@@ -680,6 +817,21 @@ try {
     # cleaning up deletes the file of the port, so a check that is done after it would
     # never find the document and would never pass.
     $printedOk = $false
+    if (-not $makeTestPrinter) {
+        # The printer of the person.
+        #
+        # There is no file of a print here, because the printer of the person is a printer
+        # of hardware. The proof is that the document went into its queue, and the queue is
+        # empty again when the printer has taken the document.
+        if ($queueJobName) {
+            Say "the document of PC2 went into the queue of the printer '$PrinterName' as the job '$queueJobName'."
+            Say "That is the proof that the document was given to the printer of the person."
+            $printedOk = $true
+        } else {
+            Say "no document went into the queue of the printer '$PrinterName'."
+        }
+        Check "the document of PC2 comes out of the printer" $printedOk
+    } else {
     if (-not $outFile) {
         Say "the run did not get as far as the printer of the test, so no document could come out of it."
     } elseif (-not (Test-Path $outFile)) {
@@ -697,6 +849,7 @@ try {
         }
     }
     Check "the document of PC2 comes out of the printer as a PDF" $printedOk
+    } # end of the check of the document that came out of the printer
 
 } catch {
     Say "the run threw: $($_.Exception.Message)"
@@ -707,16 +860,23 @@ try {
     }
     # The cleaning up has a time too, or a print system that hangs keeps the run from its
     # end, and then the verdict is never said.
-    $leftPrinter = Invoke-WithTimeout {
-        param($wanted)
-        Get-Printer -Name $wanted -ErrorAction SilentlyContinue
-    } 45 @($PrinterName)
-    if ($leftPrinter.Done -and $leftPrinter.Value) {
-        Say "the printer '$PrinterName' is removed"
-        Invoke-WithTimeout {
+    # Only a printer that this run made is taken away. The printer of the person is used
+    # as it is, and it stays on the machine. Taking it away would be a fault that the
+    # person would notice at once, and it would break the machine of the person.
+    if ($printerIsOurs) {
+        $leftPrinter = Invoke-WithTimeout {
             param($wanted)
-            Remove-Printer -Name $wanted -ErrorAction SilentlyContinue
-        } 45 @($PrinterName) | Out-Null
+            Get-Printer -Name $wanted -ErrorAction SilentlyContinue
+        } 45 @($PrinterName)
+        if ($leftPrinter.Done -and $leftPrinter.Value) {
+            Say "the printer '$PrinterName' is removed"
+            Invoke-WithTimeout {
+                param($wanted)
+                Remove-Printer -Name $wanted -ErrorAction SilentlyContinue
+            } 45 @($PrinterName) | Out-Null
+        }
+    } else {
+        Say "the printer '$PrinterName' is the printer of the person, so it is NOT removed."
     }
     if ($portName) {
         # The call of the print system is made here and not through Get-PortByName, because a
@@ -744,7 +904,7 @@ try {
     # there. But the document is the proof of the whole run, and it has to be there to be
     # looked at, and to be sent to the person who reads the report. So a copy of it is made
     # in the folder of the result, and that copy is not deleted.
-    if ($outFile -and (Test-Path $outFile)) {
+    if ($makeTestPrinter -and $outFile -and (Test-Path $outFile)) {
         $keepCopy = Join-Path $ResultFolder "the-document-of-pc2.pdf"
         try {
             Copy-Item -Path $outFile -Destination $keepCopy -Force -ErrorAction Stop
@@ -789,6 +949,9 @@ try {
     } else {
     $printersAfter = @(Get-Printer -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
     $lostPrinters = @($printersBefore | Where-Object { $printersAfter -notcontains $_ })
+    # The printer of the person was already there, so it is not a new printer. The printer
+    # of the test was made by the run and is taken away by it, so it is not a new printer
+    # either.
     $extraPrinters = @($printersAfter | Where-Object { $printersBefore -notcontains $_ -and $_ -ne $PrinterName })
     if ($lostPrinters.Count -eq 0 -and $extraPrinters.Count -eq 0) {
         Say "the printers of the user are untouched: $($printersAfter.Count) printers, the same as before the run."
@@ -815,8 +978,10 @@ try {
     Say "the acceptance of S07, and what this run proved of it:"
     if ($done -contains "the document of PC2 comes out of the printer as a PDF") {
         Say "  yes  the document of PC2 really comes out of the printer of PC1 as a PDF"
+    } elseif ($done -contains "the document of PC2 comes out of the printer") {
+        Say "  yes  the document of PC2 really went into the queue of the printer '$PrinterName' of the person"
     } else {
-        Say "  no   the document of PC2 does NOT come out of the printer of PC1 as a PDF"
+        Say "  no   the document of PC2 does NOT come out of the printer of PC1"
     }
     if ($done -contains "the printers of the user are untouched") {
         Say "  yes  the printers of the user are left alone by the run of PC1"

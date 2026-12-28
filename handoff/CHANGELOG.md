@@ -2,6 +2,35 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the printer of the person: the documents of PC2 come out of a real printer of PC1
+
+Before, the documents of PC2 always came out of the printer of the test, that is a printer
+that the run makes on a port that is a path to a file. That is good for the proof, but it is
+not the real thing: the paper of a printer of a person never comes out.
+
+Now there is a second way to run PC1, `pc1-choose.cmd`. The window asks for the PIN and then
+shows the printers of the machine, with the number of each one and the driver of it. The
+number of the printer that the documents of PC2 are to be printed on is typed, or the name of
+it. A profile is made for that printer, so the server sends the documents of PC2 straight to
+it, and the printer prints them on paper.
+
+The printer of the person is used as it is:
+
+- no port of the test is made for it,
+- it is not changed in any way,
+- and it is **never taken away at the end of the run**. Only a printer that the run made is
+  taken away. That is what the variable `$printerIsOurs` says, and the cleaning up looks at
+  it before it removes anything.
+
+The proof of the print is then the queue of the printer. The window of PC1 watches the queue
+and says when the document of PC2 went into it, with the name of the job and its size. The
+file `the-document-of-pc2.pdf` is only made by the run with the printer of the test, because
+only that one prints into a file.
+
+The list of the printers was tried with a list made up, and the choosing of the number and of
+the name was tried with it: a number that is good, a name that is good, `0` for the printer
+of the test, and a number that is not there, which is refused and says so.
+
 ### S07 — the print by the person: a browser or Word, with the printer that the window of PC2 shows
 
 The acceptance of S07 needs a print from a browser and a print from Word. A run of the
