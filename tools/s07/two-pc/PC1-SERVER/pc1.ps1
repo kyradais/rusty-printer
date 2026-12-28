@@ -399,6 +399,14 @@ try {
 
     $portName = $outFile
 
+    # The printers that are on the machine before the run are written down.
+    #
+    # The printer of the test is made by this run, and it is taken away at the end of it.
+    # Every other printer has to be left alone. So the list of the printers is written down
+    # before the run makes anything, and it is compared with the list at the end.
+    $printersBefore = @(Get-Printer -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    Say "the machine has $($printersBefore.Count) printers before the run."
+
     # The port of the test is made again every time, and it is not used when it is already
     # there.
     #
@@ -599,7 +607,33 @@ try {
     # The run waits here for the person. The keys Ctrl+C set the flag of the stop, and the
     # loop sees it in the next moment. The loop is used and not `WaitForExit`, because that
     # call cannot be cut short with the keys.
+    # The document of PC2 has to come out of the printer of the test as a PDF.
+    #
+    # The state of the job on the server says that the server took the document and printed
+    # it. That is not the same thing as the document being on the paper of the printer. The
+    # proof is the file itself: the port of the printer is a path to a file, and the driver
+    # of the printer writes the PDF into that file. So the file is watched while the server
+    # runs, and when it is there it is looked at: it has to be a PDF, and it has to have
+    # some weight. A file of no weight is a file of nothing.
+    $printedSeen = $false
+    $printedSize = 0
+
     while (-not $serverProcess.HasExited) {
+        if (-not $printedSeen) {
+            if (Test-Path $outFile) {
+                $info = Get-Item $outFile -ErrorAction SilentlyContinue
+                # The file is still being written for a moment. So the file is looked at
+                # again in a second, and only then it is taken for the printed document.
+                if ($info -and $info.Length -gt 0) {
+                    Start-Sleep -Seconds 1
+                    $info = Get-Item $outFile -ErrorAction SilentlyContinue
+                    if ($info -and $info.Length -gt 0) {
+                        $printedSeen = $true
+                        $printedSize = $info.Length
+                    }
+                }
+            }
+        }
         if ([RustyStop]::Asked) {
             Say "the keys Ctrl+C were used, so the server is stopped and the files are cleaned up."
             break
@@ -620,6 +654,34 @@ try {
         }
         Start-Sleep -Milliseconds 500
     }
+
+    # ---- the document that came out of the printer ---------------------------
+    #
+    # The document of PC2 has to be on the paper of the printer of the test. The proof is
+    # the file of the port of the printer: it has to be a PDF, and it has to have some
+    # weight. A file of no weight is a file of nothing.
+    #
+    # The check is done here, right after the wait, and not in the cleaning up. The
+    # cleaning up deletes the file of the port, so a check that is done after it would
+    # never find the document and would never pass.
+    $printedOk = $false
+    if (-not $outFile) {
+        Say "the run did not get as far as the printer of the test, so no document could come out of it."
+    } elseif (-not (Test-Path $outFile)) {
+        Say "the file of the port of the printer is NOT there. So no document came out of the printer."
+    } else {
+        $final = Get-Item $outFile -ErrorAction SilentlyContinue
+        if (-not $final -or $final.Length -le 0) {
+            Say "the file of the port of the printer is there, but it is empty."
+        } else {
+            $head = [System.IO.File]::ReadAllBytes($outFile)[0..4]
+            $headText = [System.Text.Encoding]::ASCII.GetString($head)
+            $isPdf = ($headText -like "%PDF*")
+            Say "the file of the port of the printer is a PDF: $isPdf, and it is $($final.Length) bytes."
+            $printedOk = ($isPdf -and $final.Length -gt 0)
+        }
+    }
+    Check "the document of PC2 comes out of the printer as a PDF" $printedOk
 
 } catch {
     Say "the run threw: $($_.Exception.Message)"
@@ -660,6 +722,23 @@ try {
         }
     }
 
+    # The document that came out of the printer is kept in a file of its own, with a name
+    # that says what it is.
+    #
+    # The folder of the print is emptied at the end of a run, so the document is gone from
+    # there. But the document is the proof of the whole run, and it has to be there to be
+    # looked at, and to be sent to the person who reads the report. So a copy of it is made
+    # in the folder of the result, and that copy is not deleted.
+    if ($outFile -and (Test-Path $outFile)) {
+        $keepCopy = Join-Path $ResultFolder "the-document-of-pc2.pdf"
+        try {
+            Copy-Item -Path $outFile -Destination $keepCopy -Force -ErrorAction Stop
+            Say "the document of PC2 is kept as '$keepCopy', so it can be looked at."
+        } catch {
+            Say "the document of PC2 could not be kept: $($_.Exception.Message)"
+        }
+    }
+
     # The old files of the last run go away, so the next run starts from nothing: the data
     # of the server with its certificate and its profiles, and the PDF of the test.
     if (-not $KeepData) {
@@ -681,6 +760,58 @@ try {
     } else {
         Say "the data of the server is kept, because the switch -KeepData was given."
     }
+
+    # ---- the printers of the user --------------------------------------------
+    #
+    # The run made one printer of its own and took it away again. Every other printer has
+    # to be exactly as it was. So the list of the printers is compared with the list that
+    # was written down before the run.
+    # The list of the printers before the run is only there when the run got that far. When
+    # it is not there, the check cannot pass: it would pass without a proof.
+    if ($null -eq $printersBefore) {
+        Say "the run did not write down the printers of the machine, so they cannot be compared."
+        Check "the printers of the user are untouched" $false
+    } else {
+    $printersAfter = @(Get-Printer -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+    $lostPrinters = @($printersBefore | Where-Object { $printersAfter -notcontains $_ })
+    $extraPrinters = @($printersAfter | Where-Object { $printersBefore -notcontains $_ -and $_ -ne $PrinterName })
+    if ($lostPrinters.Count -eq 0 -and $extraPrinters.Count -eq 0) {
+        Say "the printers of the user are untouched: $($printersAfter.Count) printers, the same as before the run."
+    } else {
+        if ($lostPrinters.Count -gt 0) { Say "the printers that are gone: $($lostPrinters -join ', ')" }
+        if ($extraPrinters.Count -gt 0) { Say "the printers that are new: $($extraPrinters -join ', ')" }
+    }
+    Check "the printers of the user are untouched" ($lostPrinters.Count -eq 0 -and $extraPrinters.Count -eq 0)
+    }
+
+    # ---- the acceptance of S07 ------------------------------------------------
+    #
+    # The verdict of the run says whether the run went well. It does not say whether the
+    # step of the project is done. The acceptance of S07 is a list of things that have to
+    # be true on a real Windows, and this list says for every one of them whether this run
+    # proved it.
+    #
+    # The two checks of this run that matter the most for the acceptance are the two that
+    # were missing before: the document has to come out of the printer as a PDF, and the
+    # printers of the user have to be untouched. Without them the run said PASSED while it
+    # had proved nothing about the print itself.
+    $done = @($script:checks | Where-Object { $_.Passed } | Select-Object -ExpandProperty Name)
+    Say ""
+    Say "the acceptance of S07, and what this run proved of it:"
+    if ($done -contains "the document of PC2 comes out of the printer as a PDF") {
+        Say "  yes  the document of PC2 really comes out of the printer of PC1 as a PDF"
+    } else {
+        Say "  no   the document of PC2 does NOT come out of the printer of PC1 as a PDF"
+    }
+    if ($done -contains "the printers of the user are untouched") {
+        Say "  yes  the printers of the user are left alone by the run of PC1"
+    } else {
+        Say "  no   the printers of the user are NOT left alone by the run of PC1"
+    }
+    Say "  no   a print from Word and from a browser (this run prints with SumatraPDF)"
+    Say "  no   two profiles at the same time (this run uses one profile)"
+    Say "  no   the service that starts by itself after a restart (this run starts it by hand)"
+    Say "  no   the same on Win10 and on Win11 (this run is on one version of Windows only)"
 
     # The verdict comes from the list of the checks and not from a single flag. A run that
     # is cut in the middle says FAILED and says what was not done.

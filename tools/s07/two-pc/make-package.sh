@@ -177,6 +177,17 @@ turn that dies leaves something behind: the file `started.txt` says that the tur
 file `console.txt` has what the turn said, the file `console.err` has what the turn said on
 the error stream, and the report of the turn says how far it got.
 
+At the end of the run of each machine there is a part that says **the acceptance of S07**, and
+for every item of the acceptance it says whether this run proved it, and what the proof is.
+The verdict of the run says whether the run went well. The acceptance says how much of the
+step of the project is done, and what is left. So a run is a known thing and not another
+round of trying.
+
+The proof of the print is kept in a file: `PC1-SERVER/result/the-document-of-pc2.pdf` is the
+document that came out of the printer of PC1, and `PC2-CLIENT/result/the-print-of-pc2.pdf`
+is the document that the print system of Windows wrote on PC2. Both are there to be looked
+at and to be sent.
+
 After the first turn the file of the configuration of the client is kept, so the turns after
 the first one do not take the time of the pairing again. When a turn does not pair with the
 server, the next turn pairs again.

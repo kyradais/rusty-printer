@@ -385,7 +385,7 @@ function Print-ToPrinter([string]$Printer, [string]$Document) {
             $doc.Close($false)
             $word.Quit()
             Start-Sleep -Seconds 3
-            return @{ Code = 0; Out = "printed with Word to $Printer"; Err = "" }
+            return @{ Code = 0; Out = "printed with Word to $Printer"; Err = ""; App = "Word" }
         } catch {
             Say "  the print with Word failed: $($_.Exception.Message)"
             try { $word.Quit() } catch { }
@@ -409,12 +409,12 @@ function Print-ToPrinter([string]$Printer, [string]$Document) {
     if (-not $gone) {
         Say "  Notepad did not come back in a minute, so it is stopped."
         try { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } catch { }
-        return @{ Code = 1; Out = "Notepad did not come back in a minute"; Err = "" }
+        return @{ Code = 1; Out = "Notepad did not come back in a minute"; Err = ""; App = "Notepad" }
     }
     # The output of the process is read after it is gone, or the file of it is not full yet.
     $process.WaitForExit()
     Say "  Notepad came back, so the print went through the print system."
-    return @{ Code = 0; Out = "printed with Notepad to $Printer"; Err = "" }
+    return @{ Code = 0; Out = "printed with Notepad to $Printer"; Err = ""; App = "Notepad" }
 
     # ---- 3. Start-PrintJob ---------------------------------------------------
     # This one is not reached when Notepad worked, and it is kept here for the record.
@@ -498,6 +498,14 @@ try {
         }
     }
 
+    # The printers that are on the machine before the run are written down.
+    #
+    # The printer of the profile is made by this run, and it is taken away at the end of it.
+    # Every other printer has to be left alone. So the list of the printers is written down
+    # before the run makes anything, and it is compared with the list at the end.
+    $printersBefore = @(Get-PrintersSafely)
+    Say "the machine has $($printersBefore.Count) printers before the run."
+
     # ---- the discovery -------------------------------------------------------
     Step-Begin "the discovery" | Out-Null
     if ($script:can["the discovery"]) {
@@ -518,6 +526,22 @@ try {
                 if ($parts.Count -lt 3) { continue }
                 if ($parts[$parts.Count - 1] -match "^(.+):(\d+)$") { $discoveredAddress = $Matches[1]; break }
             }
+        } else {
+            # The server of PC1 was not found.
+            #
+            # This is said out loud, and in a way that says what to do about it. A run that
+            # fails because the other machine is not ready looks the same as a run that fails
+            # because the product is broken, and that makes a long search with nothing to
+            # show at the end.
+            Say "the server of PC1 was NOT found on the network."
+            Say "So the run cannot go on, and this is not a fault of the product."
+            Say "Check these things on PC1, and then run this again:"
+            Say "  1. the window of PC1 is still open and it says 'the server is running'."
+            Say "  2. PC1 and PC2 are on the same network, and the firewall lets the traffic through."
+            Say "  3. the address in the file 'pc1-info.txt' is the address of PC1, and not the address of PC2."
+            $ok = $false
+            Step-Failed "the discovery"
+            throw "the server of PC1 was not found on the network"
         }
         if ($discoveredAddress) {
             Say "the discovery found the server of PC1 at $discoveredAddress."
@@ -884,7 +908,9 @@ try {
             $ok = $false
             Step-Failed "the print"
         } else {
-            Say "the print was given to the print system of Windows."
+            # The name of the application is said out loud, because it is the proof that the
+            # print came out of a real application and not out of a call of the program.
+            Say "the print was given to the print system of Windows by $($printed.App)."
         }
 
         } catch {
@@ -907,20 +933,56 @@ try {
         $spoolFolder = Join-Path $env:ProgramData ("RustyPrinter\client\spool\" + $Profile)
         Say "the folder of the spool of the profile is $spoolFolder"
         $printedFile = $null
-        if (Test-Path $spoolFolder) {
-            $files = @(Get-ChildItem -Path $spoolFolder -File -ErrorAction SilentlyContinue)
-            foreach ($file in $files) { Say "  the file in the spool is '$($file.Name)'." }
-            if ($files.Count -gt 0) { $printedFile = $files[0].FullName }
-        } else {
-            Say "the folder of the spool is not there."
+
+        # The file is looked for right away, and it is watched for a short time.
+        #
+        # The service takes the document out of the spool as soon as it has sent it to the
+        # server, so the file is often gone before the run gets to this step. The file is
+        # watched for a moment, and the first one that is there is taken. When there is
+        # none, the run says so, and it does not pretend that the print was not there.
+        $watched = [Math]::Min(15, [int]($WaitSeconds / 2))
+        for ($watch = 1; $watch -le $watched -and -not $printedFile; $watch++) {
+            if (Test-Path $spoolFolder) {
+                $files = @(Get-ChildItem -Path $spoolFolder -File -ErrorAction SilentlyContinue)
+                if ($files.Count -gt 0) {
+                    $printedFile = $files[0].FullName
+                    Say "  the file in the spool is '$($files[0].Name)', and it is taken."
+                    break
+                }
+            }
+            Start-Sleep -Seconds 1
+        }
+        if (-not $printedFile) {
+            if (Test-Path $spoolFolder) {
+                Say "  no file was in the spool for $watched seconds. The service takes the document away as soon as it has sent it."
+            } else {
+                Say "  the folder of the spool is not there."
+            }
         }
         $isPdf = $false
+        $printedBytes = 0
         if ($printedFile) {
             $head = [System.IO.File]::ReadAllBytes($printedFile)[0..4]
             $isPdf = ([System.Text.Encoding]::ASCII.GetString($head) -like "%PDF*")
+            # The weight of the file is read as well. A PDF of nothing is a file of nothing,
+            # and it is not a proof that a document was printed.
+            $printedBytes = (Get-Item $printedFile -ErrorAction SilentlyContinue).Length
         }
         if ($printedFile) {
+            # The file is copied into the folder of the run, so the proof of the print is
+            # there to be looked at and to be sent. The service takes the file away, and
+            # without a copy there would be nothing to show.
+            $proof = Join-Path $result "the-print-of-pc2.pdf"
+            try {
+                Copy-Item -Path $printedFile -Destination $proof -Force -ErrorAction Stop
+                Say "  a copy of the file is kept as '$proof'."
+            } catch {
+                Say "  the copy of the file could not be made: $($_.Exception.Message)"
+            }
             Say "  the file in the port of the profile is a PDF: $isPdf"
+            # The file has to be a PDF. The print system of Windows writes the file, and a
+            # file that is not a PDF is a file of something else.
+            Check "the file in the port of the profile is a PDF" ($isPdf -and $printedBytes -gt 0)
         } else {
             # The file can already be gone, because the service takes the document out of the
             # spool as soon as it has sent it to the server. So this is said out loud, and it is
@@ -1023,7 +1085,28 @@ try {
             Say "the printer '$PrinterName' is STILL there after the removal."
             $ok = $false
         } else {
-            Say "the printer '$PrinterName' is gone, and the printers of the user are untouched."
+            Say "the printer '$PrinterName' is gone."
+        }
+
+        # The printers of the user have to be exactly as they were. The list of the printers
+        # of the machine is compared with the list that was written down before the run.
+        #
+        # The list before the run is only there when the run got that far. When it is not
+        # there, the check cannot pass: it would pass without a proof.
+        if ($null -eq $printersBefore) {
+            Say "the run did not write down the printers of the machine, so they cannot be compared."
+            Check "the printers of the user are untouched" $false
+        } else {
+            $printersAfter = @(Get-PrintersSafely)
+            $lostPrinters = @($printersBefore | Where-Object { $printersAfter -notcontains $_ })
+            $extraPrinters = @($printersAfter | Where-Object { $printersBefore -notcontains $_ -and $_ -ne $PrinterName })
+            if ($lostPrinters.Count -eq 0 -and $extraPrinters.Count -eq 0) {
+                Say "the printers of the user are untouched: $($printersAfter.Count) printers, the same as before the run."
+            } else {
+                if ($lostPrinters.Count -gt 0) { Say "the printers that are gone: $($lostPrinters -join ', ')" }
+                if ($extraPrinters.Count -gt 0) { Say "the printers that are new: $($extraPrinters -join ', ')" }
+            }
+            Check "the printers of the user are untouched" ($lostPrinters.Count -eq 0 -and $extraPrinters.Count -eq 0)
         }
 
         } catch {
@@ -1094,5 +1177,64 @@ try {
     } else {
         Say "the result is: FAILED"
     }
+
+    # ---- the acceptance of S07 ------------------------------------------------
+    #
+    # The verdict of the run says whether the run went well. It does not say whether the
+    # step of the project is done. The acceptance of S07 is a list of things that have to
+    # be true on a real Windows, and this list says for every one of them whether this run
+    # proved it.
+    #
+    # The list is written from the checks that were really done. A thing that this run did
+    # not prove is said as 'not proved', and not as 'done'. So the list is a proof, and it
+    # says how much of the acceptance is left. That is what makes the next run a known
+    # thing and not another round of trying.
+    Say ""
+    Say "the acceptance of S07, and what this run proved of it:"
+    $done = @($script:checks | Where-Object { $_.Passed } | Select-Object -ExpandProperty Name)
+
+    function Acceptance([string]$Item, [string]$Proof, [string]$State) {
+        $mark = "no"
+        if ($State -eq "proved") { $mark = "yes" }
+        $line = "  $mark  $Item"
+        if ($Proof) { $line = $line + "   (the proof: $Proof)" }
+        Say $line
+    }
+
+    if ($done -contains "the printer is in the list of the printers of the machine") {
+        Acceptance "the printer of the profile appears in the printers of the machine" "the printer is in the list of the printers of the machine" "proved"
+    } else {
+        Acceptance "the printer of the profile appears in the printers of the machine" "" "not proved"
+    }
+
+    if (($done -contains "a document is printed to the printer of the profile") -and ($done -contains "the job is done on the server")) {
+        Acceptance "a print reaches the server" "the print came out of the application and the job is done on the server" "proved"
+    } else {
+        Acceptance "a print reaches the server" "" "not proved"
+    }
+
+    if ($done -contains "the file in the port of the profile is a PDF") {
+        Acceptance "the print really went through the print system of Windows" "the file of the port of the profile is a PDF" "proved"
+    } else {
+        Acceptance "the print really went through the print system of Windows" "the file of the port is taken away by the service before it is read, so this run cannot say it" "not proved"
+    }
+
+    if ($done -contains "the printers of the user are untouched") {
+        Acceptance "the removal leaves the printers of the user alone" "the list of the printers is the same before and after the run" "proved"
+    } else {
+        Acceptance "the removal leaves the printers of the user alone" "" "not proved"
+    }
+
+    # The things that this run does not do at all. They are said out loud, so nobody looks
+    # for them in the result of this run.
+    Acceptance "a print from Word and from a browser" "this run prints with one application. Word is used when it is on the machine, and Notepad otherwise" "not proved"
+    Acceptance "two profiles at the same time, into two different folders" "this run uses one profile" "not proved"
+    Acceptance "the service starts by itself after a restart of the machine" "this run starts the service by hand" "not proved"
+    Acceptance "the same on Win10 and on Win11" "this run is on one version of Windows only" "not proved"
+
+    Say ""
+    Say "the proof of the print on the printer of PC1 is in PC1-SERVER\result\report.txt,"
+    Say "in the check 'the document of PC2 comes out of the printer as a PDF'."
+
     Say "the end of the run"
 }

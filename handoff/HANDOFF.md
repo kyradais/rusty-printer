@@ -29,7 +29,7 @@ green. The acceptance on a real Windows is still open.**
 Windows machines over a real network.**
 
 The acceptance package of S07 is at `/home/ubuntu/azalea-projects/s07-two-pc.zip`
-(4523158 bytes, sha256 `54464e04c3282112eaaead69e8dbce61b625e6b10c54d4200abfa20547d0b314`.
+(4527257 bytes, sha256 `53d893e3e0c13aa9c356898a553ba1dcefef86ad663e0fe78894eb6ba2bfa256`.
 The sha256 changes with every build, because the zip keeps the time of the files. The package
 is made again with `tools/s07/two-pc/make-package.sh`).
 It has `PC1-SERVER` (the server, the tool of the command line, the printer of the test) and

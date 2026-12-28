@@ -2,6 +2,42 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the run now says what it proved of the acceptance, and the print is proved by the file itself
+
+Two things were wrong with the run, and both of them made the round of trying go on for
+nothing.
+
+The first one: the run said `PASSED` while it had proved nothing about the print itself.
+The state of the job on the server says that the server took the document and printed it.
+That is not the same thing as the document being on the paper of the printer. There was no
+proof of that at all. Now there is one: the port of the printer of PC1 is a path to a file,
+and the driver of the printer writes the PDF into that file. So the file is watched while the
+server runs, and at the end of the run it is looked at: it has to be a PDF, and it has to
+have some weight. The check is called `the document of PC2 comes out of the printer as a
+PDF`. A copy of the document is kept as `PC1-SERVER/result/the-document-of-pc2.pdf`, so the
+proof is there to be looked at and to be sent.
+
+The second one: the run never said how much of the acceptance of S07 was done. Now both
+machines end with a part that says **the acceptance of S07**, and for every item it says
+whether this run proved it, and what the proof is. A thing that this run did not prove is
+said as `not proved`, and not as `done`. So the next run is a known thing and not another
+round of trying.
+
+Three checks are new:
+
+- `the document of PC2 comes out of the printer as a PDF` (PC1)
+- `the printers of the user are untouched` (PC1 and PC2): the list of the printers of the
+  machine is written down before the run, and it is compared with the list at the end. The
+  printer of the run is the only one that is allowed to come or to go.
+- `the file in the port of the profile is a PDF` (PC2): the file of the spool is watched for
+  a short time and the first one that is there is taken, and a copy of it is kept as
+  `the-print-of-pc2.pdf`. The service takes the file away as soon as it has sent it to the
+  server, so it is often gone before the run gets to it.
+
+And when the server of PC1 is not found on the network, the run of PC2 says so, and it says
+what to check, and it stops. Before, that looked the same as a fault of the product, and
+that is a long search with nothing to show at the end.
+
 ### S07 — the third turn of PC2 died without a word, and now it cannot die without a word
 
 The run of PC1 was good again. The run of PC2 did three turns, and the first two passed. The
