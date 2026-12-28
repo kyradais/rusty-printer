@@ -1,5 +1,6 @@
 /target
 /dist
+/third_party/bin
 **/*.rs.bk
 *.pdb
 *.exe

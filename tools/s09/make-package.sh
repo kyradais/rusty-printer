@@ -27,6 +27,15 @@ if [ ! -d "$release" ]; then
     exit 1
 fi
 
+# The program that does the printing on Windows.
+#
+# The server calls SumatraPDF as a child process, so the server cannot print without it.
+# It is a program of another author (GPLv3), so it is not in the repository, but it goes
+# in the package of the server, so the person who takes the zip can print right away.
+#
+# It is put here by tools/s09/get-sumatra.sh, which downloads it and checks its hash.
+sumatra="$root/third_party/bin/SumatraPDF.exe"
+
 # Make the zip of one of the two programs.
 #
 # $1 is the name of the program, $2 is the name of the zip without the .zip.
@@ -44,6 +53,17 @@ make_zip() {
     stage="$(mktemp -d)"
     cp "$release/$exe.exe" "$stage/"
     cp "$here/README-WINDOWS.md" "$stage/"
+
+    # Only the server needs the program that prints.
+    if [ "$exe" = "rusty-server" ]; then
+        if [ ! -f "$sumatra" ]; then
+            echo "the program that prints is not there: $sumatra" >&2
+            echo "get it with: tools/s09/get-sumatra.sh" >&2
+            exit 1
+        fi
+        cp "$sumatra" "$stage/"
+        cp "$here/SumatraPDF-LICENSE.txt" "$stage/"
+    fi
 
     python3 - "$stage" "$out_dir/$name.zip" <<'PY'
 import sys, zipfile, hashlib, os

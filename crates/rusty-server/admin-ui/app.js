@@ -100,6 +100,16 @@ function renderSystem() {
   chip.querySelector('.dot').className = 'dot dot-good';
   $('foot-info').textContent =
     `Rusty Printer ${system.version} · ${system.name} · ${system.hostname}`;
+
+  // The program that does the printing is said when it is not there, because without it
+  // nothing can be printed and the person has to know it.
+  const warning = $('print-program-warning');
+  if (system.print_program_ready) {
+    warning.classList.add('hidden');
+  } else {
+    $('print-program-path').textContent = system.print_program || 'SumatraPDF.exe';
+    warning.classList.remove('hidden');
+  }
 }
 
 function renderProfiles() {

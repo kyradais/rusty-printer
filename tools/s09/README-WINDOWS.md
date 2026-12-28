@@ -7,10 +7,19 @@ take the zip out, take it apart in any folder, and run the exe.
 
 ## The server
 
-`rusty-printer-server.zip` holds `rusty-server.exe`.
+`rusty-printer-server.zip` holds:
+
+- `rusty-server.exe` — the server,
+- `SumatraPDF.exe` — the program that does the printing (GPLv3, of Krzysztof Kowalczyk),
+- `SumatraPDF-LICENSE.txt` — the license of that program,
+- `README-WINDOWS.md` — this file.
 
 Run it on the machine that has the printer. It opens its dashboard in the browser, and it
 puts an icon in the corner of the screen.
+
+**Keep `SumatraPDF.exe` next to `rusty-server.exe`.** The server calls it as a child
+process to do the printing, and it looks for it in the folder of itself. Without it, the
+server starts and the dashboard works, but every print says that the program is not there.
 
 The dashboard is on `http://127.0.0.1:47640/`. The dashboard of the server:
 

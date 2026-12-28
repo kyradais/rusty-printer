@@ -64,6 +64,12 @@ pub struct SystemInfo {
     pub version: String,
     /// The name of the server.
     pub name: String,
+    /// The program that does the printing, and whether it is there.
+    ///
+    /// It is not there on a machine that is not Windows, and it can be missing there too,
+    /// and then nothing can be printed. The dashboard says so.
+    pub print_program: String,
+    pub print_program_ready: bool,
 }
 
 /// What the admin API says about one printer of the machine.
@@ -373,6 +379,10 @@ async fn system(State(state): State<Arc<ServerState>>) -> Response {
         .cloned()
         .unwrap_or_else(|| "127.0.0.1".to_string());
 
+    // The program that does the printing is looked for, so the dashboard can say whether
+    // the server is able to print at all.
+    let (print_program, print_program_ready) = print_program_state();
+
     Json(SystemInfo {
         hostname: crate::config::hostname(),
         addresses,
@@ -380,8 +390,32 @@ async fn system(State(state): State<Arc<ServerState>>) -> Response {
         api_port: state.api_port,
         version: state.version.clone(),
         name: state.name.clone(),
+        print_program,
+        print_program_ready,
     })
-        .into_response()
+    .into_response()
+}
+
+/// Where the program that does the printing is, and whether it is there.
+///
+/// On a machine that is not Windows there is no such program, and the dashboard says so,
+/// because nothing can be printed there anyway.
+fn print_program_state() -> (String, bool) {
+    #[cfg(windows)]
+    {
+        let backend = crate::backend::sumatra::SumatraBackend::with_default_path(Box::new(
+            crate::backend::powershell::PowerShellPrinterLister,
+        ));
+        let path = backend.program().display().to_string();
+        let ready = backend.program().exists();
+        (path, ready)
+    }
+    // On a machine that is not Windows there is no SumatraPDF, but there is the fake
+    // backend that writes the document into a folder, so there is nothing to warn about.
+    #[cfg(not(windows))]
+    {
+        ("SumatraPDF.exe (not needed here)".to_string(), true)
+    }
 }
 
 /// List the printers of the machine, and say which profile uses which one.

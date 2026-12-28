@@ -3,13 +3,24 @@
 The two zips are built by `tools/s09/make-package.sh`. There is no installer in them: the
 person takes the zip out, takes it apart in any folder and runs the exe.
 
-- `rusty-printer-server.zip` — 3235311 bytes —
-  sha256 `625d60976ff74fbfff4939ccc709abbf8d0a6fd63ba140469e815dd95ea84a86`
-- `rusty-printer-client.zip` — 2081622 bytes —
-  sha256 `8bd646ff08df011e2fad586f0080d60d33b11dde36bf9c392247a66f506af6c2`
+- `rusty-printer-server.zip` — 13734353 bytes —
+  sha256 `45f98aa0f4f86e6ac215bcd22a46becda77466d533c0f7959a1b78c64f8a00af`
+  (`rusty-server.exe`, `SumatraPDF.exe`, `SumatraPDF-LICENSE.txt`, `README-WINDOWS.md`)
+- `rusty-printer-client.zip` — 2081847 bytes —
+  sha256 `68ec32e8a109f8c9b83d7784a9a52edddb78519bc0ad89bcef99582cee4039ee`
+  (`rusty-client.exe`, `README-WINDOWS.md`)
 
-Each zip holds one exe and one readme. The exe needs nothing of the outside: the only
-libraries it wants are the ones of Windows itself.
+The exe needs nothing of the outside: the only libraries it wants are the ones of Windows
+itself.
+
+**The program that prints is in the package of the server.** The server calls SumatraPDF as
+a child process, so it cannot print without it. SumatraPDF is a program of another author
+(GPLv3), so it is not in the repository, but it is in the package, so a person who takes
+the zip can print right away. `tools/s09/get-sumatra.sh` fetches it and checks its hash,
+and `tools/s09/make-package.sh` puts it in the package.
+
+The server says where that program is when it starts, and the dashboard says it when it is
+not there.
 
 **What was proved on a real run of the program:**
 
@@ -35,8 +46,31 @@ when it was closed. The reason was that the CSS of the window said `display: gri
 that won over the `hidden` of the element. The rule `[hidden] { display: none !important; }`
 was added to the CSS of the client.
 
-**What is not proved yet:** the icon of the corner of the screen and the printers of
-Windows need a real Windows machine.
+**What was proved on the Windows binaries, under Wine:**
+
+Wine is not Windows, but it runs the real `.exe` files, and it has the real path of
+Windows, so it shows what is broken in the program itself.
+
+- `rusty-server.exe` and `rusty-client.exe` start, and they are the Windows builds,
+- the server puts its data in `C:\ProgramData\rusty-printer`, the real Windows path,
+- the dashboard of the server answers on `http://127.0.0.1:47640/`, and it says the
+  address of the machine,
+- the dashboard of the client answers on `http://127.0.0.1:47641/`,
+- the client pairs with the server, and the fingerprint is pinned,
+- the profiles of the server are seen by the client,
+- a job is sent from the client to the server and it is accepted and it is put in the line,
+- the job waits with the reason right: "the printer 'X' is not on this machine",
+- `SumatraPDF.exe` of the package starts and it says its version (3.6.1),
+- the server finds `SumatraPDF.exe` next to itself and says so when it starts.
+
+**A bug that was found and fixed here:** the folder of the client was
+`%ProgramData%\RustyPrinter` and the folder of the server was `%ProgramData%\rusty-printer`.
+Windows does not tell the small letters from the big ones, so the two programs were in the
+same folder. The name of the client is now the same as the one of the server.
+
+**What is not proved yet:** the icon of the corner of the screen, the printers of Windows
+and the paper coming out of the printer need a real Windows machine with a real printer.
+Wine has no print system, so the printing itself could not be done there.
 
 ### S09/S10 — the dashboard and the tray of the server and of the client
 

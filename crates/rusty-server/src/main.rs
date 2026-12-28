@@ -155,6 +155,25 @@ fn serve(args: &[String]) -> Result<(), String> {
         println!("the certificate: {}", server.tls.fingerprint_plain());
         println!("the data folder: {}", config.data_dir.display());
 
+        // The program that does the printing is said, so a person knows where it is, and
+        // it is said when it is not there, so a person knows what to do about it.
+        #[cfg(windows)]
+        {
+            let program = rusty_server::backend::sumatra::SumatraBackend::with_default_path(
+                Box::new(rusty_server::backend::powershell::PowerShellPrinterLister),
+            );
+            let path = program.program().display().to_string();
+            if program.program().exists() {
+                println!("the program that prints: {path}");
+            } else {
+                eprintln!(
+                    "warning: the program that prints is not there: {path}\n\
+                     the server works, but every print says that it is missing. Put \
+                     SumatraPDF.exe next to rusty-server.exe, or point RUSTY_SUMATRA at it."
+                );
+            }
+        }
+
         // The discovery of the servers is in a thread of its own, because it is UDP and it
         // does not stop the server when it fails.
         rusty_server::discovery::spawn(

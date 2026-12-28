@@ -7,7 +7,7 @@
 //! The file is TOML and it lives in the data folder of the client:
 //!
 //! ```text
-//! %ProgramData%\RustyPrinter\client\client.toml
+//! %ProgramData%\rusty-printer\client\client.toml
 //! ```
 //!
 //! The token is in there, so the folder has to be for the service account only. On Linux and
@@ -16,6 +16,13 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+
+/// The name of the folder of the program in the folder of the program data.
+///
+/// It is the same name as the one of the server, in the same small letters. Windows does not
+/// tell the small letters from the big ones, so the two programs share one folder and not
+/// two.
+pub const APP_DIR_NAME: &str = "rusty-printer";
 
 /// One server the client knows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,7 +190,10 @@ pub fn default_config_path() -> PathBuf {
         let base = std::env::var_os("ProgramData")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        base.join("RustyPrinter").join("client").join("client.toml")
+        // The name of the folder is the same as the one of the server, in the same small
+        // letters. Windows does not tell the small letters from the big ones, so the two
+        // programs are in the same folder of the program data and not in two.
+        base.join(APP_DIR_NAME).join("client").join("client.toml")
     } else {
         let base = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
@@ -199,7 +209,7 @@ pub fn default_config_path() -> PathBuf {
 /// On Windows it is in the folder of the program data, next to the configuration:
 ///
 /// ```text
-/// %ProgramData%\RustyPrinter\client\spool\<profile_id>\out.pdf
+/// %ProgramData%\rusty-printer\client\spool\<profile_id>\out.pdf
 /// ```
 ///
 /// Everywhere else it is in the folder of the data of the user.
@@ -208,7 +218,7 @@ pub fn default_spool_root() -> PathBuf {
         let base = std::env::var_os("ProgramData")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        base.join("RustyPrinter").join("client").join("spool")
+        base.join(APP_DIR_NAME).join("client").join("spool")
     } else {
         let base = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
