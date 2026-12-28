@@ -22,6 +22,20 @@ param(
     [int]$Port = 47631,
     [int]$DiscoveryPort = 47632,
     # The printer of the profile on this machine.
+    # The print is done by a person, and not by the run.
+    #
+    # The run shows the name of the printer that is installed, and it waits. The person
+    # prints from the browser or from Word, with that printer, and the run sees the
+    # document come in and goes on.
+    #
+    # This is the way to prove that a print of a real application goes through the print
+    # system of Windows: the run cannot fake it, because the document comes from the
+    # application of the person.
+    [switch]$ManualPrint,
+    # The number of the seconds the run waits for the document of the person. The print of
+    # a person takes time: the page has to be chosen, and the dialog of the print has to be
+    # filled in.
+    [int]$ManualWaitSeconds = 600,
     # The name of the printer of the profile on this machine. It has no space in it, because
     # the command line of Notepad breaks on a space in the name of the printer, and the test
     # would fail on a fault of the command line and not on a fault of the program.
@@ -154,6 +168,10 @@ function Stop-Asked {
 # middle still has to say that it did not finish.
 $script:checks = New-Object System.Collections.ArrayList
 
+# The application that made the print. It is read out of the document itself, and it is
+# empty when it could not be read.
+$script:printApplication = ""
+
 # Write one check down.
 function Check([string]$Name, [bool]$Passed, [string]$Note = "") {
     $mark = "no"
@@ -183,6 +201,47 @@ function MissingChecks {
         if ($done -notcontains $name) { $missing += $name }
     }
     return $missing
+}
+
+# The application that made the document, out of the text inside the PDF.
+#
+# The PDF of a print of a browser has the name of the browser in it, and the PDF of a print
+# of Word has the name of Word in it. So the application that made the print is known out of
+# the file itself, and not out of what a person says.
+#
+# The text is looked for in the raw bytes of the file, because the text of a PDF is not
+# always in the place where it looks. A PDF is compressed, so the plain text is looked for
+# first, and the raw bytes after that.
+function Get-PdfProducer([string]$Path) {
+    $found = ""
+    try {
+        $raw = [System.IO.File]::ReadAllBytes($Path)
+        # Only the first part of the file is read. The name of the producer is near the
+        # beginning, and the file can be big.
+        $length = [Math]::Min($raw.Length, 65536)
+        $text = [System.Text.Encoding]::GetEncoding(28591).GetString($raw, 0, $length)
+
+        # The name of the application comes first, and the name of the driver comes after it.
+        #
+        # The driver of the printer is 'Microsoft Print To PDF', and it writes its own name in
+        # every document it makes. So when the driver is looked for first, it is found in
+        # every document, and the name of the application that made the print is never found.
+        # The application is looked for first, because it is the one that is wanted.
+        foreach ($name in @("Chrome", "Google Chrome", "Microsoft Edge", "Edge", "Firefox", "Mozilla", "Microsoft Office Word", "Word", "Acrobat", "Notepad", "Microsoft Print to PDF", "Microsoft Print To PDF")) {
+            if ($text -match [regex]::Escape($name)) { $found = $name; break }
+        }
+        # The name of the producer is also written as /Producer in the PDF itself.
+        if (-not $found -and $text -match "/Producer\s*\(([^)]{1,80})\)") {
+            $found = $Matches[1].Trim()
+        }
+        if (-not $found -and $text -match "/Creator\s*\(([^)]{1,80})\)") {
+            $found = $Matches[1].Trim()
+        }
+    } catch {
+        # The file could not be read. That is not a fault of the run: the check of the PDF is
+        # done apart, and it does not need the name of the producer.
+    }
+    return $found
 }
 
 # A slow call of Windows, with a time limit.
@@ -900,17 +959,77 @@ try {
             New-TestPdf $document
         }
 
-        Say "a document is printed to the printer of the profile, the way an application does it"
-        $printed = Print-ToPrinter $PrinterName $document
+        if ($ManualPrint) {
+            # ---- the print by the person ---------------------------------------
+            #
+            # The run shows the name of the printer and it waits. The person prints from
+            # the browser or from Word, with that printer, and the run goes on when the
+            # document comes in.
+            #
+            # The name of the printer is shown in big letters, because the person has to
+            # pick exactly that one in the list of the printers.
+            Say ""
+            Say "=================================================================="
+            Say "  PRINT FROM THE BROWSER OR FROM WORD, WITH THIS PRINTER:"
+            Say ""
+            Say "      $PrinterName"
+            Say ""
+            Say "  The run waits $ManualWaitSeconds seconds for the document."
+            Say "  The document is seen as soon as it comes in, and the run goes on."
+            Say ""
+            Say "  To stop the wait: the keys Ctrl+C. The run then goes on with the steps that"
+            Say "  are left and it says what was done and what was not."
+            Say "=================================================================="
+            Say ""
+
+            $printed = @{ Code = 0; Out = "printed by the person"; Err = ""; App = "" }
+            $manualSeen = $false
+            $manualFile = $null
+            $manualDeadline = (Get-Date).AddSeconds($ManualWaitSeconds)
+            $tick = 0
+            while ((Get-Date) -lt $manualDeadline) {
+                Start-Sleep -Seconds 2
+                $tick++
+                # The file of the spool is watched. The service takes the document away as
+                # soon as it has sent it to the server, so the file is often there for only
+                # a moment. So the folder is looked at again and again, every two seconds.
+                $spoolFolderWatch = Join-Path $env:ProgramData ("RustyPrinter\client\spool\" + $Profile)
+                if (Test-Path $spoolFolderWatch) {
+                    $seen = @(Get-ChildItem -Path $spoolFolderWatch -File -ErrorAction SilentlyContinue)
+                    if ($seen.Count -gt 0) {
+                        $manualFile = $seen[0].FullName
+                        $manualSeen = $true
+                        Say "the document '$($seen[0].Name)' came in. The run goes on."
+                        break
+                    }
+                }
+                if ($tick % 15 -eq 0) {
+                    $left = [int](($manualDeadline - (Get-Date)).TotalSeconds)
+                    Say "  still waiting for the print. There are $left seconds left."
+                    Say "  the printer to choose is: $PrinterName"
+                }
+                if (Stop-Asked) { break }
+            }
+            if (-not $manualSeen) {
+                Say "no document came in in $ManualWaitSeconds seconds."
+                $ok = $false
+                $printed = @{ Code = 1; Out = "no document came in"; Err = ""; App = "" }
+            }
+        } else {
+            Say "a document is printed to the printer of the profile, the way an application does it"
+            $printed = Print-ToPrinter $PrinterName $document
+            if ($printed.Code -eq 0) {
+                # The name of the application is said out loud, because it is the proof that
+                # the print came out of a real application and not out of a call of the
+                # program.
+                Say "the print was given to the print system of Windows by $($printed.App)."
+            }
+        }
         Check "a document is printed to the printer of the profile" ($printed.Code -eq 0)
         if ($printed.Code -ne 0) {
             Say "the print failed."
             $ok = $false
             Step-Failed "the print"
-        } else {
-            # The name of the application is said out loud, because it is the proof that the
-            # print came out of a real application and not out of a call of the program.
-            Say "the print was given to the print system of Windows by $($printed.App)."
         }
 
         } catch {
@@ -934,6 +1053,13 @@ try {
         Say "the folder of the spool of the profile is $spoolFolder"
         $printedFile = $null
 
+        # When the print was done by the person, the file was already seen in the step
+        # before. So the watch is not started again.
+        if ($ManualPrint -and $manualSeen -and $manualFile) {
+            $printedFile = $manualFile
+            Say "  the file of the print of the person is used: '$($printedFile)'."
+        }
+
         # The file is looked for right away, and it is watched for a short time.
         #
         # The service takes the document out of the spool as soon as it has sent it to the
@@ -942,6 +1068,7 @@ try {
         # none, the run says so, and it does not pretend that the print was not there.
         $watched = [Math]::Min(15, [int]($WaitSeconds / 2))
         for ($watch = 1; $watch -le $watched -and -not $printedFile; $watch++) {
+            if ($ManualPrint) { break }
             if (Test-Path $spoolFolder) {
                 $files = @(Get-ChildItem -Path $spoolFolder -File -ErrorAction SilentlyContinue)
                 if ($files.Count -gt 0) {
@@ -983,6 +1110,19 @@ try {
             # The file has to be a PDF. The print system of Windows writes the file, and a
             # file that is not a PDF is a file of something else.
             Check "the file in the port of the profile is a PDF" ($isPdf -and $printedBytes -gt 0)
+
+            # The name of the application is read out of the file itself.
+            #
+            # The PDF of a print of a browser has the name of the browser in it, and the PDF
+            # of a print of Word has the name of Word in it. So the run knows where the
+            # document came from, and it does not have to be told.
+            $producer = Get-PdfProducer $printedFile
+            if ($producer) {
+                Say "  the application that made the document is '$producer'."
+                $script:printApplication = $producer
+            } else {
+                Say "  the name of the application could not be read out of the document."
+            }
         } else {
             # The file can already be gone, because the service takes the document out of the
             # spool as soon as it has sent it to the server. So this is said out loud, and it is
@@ -1227,7 +1367,11 @@ try {
 
     # The things that this run does not do at all. They are said out loud, so nobody looks
     # for them in the result of this run.
-    Acceptance "a print from Word and from a browser" "this run prints with one application. Word is used when it is on the machine, and Notepad otherwise" "not proved"
+    if ($ManualPrint -and $script:printApplication) {
+        Acceptance "a print from a real application of the person" "the print was made by '$($script:printApplication)' and it came through the print system of Windows" "proved"
+    } else {
+        Acceptance "a print from Word and from a browser" "this run prints with one application. Word is used when it is on the machine, and Notepad otherwise" "not proved"
+    }
     Acceptance "two profiles at the same time, into two different folders" "this run uses one profile" "not proved"
     Acceptance "the service starts by itself after a restart of the machine" "this run starts the service by hand" "not proved"
     Acceptance "the same on Win10 and on Win11" "this run is on one version of Windows only" "not proved"

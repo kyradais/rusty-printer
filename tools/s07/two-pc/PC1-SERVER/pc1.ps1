@@ -600,9 +600,20 @@ try {
     Say "Now run pc2.cmd on PC2."
     Say "PC2 asks for the PIN, and it takes the address of PC1 and the profile by itself."
     Say ""
+    Say "=================================================================="
+    Say "  THE SERVER IS RUNNING. THE DOCUMENT OF PC2 IS EXPECTED."
+    Say ""
+    Say "  The printer of the test on PC1 is: $PrinterName"
+    Say ""
+    Say "  The document that comes from PC2 is written into the file:"
+    Say "      $outFile"
+    Say "  and it is watched here. When it is there, this window says so."
+    Say "=================================================================="
+    Say ""
     Say "The server is stopped with the key S, or with the keys Ctrl+C."
     Say "The printer of the test and the port of it are taken away then, and the old data"
     Say "of the server is deleted, so the next run starts from nothing."
+    Say "The document that came out of the printer is kept as 'the-document-of-pc2.pdf'."
 
     # The run waits here for the person. The keys Ctrl+C set the flag of the stop, and the
     # loop sees it in the next moment. The loop is used and not `WaitForExit`, because that
@@ -630,6 +641,10 @@ try {
                     if ($info -and $info.Length -gt 0) {
                         $printedSeen = $true
                         $printedSize = $info.Length
+                        Say ""
+                        Say "THE DOCUMENT OF PC2 CAME OUT OF THE PRINTER. It is $($info.Length) bytes."
+                        Say "The run goes on. The server is stopped with the key S."
+                        Say ""
                     }
                 }
             }

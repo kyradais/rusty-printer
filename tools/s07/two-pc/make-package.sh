@@ -72,6 +72,18 @@ This package has two folders:
 7. The summary of the turns is in `PC2-CLIENT\result\summary.txt`. It says how many turns
    passed. The report of one turn is in `PC2-CLIENT\result\run-01\report.txt`, and the last
    line of it says `the result is: PASSED` or `the result is: FAILED`.
+8. On PC1 press the key `S`. The printer of the test and its port are taken away, and the
+   document that came out of the printer is kept as
+   `PC1-SERVER\result\the-document-of-pc2.pdf`.
+
+## The print by the person — `PC2-CLIENT\pc2-manual.cmd`
+
+Use this one when the print has to come from a real application of the person: a browser, or
+Word. The run shows the name of the printer in big letters and waits, and the document of
+the person comes in and the run goes on. The name of the application is read out of the
+document itself, so the report says where the print came from.
+
+The steps are in `PC2-CLIENT\README-PC2.md`.
 
 ## What the run proves
 
@@ -80,6 +92,7 @@ This package has two folders:
 - the service of the client is installed and starts,
 - a document printed by an application (Word when it is there, otherwise Notepad) reaches the
   server as a job, and the server prints it,
+- the document really comes out of the printer of the server as a PDF, and the PDF is kept,
 - the printer and its port are taken away again, and the printers of the user are left alone.
 
 ## The note on the discovery
@@ -151,6 +164,28 @@ takes the printer away again.
 
 Give the same PIN that was given on PC1. The PIN is asked for in a way that it is not shown,
 and it is never written in a file.
+
+## The print by the person — `pc2-manual.cmd`
+
+This is the way to prove that a print of a real application goes through the print system of
+Windows. The run cannot fake it, because the document comes from the application of the
+person.
+
+1. On PC1 run `pc1.cmd` as an administrator. It waits and says: `THE SERVER IS RUNNING`.
+2. On PC2 run `pc2-manual.cmd` as an administrator. It shows the name of the printer in
+   big letters, and it waits.
+3. In the browser, or in Word, choose that printer in the list of the printers and print
+   anything.
+4. The run of PC2 sees the document come in and goes on. The run of PC1 says:
+   `THE DOCUMENT OF PC2 CAME OUT OF THE PRINTER`.
+5. On PC1 press the key `S`. The printer of the test and its port are taken away, and the
+   document that came out of the printer is kept as `the-document-of-pc2.pdf`.
+
+The name of the application that made the document is read out of the document itself, so the
+report says whether the print came out of a browser or out of Word, and it does not have to
+be told.
+
+Give the switch `-ManualWaitSeconds 900` to wait longer than ten minutes.
 
 ## The run of many turns
 

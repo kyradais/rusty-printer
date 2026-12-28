@@ -2,6 +2,33 @@
 
 Newest first. One entry per meaningful change.
 
+### S07 — the print by the person: a browser or Word, with the printer that the window of PC2 shows
+
+The acceptance of S07 needs a print from a browser and a print from Word. A run of the
+program cannot prove that: the document would come from the program itself. So there is a new
+way to run PC2, `pc2-manual.cmd`, and the print is done by the person.
+
+1. On PC1 `pc1.cmd` is run as an administrator. It waits and it says `THE SERVER IS RUNNING`,
+   and it shows the name of the printer of the test.
+2. On PC2 `pc2-manual.cmd` is run as an administrator. It shows the name of the printer in
+   big letters, and it waits for the document of the person.
+3. The person prints from the browser or from Word, with that printer.
+4. The run of PC2 sees the document come in and goes on. The run of PC1 says
+   `THE DOCUMENT OF PC2 CAME OUT OF THE PRINTER`.
+5. On PC1 the key `S` is pressed. The printer of the test and its port are taken away, and
+   the document that came out of the printer is kept as `the-document-of-pc2.pdf`.
+
+The name of the application that made the print is read out of the document itself, out of
+the `/Producer` and the `/Creator` of the PDF. So the report says whether the print came out
+of a browser or out of Word, and it does not have to be told.
+
+One thing was found while this was tried: the name of the application has to be looked for
+before the name of the driver. The driver of the printer is `Microsoft Print To PDF`, and it
+writes its own name in every document it makes. So when the driver is looked for first, it
+is found in every document, and the name of the application is never found. It was tried with
+three documents made up, one of a browser, one of Word and one of the driver alone, and the
+name of the browser and the name of Word are found.
+
 ### S07 — the run now says what it proved of the acceptance, and the print is proved by the file itself
 
 Two things were wrong with the run, and both of them made the round of trying go on for

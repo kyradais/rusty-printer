@@ -29,13 +29,20 @@ green. The acceptance on a real Windows is still open.**
 Windows machines over a real network.**
 
 The acceptance package of S07 is at `/home/ubuntu/azalea-projects/s07-two-pc.zip`
-(4527257 bytes, sha256 `53d893e3e0c13aa9c356898a553ba1dcefef86ad663e0fe78894eb6ba2bfa256`.
+(4530341 bytes, sha256 `23d15eb52faffa4bd12fd03dc4ada88fbe88006a9f9772d8b8ae54123277010e`.
 The sha256 changes with every build, because the zip keeps the time of the files. The package
 is made again with `tools/s07/two-pc/make-package.sh`).
 It has `PC1-SERVER` (the server, the tool of the command line, the printer of the test) and
 `PC2-CLIENT` (the client, the installer of the printer, the service, the print test). Both
 scripts are parsed clean with PowerShell 7.4.6, and they run on the PowerShell 5.1 of
 Windows.
+
+There is a second way to run PC2: `pc2-manual.cmd`. The print is done by the person. The
+window of PC2 shows the name of the printer in big letters and waits, and the person prints
+from a browser or from Word with that printer. The name of the application that made the
+print is read out of the document itself, out of the `/Producer` and the `/Creator` of the
+PDF. This is the way to prove the item of the acceptance that asks for a print from a
+browser and from Word.
 
 On PC2 the run is done **three turns in a row** by `pc2-repeat.cmd`. It asks for the PIN
 once, keeps the file of the configuration of the client after the first turn, takes the log
