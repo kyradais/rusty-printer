@@ -1,3 +1,39 @@
+# CHANGELOG
+
+Newest first. One entry per meaningful change.
+
+### The dashboard of the client was empty, and the address of the server could not be given
+
+The dashboard of the client showed nothing when it was refreshed, and there was no way to
+give the address of the server by hand. Three things were wrong.
+
+**The panel of the scan was hidden and nothing ever opened it.** The page had the panel with
+the field for the address, but the panel carried the `hidden` attribute, and there was no
+line of code anywhere that took it away. So the field was there and could not be seen. The
+panel is visible now.
+
+**The scan never wrote the server down.** The scan asked the server, paired with it and
+showed the profiles, and then it threw the pairing away. The server was nowhere in the list
+of the client, so the list was empty after a refresh, and the printer of a profile could not
+be installed either, because the server of it was not there. The scan writes the server down
+now, and the list of the client is not empty after a refresh.
+
+**One failure emptied the whole page.** The refresh called the three parts of the page one
+after the other, and one that failed stopped the ones after it. So the page could be empty
+because the list of the printers could not be read. Every part is called on its own now, and
+the part that failed says what is wrong.
+
+There is one more thing, and it is not in the program but in the browser of the person. The
+service worker gave the old page first and put the new one in the cache for later. So a
+person who refreshed the page kept looking at the old page, and the program did not do
+anything in their eyes. The page comes from the network first now, and the cache of the
+shell is thrown away and made anew when the shell changes.
+
+There is a new test file, `crates/rusty-client/tests/control_api.rs`, with four tests. It
+holds a real server of the product and calls the control API of the client, and it proves
+that a server that is scanned is written down, that it is not written down twice, and that a
+server that is not there is not written down at all.
+
 ### The 422 of the dashboard of the server
 
 Making a profile in the dashboard of the server gave 422 Unprocessable Entity, and the
@@ -50,11 +86,11 @@ mouse was looked at.
 The two zips are built by `tools/s09/make-package.sh`. There is no installer in them: the
 person takes the zip out, takes it apart in any folder and runs the exe.
 
-- `rusty-printer-server.zip` — 13741471 bytes —
-  sha256 `f9be758803cb01093afdb31d203761fe0e73fc9d795b4320684ec5b588b9fd35`
+- `rusty-printer-server.zip` — 13741760 bytes —
+  sha256 `ee050f37af6351628f7b5c7bad7220b71998b5611f550e60c6760c8bad95a087`
   (`rusty-server.exe`, `SumatraPDF.exe`, `SumatraPDF-LICENSE.txt`, `README-WINDOWS.md`)
-- `rusty-printer-client.zip` — 2084951 bytes —
-  sha256 `831a30a450906eacfdfc17767c2eba3bca6c4fe7b0a92c1c62f0752330c907d0`
+- `rusty-printer-client.zip` — 2087259 bytes —
+  sha256 `70389f05a8d6b4e0d5e653dbacd849866c578344852398b6a98b50635dad4c05`
   (`rusty-client.exe`, `README-WINDOWS.md`)
 
 The exe needs nothing of the outside: the only libraries it wants are the ones of Windows

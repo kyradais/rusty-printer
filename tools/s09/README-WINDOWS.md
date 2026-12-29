@@ -92,6 +92,27 @@ The port of the printer is made by the program too, and it goes away with the pr
 The server listens on the port 47631. When the program asks the Windows for the firewall,
 let it in. Without that, the client cannot reach the server.
 
+## How the client finds the server
+
+The dashboard of the client has a field where the address of the server is written by hand:
+
+```
+192.168.1.10:47631
+```
+
+The port is 47631 when it is left out. The name is optional, and without it the name of the
+server is made of the address.
+
+When the address is given and Scan is pressed, the client asks the server, pairs with it and
+writes it down. The server is in the list from then on, also after the page is refreshed.
+
+The port 47631 of the server has to be open in the firewall of the machine of the server. In
+PowerShell of that machine, as an administrator:
+
+```powershell
+New-NetFirewallRule -DisplayName "rusty-printer" -Direction Inbound -LocalPort 47631 -Protocol TCP -Action Allow
+```
+
 ## The log
 
 When the program does not do what it should, the reason is in a text file:

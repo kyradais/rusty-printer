@@ -24,7 +24,9 @@ name = "spike_c"
 path = "src/bin/spike_c.rs"
 
 [dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+# The feature `json` is asked for here, and not left to the other crates of the workspace.
+# Without it, building this crate on its own stops with an error about `Json`.
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
 rusty-ipp = { version = "0.1.0", path = "../rusty-ipp" }
 rusty-proto = { version = "0.1.0", path = "../rusty-proto" }
 tokio = { version = "1.53.4", features = ["macros", "rt-multi-thread", "fs", "signal", "net", "io-util"] }
@@ -45,3 +47,5 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 tempfile = "3"
 rusty-server = { version = "0.1.0", path = "../rusty-server" }
 serde_json = "1"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

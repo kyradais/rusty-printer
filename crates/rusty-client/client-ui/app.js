@@ -72,13 +72,20 @@ async function loadSystem() {
 // ---------------------------------------------------------------------------
 
 async function loadServers() {
-  const body = await call("/servers");
-  state.servers = body.servers || [];
   const box = document.getElementById("servers");
+  let body;
+  try {
+    body = await call("/servers");
+  } catch (e) {
+    box.textContent = "";
+    box.appendChild(el("p", "empty", `The list of the servers cannot be read: ${e.message}`));
+    return;
+  }
+  state.servers = body.servers || [];
   box.textContent = "";
 
   if (state.servers.length === 0) {
-    box.appendChild(el("p", "empty", "There is no server yet. Scan one below."));
+    box.appendChild(el("p", "empty", "There is no server yet. Give the address of the server below and press Scan."));
     return;
   }
 
@@ -242,9 +249,16 @@ async function uninstall(server, profile) {
 // ---------------------------------------------------------------------------
 
 async function loadInstalled() {
-  const body = await call("/installed");
-  state.installed = body.printers || [];
   const box = document.getElementById("installed");
+  let body;
+  try {
+    body = await call("/installed");
+  } catch (e) {
+    box.textContent = "";
+    box.appendChild(el("p", "empty", `The list of the printers cannot be read: ${e.message}`));
+    return;
+  }
+  state.installed = body.printers || [];
   box.textContent = "";
 
   if (state.installed.length === 0) {
@@ -374,9 +388,10 @@ document.getElementById("modal-ok").addEventListener("click", async () => {
 // ---------------------------------------------------------------------------
 
 async function refresh() {
-  await loadSystem();
-  await loadServers();
-  await loadInstalled();
+  // Every part is called on its own, and every part has its own answer. When one of them
+  // fails, the others still show what they have, and the part that failed says what is
+  // wrong. Before, one failure stopped everything, and the page looked empty.
+  await Promise.all([loadSystem(), loadServers(), loadInstalled()]);
 }
 
 document.getElementById("btn-refresh").addEventListener("click", refresh);

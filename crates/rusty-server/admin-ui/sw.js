@@ -4,7 +4,7 @@
 // page opens even when the server is not answering, and it says so. The data is never
 // cached, because a queue that is five minutes old is worse than no queue.
 
-const CACHE = 'rusty-printer-admin-v1';
+const CACHE = 'rusty-printer-admin-v2';
 const SHELL = ['/', '/style.css', '/app.js', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

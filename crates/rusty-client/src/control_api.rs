@@ -351,7 +351,7 @@ async fn scan_server(
     )
     .await;
 
-    let Ok(result) = scan else {
+    let Ok((result, entry)) = scan else {
         return Json(serde_json::json!({
             "name": name,
             "address": address,
@@ -362,6 +362,23 @@ async fn scan_server(
         }))
         .into_response();
     };
+
+    // The server is written down when it is paired with, so it is in the list of the
+    // client, and the list is not empty after a refresh. Without this, the person scanned
+    // a server, the profiles showed up, and then they were gone after a refresh.
+    if let Some(entry) = entry {
+        let mut config = state.read_config();
+        config.put(entry);
+        if config.default_server.is_empty() {
+            config.default_server = result.name.clone();
+        }
+        if let Err(error) = state.write_config(&config) {
+            return fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("the server cannot be written down: {error}"),
+            );
+        }
+    }
 
     Json(serde_json::json!(result)).into_response()
 }
@@ -384,10 +401,16 @@ async fn scan_one(
     port: u16,
     known: Option<&ServerEntry>,
     installed_path: &Path,
-) -> ScanResult {
-    // A server that the client knows is asked with the certificate that is pinned. A server
-    // that is not known yet is asked with the answer that carries the fingerprint, and then
-    // it is paired with.
+) -> (ScanResult, Option<ServerEntry>) {
+    // A server that the client knows and that is paired with is asked with the certificate
+    // that is pinned. A server that is not known yet, or that is known but not paired yet,
+    // is asked what it is and is paired with.
+    //
+    // The entry of the server is given back, so the caller can write it down. Without that,
+    // the server is nowhere in the list of the client, and the list is empty after a
+    // refresh, and the person thinks nothing happened.
+    let mut entry_out: Option<ServerEntry> = known.cloned();
+
     let profiles = match known {
         Some(entry) if entry.is_paired() => {
             let client = crate::api_client::ApiClient::new(
@@ -399,16 +422,19 @@ async fn scan_one(
             match crate::commands_s07::profiles_of(&client).await {
                 Ok(list) => list,
                 Err(error) => {
-                    return ScanResult {
-                        name: name.to_string(),
-                        address: address.to_string(),
-                        reachable: false,
-                        server_name: None,
-                        profiles: Vec::new(),
-                        message: format!(
-                            "The server is not answering. Check: (1) is `rusty-server.exe` running on that machine? (2) is the address right? (3) is the port 47631 open in the firewall?\n\n({error})"
-                        ),
-                    }
+                    return (
+                        ScanResult {
+                            name: name.to_string(),
+                            address: address.to_string(),
+                            reachable: false,
+                            server_name: None,
+                            profiles: Vec::new(),
+                            message: format!(
+                                "The server is not answering. Check: (1) is `rusty-server.exe` running on that machine? (2) is the address right? (3) is the port 47631 open in the firewall?\n\n({error})"
+                            ),
+                        },
+                        entry_out,
+                    );
                 }
             }
         }
@@ -422,33 +448,51 @@ async fn scan_one(
                         paired.fingerprint.clone(),
                     )
                     .with_token(paired.token.clone());
+
+                    // The server is paired, so it is written down even when the profiles
+                    // cannot be read. Then the server is in the list, and the person can try
+                    // again later.
+                    entry_out = Some(ServerEntry {
+                        name: name.to_string(),
+                        address: address.to_string(),
+                        fingerprint: paired.fingerprint.clone(),
+                        token: paired.token.clone(),
+                        server_id: paired.server_id.clone(),
+                    });
+
                     match crate::commands_s07::profiles_of(&client).await {
                         Ok(list) => list,
                         Err(error) => {
-                            return ScanResult {
-                                name: name.to_string(),
-                                address: address.to_string(),
-                                reachable: false,
-                                server_name: Some(paired.name),
-                                profiles: Vec::new(),
-                                message: format!(
-                                    "The server is running, but the profiles cannot be read.\n\n({error})"
-                                ),
-                            }
+                            return (
+                                ScanResult {
+                                    name: name.to_string(),
+                                    address: address.to_string(),
+                                    reachable: false,
+                                    server_name: Some(paired.name),
+                                    profiles: Vec::new(),
+                                    message: format!(
+                                        "The server is running, but the profiles cannot be read.\n\n({error})"
+                                    ),
+                                },
+                                entry_out,
+                            );
                         }
                     }
                 }
                 Err(error) => {
-                    return ScanResult {
-                        name: name.to_string(),
-                        address: address.to_string(),
-                        reachable: false,
-                        server_name: None,
-                        profiles: Vec::new(),
-                        message: format!(
-                            "The server is not answering. Check: (1) is `rusty-server.exe` running on that machine? (2) is the address right? (3) is the port 47631 open in the firewall?\n\n({error})"
-                        ),
-                    }
+                    return (
+                        ScanResult {
+                            name: name.to_string(),
+                            address: address.to_string(),
+                            reachable: false,
+                            server_name: None,
+                            profiles: Vec::new(),
+                            message: format!(
+                                "The server is not answering. Check: (1) is `rusty-server.exe` running on that machine? (2) is the address right? (3) is the port 47631 open in the firewall?\n\n({error})"
+                            ),
+                        },
+                        None,
+                    );
                 }
             }
         }
@@ -489,14 +533,17 @@ async fn scan_one(
         )
     };
 
-    ScanResult {
-        name: name.to_string(),
-        address: address.to_string(),
-        reachable: true,
-        server_name: None,
-        profiles: out,
-        message,
-    }
+    (
+        ScanResult {
+            name: name.to_string(),
+            address: address.to_string(),
+            reachable: true,
+            server_name: None,
+            profiles: out,
+            message,
+        },
+        entry_out,
+    )
 }
 
 /// Install the printer of a profile.
