@@ -20,6 +20,11 @@ The human asked to make tray Exit semantics explicit in the feature list. This i
 `handoff/SCOPE.md` and the BL-010/BL-011 titles: server Exit stops the running server process;
 client Exit stops the client application. Closing the dashboard is not Exit.
 
+The human also raised app-managed print Properties in the Client. BL-016 records this as
+`PROPOSED`: the existing native Windows Properties dialog may be replaced or augmented by an
+in-app UI that sends settings with jobs. Per-profile defaults vs per-job overrides, Windows
+dialog fallback, and support for quality/odd-even remain open; no implementation was started.
+
 Portable release packages were rebuilt and ZIP-validated:
 - Release version: `0.2.0`.
 - `/home/ubuntu/azalea-projects/rusty-printer-server.zip` (14,024,091 bytes), SHA-256

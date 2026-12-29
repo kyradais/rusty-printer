@@ -2,6 +2,13 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-016 diusulkan: properties cetak dikelola aplikasi Client
+
+Setelah diskusi dengan human, BACKLOG mencatat usulan layar Properties di Rusty Printer Client
+sebagai alternatif atau pelengkap dialog Properties Windows. Opsi dasar yang sudah ada dapat
+diteruskan lewat jalur job Client-to-Server; kualitas dan odd/even perlu divalidasi. Keputusan
+profile default vs override per-job belum dibuat, dan usulan belum READY atau diimplementasikan.
+
 ### Exit tray server/client ditegaskan dalam scope dan daftar
 
 Scope dan judul backlog BL-010/BL-011 kini menegaskan aksi Exit pada kedua tray: Exit server
