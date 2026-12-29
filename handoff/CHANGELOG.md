@@ -2,6 +2,23 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-016/S10b diimplementasikan; menunggu uji Windows
+
+Properties cetak sekarang dapat dibaca dan disimpan sebagai default per profil terpasang di
+Client. Kartu printer dashboard dan menu profil tray membuka editor Rusty Printer; dialog
+Properties Windows tetap tersedia sebagai fallback terpisah. Kedua jalur watcher menggunakan
+opsi tersimpan saat mengirim job. Opsi all/odd/even melintasi API dan diterjemahkan ke token
+SumatraPDF. Parser server tetap ketat pada field tak dikenal, tetapi menerima field `pages`
+yang baru; opsi dari request lama tetap berarti semua halaman.
+
+`cargo test -p rusty-proto -p rusty-client -p rusty-server`, `cargo test --workspace`,
+`cargo check --workspace --target x86_64-pc-windows-gnu`, dan `node --check` untuk dashboard
+lulus. `cargo fmt --all -- --check` dan Clippy workspace masih gagal pada masalah formatting
+dan lint yang sudah ada di workspace; tidak ada perubahan massal yang dibuat untuk menutup
+masalah di luar langkah ini. Write list S10b di BLUEPRINT diperbarui untuk mencakup parser
+options server yang diperlukan. Uji Properties dan cetak manual pada Windows 10/11 masih
+diperlukan.
+
 ### BL-017 diusulkan: settings kedua aplikasi dan tema dashboard
 
 BACKLOG mencatat permintaan human untuk area Settings di Server dan Client: toggle Windows
@@ -9,12 +26,12 @@ autostart, tema light/dark yang disimpan di browser `localStorage`, serta ruang 
 tambahan yang perlu disepakati. Hubungannya dengan BL-012 dan startup Windows Service client
 dicatat sebagai keputusan terbuka; belum ada perubahan kode atau desain yang dipromosikan.
 
-### BL-016 diusulkan: properties cetak dikelola aplikasi Client
+### BL-016/S10b dimulai: properties cetak dikelola Client
 
-Setelah diskusi dengan human, BACKLOG mencatat usulan layar Properties di Rusty Printer Client
-sebagai alternatif atau pelengkap dialog Properties Windows. Opsi dasar yang sudah ada dapat
-diteruskan lewat jalur job Client-to-Server; kualitas dan odd/even perlu divalidasi. Keputusan
-profile default vs override per-job belum dibuat, dan usulan belum READY atau diimplementasikan.
+Human menyetujui default cetak tersimpan per profil, editor Rusty Printer di tray/dashboard,
+dan dialog Properties Windows sebagai fallback terpisah. Opsi dasar serta pemilihan halaman
+all/odd/even masuk cakupan; quality tidak ditampilkan karena backend SumatraPDF CLI yang
+dipakai tidak menyediakan kontrol itu. Kode belum diubah pada saat pencatatan keputusan ini.
 
 ### Exit tray server/client ditegaskan dalam scope dan daftar
 

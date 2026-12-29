@@ -23,9 +23,8 @@
 
 pub mod api_client;
 pub mod commands_s07;
-pub mod control_api;
-pub mod tray;
 pub mod config;
+pub mod control_api;
 pub mod discovery;
 pub mod installed;
 pub mod installer;
@@ -34,5 +33,6 @@ pub mod print_watcher;
 pub mod service;
 pub mod spool;
 pub mod spool_watcher;
+pub mod tray;
 pub mod uploader;
 pub mod windows_service;

@@ -4,6 +4,13 @@ Technical decisions for rusty-printer. Newest first. Never deleted — supersede
 marked `SUPERSEDED by D-xxx`. The BLUEPRINT §4 table is the source; this file records the
 reasoning and the answers the human gave.
 
+## D-012 Client-managed print Properties are persistent per-profile defaults
+- Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
+- Context: clicking a client tray profile currently opens the Windows printer Properties dialog. The user wants settings managed in Rusty Printer and sent to the server with each job.
+- Decision: persist Rusty Printer-managed options as defaults for each installed client profile. The client tray/profile card opens an in-app Properties editor; retain the Windows printer Properties dialog as a separate fallback. Support only options the server backend can apply and report. Include all/odd/even page selection; do not expose print quality because the SumatraPDF 3.6.1 command-line settings used by the server do not provide a quality control.
+- Rejected alternatives: per-job options UI is deferred; removing the Windows dialog would remove the existing fallback.
+- Impact: BL-016/S10b adds local per-profile option storage, updates both client watchers and the shared wire options, and extends the Sumatra settings builder. Quality needs a different, verified print backend before it can be managed by the application.
+
 ## D-011 Separate GUI launchers; keep the CLI binaries
 - Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
 - Context: opening the existing console binaries for the desktop experience leaves a CMD window attached to the long-running server/client process. Closing that shell can stop the app.

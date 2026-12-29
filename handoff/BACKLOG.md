@@ -21,7 +21,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-013 | FEATURE | P3 | End-to-end test matrix & docs | S12 | PROPOSED | - | 2026-12-16 |
 | BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray | S02b | DONE | Hermes Agent | 2026-12-16 |
 | BL-015 | FEATURE | P1 | Console-free Windows GUI launchers | S11a | IN_PROGRESS | Copilot SDK | 2026-12-29 |
-| BL-016 | FEATURE | P1 | Rusty Printer-managed client print properties | S10 follow-up | PROPOSED | - | 2026-12-29 |
+| BL-016 | FEATURE | P1 | Rusty Printer-managed client print properties | S10b | IN_PROGRESS | Copilot SDK | 2026-12-29 |
 | BL-017 | FEATURE | P2 | Server/client settings and dashboard themes | S10/S11 follow-up | PROPOSED | - | 2026-12-29 |
 
 ## Item details
@@ -266,11 +266,13 @@ real machine. Nothing else of S04 needs Windows, and the cross build for
 - Verification so far: workspace tests pass; Windows GNU release build and ZIP content/CRC checks pass. Manual Win10/11 behavior is still unverified. Workspace formatting and Clippy remain blocked by existing failures outside this item; MSVC check cannot run because `lib.exe` is unavailable.
 
 ### BL-016 Rusty Printer-managed client print properties (S10 follow-up)
-- Description: replace or augment the client's native Windows printer Properties action with a Rusty Printer settings UI. The UI should configure print options in the application and pass them through the existing client-to-server job options path. Decide whether these are persistent per-profile defaults, per-job overrides, or both before promotion.
-- Done criteria: the client opens an in-app Properties screen for an installed profile; supported settings are persisted and sent with print jobs; the server applies or clearly reports unsupported settings; Windows 10/11 behavior is verified. Quality and odd/even page selection must be validated against the server print backend or explicitly excluded.
-- Related files: `docs/GUI-DESIGN.md`, `crates/rusty-client/src/tray.rs`, `crates/rusty-client/src/control_api.rs`, `crates/rusty-client/src/config.rs`, `crates/rusty-proto/src/options.rs`, `crates/rusty-server/src/backend/sumatra.rs`.
-- Status history: 2026-12-29: PROPOSED after human discussion; not promoted to READY.
-- Open decisions: whether to preserve the standard Windows Properties dialog as a fallback; profile defaults vs per-job settings; exact quality and page-selection options supported by SumatraPDF 3.6.1 and target printer drivers.
+- Description: add Rusty Printer-managed print Properties for each installed client profile. Persist settings per profile on the client and pass them through the existing client-to-server job options path. The current Windows printer Properties dialog remains a separate fallback.
+- Done criteria: tray profile click and the installed-printer card open the in-app Properties screen; settings persist per profile and are used by both the client watcher and Windows Service; supported options are sent and applied by the server; supported/unsupported settings are explained; Windows 10/11 behavior is verified.
+- Related files: `BLUEPRINT.md`, `docs/GUI-DESIGN.md`, `docs/DECISIONS.md`, `docs/PROGRESS.md`, `handoff/DECISIONS.md`, `crates/rusty-proto/src/options.rs`, `crates/rusty-server/src/backend/sumatra.rs`, `crates/rusty-client/src/{commands_s07,control_api,installed,print_watcher,tray}.rs`, `crates/rusty-client/client-ui/{index.html,app.js,style.css}`.
+- Status history: 2026-12-29: PROPOSED; 2026-12-29: human approved per-profile saved defaults, keeping Windows Properties as a separate fallback, and verifying advanced options → IN_PROGRESS.
+- Technical scope: copies (1–99), simplex/duplex, color/grayscale, paper, orientation, and all/odd/even pages. Quality is not exposed as an app-managed option because the SumatraPDF command-line print settings used here do not provide a quality control; explain this and keep the Windows Properties fallback.
+- Verification: targeted crate tests, workspace tests, and Windows GNU cross-check pass. Workspace format and Clippy remain blocked by existing failures; see HANDOFF.
+- Open issues: manual Windows 10/11 UI and print tests. Quality remains outside the managed controls unless the print backend is changed and verified.
 
 ### BL-017 Server/client settings and dashboard themes (S10/S11 follow-up)
 - Description: add a Settings area to both the server and client applications. Include a Windows sign-in autostart toggle for each app, coordinated with the installer/autostart work in BL-012, and a light/dark theme switch for both dashboards. Store the theme choice in browser `localStorage`, so it survives page reloads without adding server-side theme state.

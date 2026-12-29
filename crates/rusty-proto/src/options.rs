@@ -184,8 +184,22 @@ impl PrintOrientation {
     }
 }
 
+/// Which pages of the document to print.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PrintPages {
+    /// Every page.
+    #[default]
+    All,
+    /// Odd-numbered pages only.
+    Odd,
+    /// Even-numbered pages only.
+    Even,
+}
+
 /// The whole set of print options that travels with a document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PrintOptions {
     /// How many copies to print. Always at least 1.
     pub copies: u32,
@@ -197,6 +211,9 @@ pub struct PrintOptions {
     pub media: PrintMedia,
     /// The orientation of the content.
     pub orientation: PrintOrientation,
+    /// Which pages of the document to print.
+    #[serde(default)]
+    pub pages: PrintPages,
 }
 
 impl Default for PrintOptions {
@@ -207,6 +224,7 @@ impl Default for PrintOptions {
             color: PrintColor::default(),
             media: PrintMedia::default(),
             orientation: PrintOrientation::default(),
+            pages: PrintPages::default(),
         }
     }
 }
@@ -261,6 +279,7 @@ mod tests {
             color: PrintColor::Monochrome,
             media: PrintMedia::A3,
             orientation: PrintOrientation::Landscape,
+            pages: PrintPages::All,
         };
         let text = serde_json::to_string(&options).expect("the options serialise");
         let back: PrintOptions = serde_json::from_str(&text).expect("the options deserialise");
@@ -272,8 +291,17 @@ mod tests {
         let text = serde_json::to_string(&PrintOptions::default()).expect("the options serialise");
         assert_eq!(
             text,
-            r#"{"copies":1,"sides":"simplex","color":"color","media":"a4","orientation":"portrait"}"#
+            r#"{"copies":1,"sides":"simplex","color":"color","media":"a4","orientation":"portrait","pages":"all"}"#
         );
+    }
+
+    #[test]
+    fn older_options_without_page_selection_use_all_pages() {
+        let options: PrintOptions = serde_json::from_str(
+            r#"{"copies":1,"sides":"simplex","color":"color","media":"a4","orientation":"portrait"}"#,
+        )
+        .expect("legacy options still deserialize");
+        assert_eq!(options.pages, PrintPages::All);
     }
 
     #[test]

@@ -577,6 +577,7 @@ async fn submit_job(
     wanted.color = options.color;
     wanted.media = options.media;
     wanted.orientation = options.orientation;
+    wanted.pages = options.pages;
 
     let doc_name = headers
         .get("x-doc-name")
@@ -742,6 +743,7 @@ fn options_from_header(headers: &axum::http::HeaderMap) -> Result<PrintOptions, 
         color: Option<rusty_proto::options::PrintColor>,
         media: Option<rusty_proto::options::PrintMedia>,
         orientation: Option<rusty_proto::options::PrintOrientation>,
+        pages: Option<rusty_proto::options::PrintPages>,
     }
     let parsed: Strict = serde_json::from_str(text)
         .map_err(|e| format!("the header X-Options is not right: {e}"))?;
@@ -761,6 +763,9 @@ fn options_from_header(headers: &axum::http::HeaderMap) -> Result<PrintOptions, 
     }
     if let Some(value) = parsed.orientation {
         options.orientation = value;
+    }
+    if let Some(value) = parsed.pages {
+        options.pages = value;
     }
     Ok(options)
 }
@@ -861,6 +866,27 @@ mod tests {
         // 2026-12-17T00:00:00Z
         let seconds = 1_797_465_600u64;
         assert_eq!(format_utc(seconds), "2026-12-17T00:00:00Z");
+    }
+
+    #[test]
+    fn older_print_options_default_to_all_pages_and_new_options_keep_page_selection() {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            "x-options",
+            r#"{"copies":2,"sides":"simplex","color":"color","media":"a4","orientation":"portrait"}"#
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(
+            options_from_header(&headers).unwrap().pages,
+            rusty_proto::options::PrintPages::All
+        );
+
+        headers.insert("x-options", r#"{"pages":"even"}"#.parse().unwrap());
+        assert_eq!(
+            options_from_header(&headers).unwrap().pages,
+            rusty_proto::options::PrintPages::Even
+        );
     }
 
     #[test]

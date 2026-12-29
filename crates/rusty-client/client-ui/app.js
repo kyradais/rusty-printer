@@ -11,6 +11,7 @@ const state = {
   installed: [],
   scan: null,
   modal: null,
+  settingsProfileId: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -309,8 +310,12 @@ async function loadInstalled() {
     loadQueue(printer.profile_id, line, card);
 
     const actions = el("div", "actions");
-    const props = el("button", "btn small", "Properties");
-    props.addEventListener("click", async () => {
+    const props = el("button", "btn small primary", "Print properties");
+    props.addEventListener("click", () => openPrintProperties(printer.profile_id));
+    actions.appendChild(props);
+
+    const windowsProps = el("button", "btn small", "Windows properties");
+    windowsProps.addEventListener("click", async () => {
       try {
         await call(
           `/installed/${encodeURIComponent(printer.profile_id)}/properties`,
@@ -321,7 +326,7 @@ async function loadInstalled() {
         toast(e.message, "bad");
       }
     });
-    actions.appendChild(props);
+    actions.appendChild(windowsProps);
 
     const remove = el("button", "btn small danger", "Uninstall");
     remove.addEventListener("click", async () => {
@@ -372,6 +377,89 @@ async function loadQueue(profileId, line, card) {
     line.textContent = "the server cannot be reached, so the line is not known";
     line.classList.add("bad");
   }
+}
+
+async function openPrintProperties(profileId) {
+  const printer = state.installed.find((entry) => entry.profile_id === profileId);
+  if (!printer) {
+    toast("The installed profile is no longer available.", "bad");
+    return;
+  }
+  state.settingsProfileId = profileId;
+  document.getElementById("settings-title").textContent = "Print properties";
+  document.getElementById("settings-profile").textContent =
+    `${printer.profile_name} — ${printer.printer_name}`;
+  const message = document.getElementById("settings-message");
+  message.hidden = true;
+  message.textContent = "";
+  document.getElementById("settings-back").hidden = false;
+  document.getElementById("settings-save").disabled = true;
+
+  try {
+    const result = await call(`/installed/${encodeURIComponent(profileId)}/options`);
+    const options = result.options;
+    document.getElementById("settings-copies").value = options.copies;
+    document.getElementById("settings-pages").value = options.pages || "all";
+    document.getElementById("settings-sides").value = options.sides;
+    document.getElementById("settings-color").value = options.color;
+    document.getElementById("settings-media").value = options.media;
+    document.getElementById("settings-orientation").value = options.orientation;
+    document.getElementById("settings-save").disabled = false;
+  } catch (e) {
+    message.hidden = false;
+    message.className = "message bad";
+    message.textContent = `The saved print properties cannot be read: ${e.message}`;
+  }
+}
+
+function closePrintProperties() {
+  document.getElementById("settings-back").hidden = true;
+  state.settingsProfileId = null;
+}
+
+async function savePrintProperties(event) {
+  event.preventDefault();
+  const profileId = state.settingsProfileId;
+  if (!profileId) return;
+  const options = {
+    copies: Number(document.getElementById("settings-copies").value),
+    pages: document.getElementById("settings-pages").value,
+    sides: document.getElementById("settings-sides").value,
+    color: document.getElementById("settings-color").value,
+    media: document.getElementById("settings-media").value,
+    orientation: document.getElementById("settings-orientation").value,
+  };
+  const button = document.getElementById("settings-save");
+  button.disabled = true;
+  try {
+    await call(`/installed/${encodeURIComponent(profileId)}/options`, {
+      method: "PUT",
+      body: JSON.stringify(options),
+    });
+    closePrintProperties();
+    toast("Print properties saved for this profile.", "ok");
+  } catch (e) {
+    const message = document.getElementById("settings-message");
+    message.hidden = false;
+    message.className = "message bad";
+    message.textContent = e.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function profileIdFromTrayUrl() {
+  const encoded = new URLSearchParams(window.location.search).get("profile");
+  if (!encoded || !/^(?:[0-9a-f]{2})+$/i.test(encoded)) return null;
+  const bytes = new Uint8Array(encoded.match(/.{2}/g).map((part) => parseInt(part, 16)));
+  return new TextDecoder().decode(bytes);
+}
+
+function openTrayProfileProperties() {
+  const profileId = profileIdFromTrayUrl();
+  if (!profileId) return;
+  window.history.replaceState(null, "", window.location.pathname);
+  openPrintProperties(profileId);
 }
 
 // ---------------------------------------------------------------------------
@@ -459,6 +547,11 @@ document.getElementById("modal-ok").addEventListener("click", async () => {
   closeModal();
   if (callback) await callback(pin);
 });
+document.getElementById("settings-cancel").addEventListener("click", closePrintProperties);
+document.getElementById("settings-back").addEventListener("click", (event) => {
+  if (event.target.id === "settings-back") closePrintProperties();
+});
+document.getElementById("settings-form").addEventListener("submit", savePrintProperties);
 
 // ---------------------------------------------------------------------------
 // The start
@@ -510,4 +603,4 @@ document.getElementById("scan-form").addEventListener("submit", (event) => {
   doScan();
 });
 
-refresh();
+refresh().then(openTrayProfileProperties);

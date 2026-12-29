@@ -386,12 +386,10 @@ pub async fn install_profile(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("the printer cannot be installed: {e}"))?;
 
     let mut list = installed::load(&installed_path)?;
-    list.put(InstalledEntry::new(
-        &profile.id,
-        &profile.name,
-        &made.name,
-        &made.port,
-    ));
+    list.put(
+        InstalledEntry::new(&profile.id, &profile.name, &made.name, &made.port)
+            .with_options(profile.defaults),
+    );
     installed::save(&installed_path, &list)?;
 
     // The PIN of the profile is written down, so the service can send it with every job of
@@ -576,6 +574,15 @@ pub async fn service_run(args: &[String]) -> Result<(), String> {
     }
 
     let mut watched = watched_profiles(&profiles);
+    let installed = installed::load(&installed_path(args))?;
+    for profile in &mut watched {
+        if let Some(options) = installed
+            .of_profile(&profile.id)
+            .and_then(|entry| entry.options)
+        {
+            profile.options = options;
+        }
+    }
     // The PIN of every profile is put in the profile that is watched, so the uploader can
     // send it with every job of that profile (D2).
     crate::service::put_pins(&mut watched, &config.pins);

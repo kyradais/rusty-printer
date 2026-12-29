@@ -5,7 +5,7 @@
 //! - the list of the profiles that are installed on this machine, and not the ones of the
 //!   server, because the client is the one that has the printers,
 //! - the number of the documents that are waiting on the server for each of them,
-//! - a click on one of them opens the properties of the printer of it,
+//! - a click on one of them opens Rusty Printer's print properties for that profile,
 //! - a button to open the dashboard again,
 //! - a button to go out of the client for good.
 //!
@@ -18,7 +18,7 @@ use std::time::Duration;
 use rusty_tray::{Tray, TrayAction, TrayProfile};
 
 use crate::control_api::ControlState;
-use crate::installed::{self, Installed};
+use crate::installed;
 
 /// How often the menu of the tray is made again.
 const REFRESH: Duration = Duration::from_secs(4);
@@ -35,7 +35,6 @@ pub fn spawn(state: Arc<ControlState>, dashboard: &str) -> Result<Arc<Tray>, Str
         return Err("the tray cannot give its events".to_string());
     };
 
-    let state_for_clicks = Arc::clone(&state);
     let dashboard_for_thread = dashboard.clone();
 
     // The thread that watches the clicks of the person.
@@ -50,18 +49,7 @@ pub fn spawn(state: Arc<ControlState>, dashboard: &str) -> Result<Arc<Tray>, Str
                     std::process::exit(0);
                 }
                 TrayAction::ToggleProfile { id, .. } => {
-                    // In the client, a click on a profile opens the properties of its
-                    // printer. There is no on and off in the client, because the on and off
-                    // of a profile belongs to the server.
-                    //
-                    // The name of the printer is looked for in the list of the printers
-                    // that are installed, because the tray only knows the identity of the
-                    // profile.
-                    let name = printer_name_of(&state_for_clicks, &id);
-                    println!("rusty-client: the properties of '{name}' are opened.");
-                    if let Err(error) = open_properties_of(&state_for_clicks, &id) {
-                        eprintln!("rusty-client: the properties of '{name}' cannot be opened: {error}");
-                    }
+                    open_profile_properties(&dashboard_for_thread, &id);
                 }
             }
         }
@@ -171,26 +159,14 @@ fn profiles_for_tray(state: &Arc<ControlState>) -> Vec<TrayProfile> {
         .collect()
 }
 
-/// The name of the printer of a profile that is installed.
-fn printer_name_of(state: &Arc<ControlState>, profile_id: &str) -> String {
-    let installed = installed::load(&state.installed_path).unwrap_or_default();
-    installed
-        .printers
+/// Open the dashboard and select the managed print properties of one profile.
+fn open_profile_properties(dashboard: &str, profile_id: &str) {
+    let profile = profile_id
+        .as_bytes()
         .iter()
-        .find(|printer| printer.profile_id == profile_id)
-        .map(|printer| printer.printer_name.clone())
-        .unwrap_or_else(|| profile_id.to_string())
-}
-
-/// Open the properties of the printer of a profile.
-fn open_properties_of(state: &Arc<ControlState>, profile_id: &str) -> Result<(), String> {
-    let installed: Installed = installed::load(&state.installed_path).unwrap_or_default();
-    let printer = installed
-        .printers
-        .iter()
-        .find(|printer| printer.profile_id == profile_id)
-        .ok_or_else(|| format!("the profile '{profile_id}' is not installed on this machine"))?;
-    crate::installer::open_properties(&printer.printer_name).map_err(|e| e.to_string())
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    open_in_browser(&format!("{dashboard}?profile={profile}"));
 }
 
 /// Open the dashboard in the browser of the person.

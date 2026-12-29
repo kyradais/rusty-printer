@@ -87,6 +87,11 @@ pub fn build_settings(options: &PrintOptions) -> String {
     }
 
     tokens.push(options.orientation.as_sumatra().to_string());
+    match options.pages {
+        rusty_proto::options::PrintPages::All => {}
+        rusty_proto::options::PrintPages::Odd => tokens.push("odd".to_string()),
+        rusty_proto::options::PrintPages::Even => tokens.push("even".to_string()),
+    }
 
     // The document is scaled onto the paper, so it is never cropped. Without this the paper of
     // the printer would win by cropping the page.
@@ -442,6 +447,21 @@ mod tests {
     #[test]
     fn the_document_is_scaled_onto_the_paper_so_it_is_never_cropped() {
         assert!(build_settings(&options()).contains("fit"));
+    }
+
+    #[test]
+    fn odd_and_even_page_selection_are_sent_to_sumatra() {
+        let odd = PrintOptions {
+            pages: rusty_proto::options::PrintPages::Odd,
+            ..options()
+        };
+        assert!(build_settings(&odd).contains("odd"));
+
+        let even = PrintOptions {
+            pages: rusty_proto::options::PrintPages::Even,
+            ..options()
+        };
+        assert!(build_settings(&even).contains("even"));
     }
 
     #[test]

@@ -14,6 +14,7 @@
 
 use std::path::{Path, PathBuf};
 
+use rusty_proto::options::PrintOptions;
 use serde::{Deserialize, Serialize};
 
 /// One printer that the service installed.
@@ -36,6 +37,11 @@ pub struct InstalledEntry {
     /// for the printers that were made before this field was there.
     #[serde(default)]
     pub server: String,
+    /// Client-managed print defaults for this installed profile.
+    ///
+    /// `None` keeps the server's profile defaults for records created by older clients.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<PrintOptions>,
 }
 
 impl InstalledEntry {
@@ -52,12 +58,19 @@ impl InstalledEntry {
             printer_name: printer_name.into(),
             port_path: port_path.into(),
             server: String::new(),
+            options: None,
         }
     }
 
     /// The same printer, but with the name of its server.
     pub fn on_server(mut self, server: impl Into<String>) -> Self {
         self.server = server.into();
+        self
+    }
+
+    /// Use client-managed print defaults for the profile.
+    pub fn with_options(mut self, options: PrintOptions) -> Self {
+        self.options = Some(options);
         self
     }
 }
@@ -240,5 +253,12 @@ mod tests {
         let installed = Installed::default();
         let text = serde_json::to_string(&installed).unwrap();
         assert!(!text.contains("token"), "{text}");
+    }
+
+    #[test]
+    fn older_installed_records_keep_using_server_defaults() {
+        let text = r#"{"printers":[{"profile_id":"p1","profile_name":"Kasir","printer_name":"Rusty Kasir","port_path":"C:\\spool\\p1\\out.pdf"}]}"#;
+        let installed: Installed = serde_json::from_str(text).expect("legacy record parses");
+        assert_eq!(installed.printers[0].options, None);
     }
 }

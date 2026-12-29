@@ -27,6 +27,7 @@ use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use rusty_proto::options::PrintOptions;
 
 use crate::config::{local_hostname, Config, ProfilePin, ServerEntry};
 use crate::installed::{self, Installed};
@@ -118,13 +119,32 @@ pub fn router(state: Arc<ControlState>) -> Router {
         .route("/control/api/servers", post(add_server))
         .route("/control/api/servers/{name}", delete(remove_server))
         .route("/control/api/servers/scan", post(scan_server))
-        .route("/control/api/profiles/{server}/{profile_id}/install", post(install_profile))
-        .route("/control/api/profiles/{server}/{profile_id}/remove", post(remove_profile))
-        .route("/control/api/installed/{profile_id}/remove", post(remove_installed))
+        .route(
+            "/control/api/profiles/{server}/{profile_id}/install",
+            post(install_profile),
+        )
+        .route(
+            "/control/api/profiles/{server}/{profile_id}/remove",
+            post(remove_profile),
+        )
+        .route(
+            "/control/api/installed/{profile_id}/remove",
+            post(remove_installed),
+        )
         .route("/control/api/installed", get(list_installed))
+        .route(
+            "/control/api/installed/{profile_id}/options",
+            get(installed_options).put(update_installed_options),
+        )
         .route("/control/api/waiting", get(list_waiting))
-        .route("/control/api/installed/{profile_id}/properties", post(open_properties))
-        .route("/control/api/installed/{profile_id}/queue", get(installed_queue))
+        .route(
+            "/control/api/installed/{profile_id}/properties",
+            post(open_properties),
+        )
+        .route(
+            "/control/api/installed/{profile_id}/queue",
+            get(installed_queue),
+        )
         .with_state(state)
 }
 
@@ -634,29 +654,31 @@ async fn install_profile(
     let ip = crate::commands_s07::host_of(&entry.address);
     let printer_name = crate::commands_s07::printer_name_for(&ip, &profile.name, &taken);
 
-    let made = match installer::install(
-        &state.spool_root,
-        &profile.id,
-        &profile.name,
-        &printer_name,
-    ) {
-        Ok(made) => made,
+    let made =
+        match installer::install(&state.spool_root, &profile.id, &profile.name, &printer_name) {
+            Ok(made) => made,
+            Err(error) => {
+                return fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("the printer cannot be installed: {error}"),
+                )
+            }
+        };
+
+    let mut list = match installed::load(&state.installed_path) {
+        Ok(list) => list,
         Err(error) => {
             return fail(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("the printer cannot be installed: {error}"),
+                format!("the installed-printer list cannot be read: {error}"),
             )
         }
     };
-
-    let mut list = installed::load(&state.installed_path).unwrap_or_default();
-    list.put(installed::InstalledEntry::new(
-        &profile.id,
-        &profile.name,
-        &made.name,
-        &made.port,
-    )
-    .on_server(&server));
+    list.put(
+        installed::InstalledEntry::new(&profile.id, &profile.name, &made.name, &made.port)
+            .on_server(&server)
+            .with_options(profile.defaults),
+    );
     if let Err(error) = installed::save(&state.installed_path, &list) {
         return fail(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -775,7 +797,15 @@ async fn list_waiting(State(state): State<Arc<ControlState>>) -> Response {
 
 /// The printers that are installed on this machine.
 async fn list_installed(State(state): State<Arc<ControlState>>) -> Response {
-    let list: Installed = installed::load(&state.installed_path).unwrap_or_default();
+    let list: Installed = match installed::load(&state.installed_path) {
+        Ok(list) => list,
+        Err(error) => {
+            return fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("the installed-printer list cannot be read: {error}"),
+            )
+        }
+    };
     let config = state.read_config();
 
     let out: Vec<serde_json::Value> = list
@@ -796,6 +826,101 @@ async fn list_installed(State(state): State<Arc<ControlState>>) -> Response {
         "servers": config.servers.len(),
     }))
     .into_response()
+}
+
+/// The saved print defaults of an installed profile, or the server defaults for a legacy entry.
+async fn installed_options(
+    State(state): State<Arc<ControlState>>,
+    AxumPath(profile_id): AxumPath<String>,
+) -> Response {
+    let list = match installed::load(&state.installed_path) {
+        Ok(list) => list,
+        Err(error) => {
+            return fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("the installed-printer list cannot be read: {error}"),
+            )
+        }
+    };
+    let Some(entry) = list.of_profile(&profile_id) else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            format!("there is no printer of the profile '{profile_id}' on this machine"),
+        );
+    };
+    if let Some(options) = entry.options {
+        return Json(serde_json::json!({ "options": options, "source": "client" })).into_response();
+    }
+
+    match server_defaults_for(&state, entry).await {
+        Ok(options) => {
+            Json(serde_json::json!({ "options": options, "source": "server" })).into_response()
+        }
+        Err(error) => fail(StatusCode::BAD_GATEWAY, error),
+    }
+}
+
+/// Save managed print defaults for one installed profile.
+async fn update_installed_options(
+    State(state): State<Arc<ControlState>>,
+    AxumPath(profile_id): AxumPath<String>,
+    Json(body): Json<PrintOptions>,
+) -> Response {
+    if let Err(error) = body.validate() {
+        return fail(StatusCode::BAD_REQUEST, error);
+    }
+    let mut list = match installed::load(&state.installed_path) {
+        Ok(list) => list,
+        Err(error) => {
+            return fail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("the installed-printer list cannot be read: {error}"),
+            )
+        }
+    };
+    let Some(entry) = list.of_profile_mut(&profile_id) else {
+        return fail(
+            StatusCode::NOT_FOUND,
+            format!("there is no printer of the profile '{profile_id}' on this machine"),
+        );
+    };
+    entry.options = Some(body);
+    if let Err(error) = installed::save(&state.installed_path, &list) {
+        return fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("the print properties cannot be saved: {error}"),
+        );
+    }
+    Json(serde_json::json!({ "saved": true, "options": body })).into_response()
+}
+
+/// Read the initial defaults from the server for a printer installed by an older client.
+async fn server_defaults_for(
+    state: &ControlState,
+    entry: &installed::InstalledEntry,
+) -> Result<PrintOptions, String> {
+    let config = state.read_config();
+    let server_name = if entry.server.is_empty() {
+        config
+            .servers
+            .first()
+            .map(|server| server.name.as_str())
+            .unwrap_or_default()
+    } else {
+        &entry.server
+    };
+    let server = config
+        .server(server_name)
+        .ok_or_else(|| "the server for this printer is not configured".to_string())?;
+    let Some(client) = crate::commands_s07::client_of(server) else {
+        return Err("the server address is not valid".to_string());
+    };
+    let profiles = crate::commands_s07::profiles_of(&client).await?;
+    profiles
+        .iter()
+        .find(|profile| profile.id == entry.profile_id)
+        .map(|profile| profile.defaults)
+        .ok_or_else(|| "the installed profile no longer exists on its server".to_string())
 }
 
 /// The line of an installed profile on the server.
@@ -939,3 +1064,148 @@ const APP_JS: &str = include_str!("../client-ui/app.js");
 const STYLE_CSS: &str = include_str!("../client-ui/style.css");
 const MANIFEST: &str = include_str!("../client-ui/manifest.webmanifest");
 const SERVICE_WORKER: &str = include_str!("../client-ui/sw.js");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use http_body_util::BodyExt;
+    use rusty_proto::options::{PrintPages, PrintSides};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn print_options_are_saved_and_returned_for_an_installed_profile() {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let installed_path = dir.path().join("client.json");
+        let mut list = Installed::default();
+        list.put(installed::InstalledEntry::new(
+            "profile-1",
+            "Kasir",
+            "Rusty Kasir",
+            dir.path().join("out.pdf").to_string_lossy(),
+        ));
+        installed::save(&installed_path, &list).expect("installed entry is saved");
+
+        let state = Arc::new(ControlState::new(
+            dir.path().join("client.toml"),
+            dir.path().join("spool"),
+            installed_path.clone(),
+        ));
+        let app = router(state);
+        let options = PrintOptions {
+            copies: 4,
+            pages: PrintPages::Odd,
+            sides: PrintSides::DuplexLong,
+            ..PrintOptions::default()
+        };
+        let response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("PUT")
+                    .uri("/control/api/installed/profile-1/options")
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&options).expect("options serialize"),
+                    ))
+                    .expect("request builds"),
+            )
+            .await
+            .expect("request completes");
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let saved = installed::load(&installed_path).expect("installed list reads");
+        assert_eq!(
+            saved
+                .of_profile("profile-1")
+                .and_then(|entry| entry.options),
+            Some(options)
+        );
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/control/api/installed/profile-1/options")
+                    .body(Body::empty())
+                    .expect("request builds"),
+            )
+            .await
+            .expect("request completes");
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response
+            .into_body()
+            .collect()
+            .await
+            .expect("response body reads")
+            .to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).expect("response is JSON");
+        let returned: PrintOptions =
+            serde_json::from_value(body["options"].clone()).expect("print options are returned");
+        assert_eq!(returned, options);
+    }
+
+    #[tokio::test]
+    async fn invalid_print_options_are_rejected_without_saving() {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let installed_path = dir.path().join("client.json");
+        let mut list = Installed::default();
+        list.put(installed::InstalledEntry::new(
+            "profile-1",
+            "Kasir",
+            "Rusty Kasir",
+            dir.path().join("out.pdf").to_string_lossy(),
+        ));
+        installed::save(&installed_path, &list).expect("installed entry is saved");
+
+        let state = Arc::new(ControlState::new(
+            dir.path().join("client.toml"),
+            dir.path().join("spool"),
+            installed_path.clone(),
+        ));
+        let options = PrintOptions {
+            copies: 0,
+            ..PrintOptions::default()
+        };
+        let app = router(state);
+        let response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("PUT")
+                    .uri("/control/api/installed/profile-1/options")
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&options).expect("options serialize"),
+                    ))
+                    .expect("request builds"),
+            )
+            .await
+            .expect("request completes");
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let saved = installed::load(&installed_path).expect("installed list reads");
+        assert_eq!(
+            saved
+                .of_profile("profile-1")
+                .and_then(|entry| entry.options),
+            None
+        );
+
+        let mut unknown_option =
+            serde_json::to_value(PrintOptions::default()).expect("options serialize");
+        unknown_option["quality"] = serde_json::json!("high");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("PUT")
+                    .uri("/control/api/installed/profile-1/options")
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&unknown_option).expect("options serialize"),
+                    ))
+                    .expect("request builds"),
+            )
+            .await
+            .expect("request completes");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+}

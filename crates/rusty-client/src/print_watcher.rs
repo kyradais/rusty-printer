@@ -99,9 +99,9 @@ impl PrintWatcher {
                 continue;
             };
 
-            // The profile of the server is asked for, so the options of the print and the
-            // name of the profile are the ones of the server, and not the ones that were
-            // remembered on this machine.
+            // The server provides the initial defaults and the current profile name. An
+            // explicit client setting takes precedence and is persisted with the installed
+            // printer.
             let mut options = Default::default();
             let mut name = entry.profile_name.clone();
             if let Ok(profiles) = crate::commands_s07::profiles_of(&client).await {
@@ -109,6 +109,9 @@ impl PrintWatcher {
                     options = profile.defaults;
                     name = profile.name.clone();
                 }
+            }
+            if let Some(local_options) = entry.options {
+                options = local_options;
             }
 
             watched.push(WatchedProfile {

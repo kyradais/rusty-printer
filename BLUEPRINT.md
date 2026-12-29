@@ -656,6 +656,14 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 - **Verify:** manual test on Win10 and Win11.
 - **Do not:** duplicate logic that belongs in the service.
 
+#### S10b — Client-managed print properties (BL-016)
+- **Read:** §3.3, §3.4, §5.4, §5.5, §5.6, §5.9, `docs/GUI-DESIGN.md`.
+- **Write:** `crates/rusty-proto/src/options.rs`, `crates/rusty-server/src/{api.rs,backend/sumatra.rs}`, `crates/rusty-client/src/{commands_s07.rs,control_api.rs,installed.rs,print_watcher.rs,tray.rs}`, `crates/rusty-client/client-ui/{index.html,app.js,style.css}`, `docs/GUI-DESIGN.md`, `docs/DECISIONS.md`, `handoff/DECISIONS.md`, `handoff/BACKLOG.md`, `handoff/CHANGELOG.md`, `handoff/HANDOFF.md`, `docs/PROGRESS.md`.
+- **Specification:** each installed client profile has persisted Rusty Printer-managed print defaults. The profile action in the client tray and an installed-printer card open an in-app Properties editor; keep the Windows printer Properties dialog as a separate fallback. The settings flow through `X-Options` and are honored by both the dashboard watcher and Windows Service. Support copies, simplex/duplex, color/grayscale, paper, orientation, and all/odd/even page selection. Do not expose print quality as managed while the SumatraPDF command-line backend cannot set it; explain the limitation.
+- **Acceptance:** saved settings survive restart and are used by jobs from either client watcher; older installed-printer records and older requests remain readable; malformed settings are rejected; Sumatra command construction covers odd/even; quality limitations and the Windows fallback are explicit. Manual UI and print verification on Windows 10/11 is required.
+- **Verify:** targeted `cargo test -p rusty-proto -p rusty-client -p rusty-server`, workspace build/test, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and Windows GNU cross-check. On non-Windows, mark **WAITING FOR MANUAL TEST** until Win10/11 UI and print tests run.
+- **Do not:** change Windows printer installation/removal, add per-job settings UI, alter server profile defaults, add dependencies, or claim quality control through the client virtual printer.
+
 ---
 
 ### MILESTONE M5 — Packaging & hardening

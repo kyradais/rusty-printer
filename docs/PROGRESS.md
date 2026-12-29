@@ -180,6 +180,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 - [ ] **S09** — Server tray + admin web UI.
 - [ ] **S10** — Client tray UI.
+- [~] **S10b / BL-016** — Implemented client-managed per-profile print Properties, persistence, both watcher paths, server option handling, odd/even selection, and a separate Windows Properties fallback. Targeted and workspace tests plus Windows GNU cross-check pass. **WAITING FOR MANUAL TEST** on Windows 10/11; format and Clippy gates remain blocked by existing workspace failures.
 
 ## Milestone M5 — Packaging & hardening
 
@@ -201,6 +202,11 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 - **S02** — the spike speaks IPP **2.0** on top of 1.1. Windows sends 2.0 first and falls
   back to 1.1, so both have to work. The wire format of 2.0 is the same as 1.1, so this is
   a version check and not a second parser.
+- **S10b / BL-016** — The initial write list omitted `crates/rusty-server/src/api.rs`. The
+  server's strict `X-Options` parser explicitly rejects unknown fields and assembles supervisor
+  options field by field, so supporting odd/even pages requires accepting the field and
+  preserving it through server supervision. The BLUEPRINT write list now includes this required
+  file; without the change the client setting would be rejected or lost before SumatraPDF.
 
 ## Open issues
 

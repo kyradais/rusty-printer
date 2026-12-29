@@ -72,6 +72,70 @@
   </div>
 </div>
 
+<div class="modal-back" id="settings-back" hidden>
+  <section class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <h3 id="settings-title">Print properties</h3>
+    <p class="modal-text" id="settings-profile"></p>
+    <form id="settings-form">
+      <label class="field">
+        <span>Copies</span>
+        <input id="settings-copies" type="number" min="1" max="99" step="1" required />
+      </label>
+      <label class="field">
+        <span>Pages</span>
+        <select id="settings-pages">
+          <option value="all">All pages</option>
+          <option value="odd">Odd pages only</option>
+          <option value="even">Even pages only</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Sides</span>
+        <select id="settings-sides">
+          <option value="simplex">One-sided</option>
+          <option value="duplexlong">Two-sided, flip long edge</option>
+          <option value="duplexshort">Two-sided, flip short edge</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Color</span>
+        <select id="settings-color">
+          <option value="color">Color</option>
+          <option value="monochrome">Grayscale</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Paper</span>
+        <select id="settings-media">
+          <option value="auto">Use document page size</option>
+          <option value="a4">A4</option>
+          <option value="letter">Letter</option>
+          <option value="legal">Legal</option>
+          <option value="a3">A3</option>
+          <option value="a5">A5</option>
+          <option value="a6">A6</option>
+          <option value="a2">A2</option>
+          <option value="tabloid">Tabloid</option>
+          <option value="statement">Statement</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Orientation</span>
+        <select id="settings-orientation">
+          <option value="portrait">Portrait</option>
+          <option value="landscape">Landscape</option>
+        </select>
+      </label>
+      <p class="settings-note">Print quality is controlled by the printer driver on the server and cannot be changed by the current Rusty Printer print backend.</p>
+      <p class="message" id="settings-message" hidden></p>
+      <div class="modal-actions">
+        <button class="btn ghost" type="button" id="settings-cancel">Cancel</button>
+        <button class="btn primary" type="submit" id="settings-save">Save properties</button>
+      </div>
+    </form>
+  </section>
+</div>
+
 <div class="toast-wrap" id="toasts"></div>
 
 <script src="/app.js"></script>

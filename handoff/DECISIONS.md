@@ -3,6 +3,11 @@
 Short format. Newest first. Decisions are never deleted, only marked `SUPERSEDED by D-xxx`.
 The technical reasoning lives in `docs/DECISIONS.md`; this file records the agent-facing decisions.
 
+## D-012 Client-managed print Properties
+- Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
+- Decision: save managed options as defaults per installed client profile; open an in-app editor from the profile in the tray and the installed-printer card; retain Windows printer Properties as a separate fallback. Support only backend options verified by the server; expose odd/even page selection and leave quality unavailable under the current SumatraPDF CLI backend.
+- Impact: BL-016/S10b implements the options path for both the dashboard watcher and Windows Service.
+
 ## D-011 Separate GUI launchers; keep the CLI binaries
 - Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
 - Decision: add console-free Windows GUI launchers for the server and client desktop experiences and include each launcher with its matching binary in the portable ZIP. Preserve the existing console CLI binaries; keep the client Windows Service separate.

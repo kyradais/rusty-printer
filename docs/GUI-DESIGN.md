@@ -133,9 +133,14 @@ bottom right of the screen.
   are on the server but not installed here are not, because they cannot print anything.
 - The state next to each one is the state of the **queue on the server side**: `READY`,
   `WAITING #2`, `PRINTING`, `ERROR`. It comes from the server over the API of the client.
-- **Clicking a profile** opens the **properties** of that printer straight away: paper,
-  orientation, colour, duplex, copies. These are the properties of the Windows printer, and
-  they are locked to what the profile can really do (BLUEPRINT §5.6).
+- **Clicking a profile** opens Rusty Printer's **print Properties** editor for that installed
+  profile. Its saved defaults include copies, pages (all/odd/even), sides, colour, paper and
+  orientation, and are sent with every job for the profile.
+- The installed-printer card also offers **Windows Properties** as a separate fallback. It
+  edits the local Microsoft Print To PDF printer, not the physical printer on the server.
+- Print quality is not an app-managed setting while the server uses the SumatraPDF 3.6.1
+  command-line backend; the remote printer driver's quality is not controlled by the local
+  PDF printer dialog.
 - **Exit for good** stops the service too.
 
 ### The tray is native, the dashboard is a page
@@ -295,9 +300,12 @@ check of that is a test of its own.
 
 ### The properties
 
-The button **Properties** opens the settings of the printer: paper, orientation, colour,
-both sides, copies. These are the settings of the Windows printer, so they show up in the
-print dialog of every program of Windows.
+The installed-printer card has **Print Properties** for Rusty Printer-managed per-profile
+defaults: copies, page selection (all/odd/even), orientation, colour, sides and paper. These
+settings are sent with each document and applied by the server. **Windows Properties** remains
+available separately for the local Microsoft Print To PDF printer; it does not set the
+physical printer's quality on the server. Quality is not currently exposed by the server's
+SumatraPDF command-line backend.
 
 ---
 

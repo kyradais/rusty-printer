@@ -4,26 +4,33 @@
 
 - Last updated: 2026-12-29 by Copilot SDK
 - Branch: `main` | Last commit: see `git log -1`
-- Build/test state: `cargo build --workspace`, `cargo test --workspace`, and `cargo check --workspace --target x86_64-pc-windows-gnu` pass. Workspace format check fails on existing formatting in files outside BL-015; workspace Clippy fails on 4 existing warnings in `rusty-server` (`clone_on_copy` and `too_many_arguments`). MSVC cross-check is blocked because `lib.exe` is unavailable on this host. Manual GUI launch tests on Win10/11 are still pending.
+- Build/test state: `cargo build --workspace`, `cargo test --workspace`, and `cargo check --workspace --target x86_64-pc-windows-gnu` pass. Workspace format check and Clippy still report existing workspace issues; Clippy reports `clone_on_copy`/`too_many_arguments` in `rusty-server` and `map_clone`/`needless_borrow` in `rusty-client`. MSVC cross-check is blocked because `lib.exe` is unavailable on this host. Manual desktop UI and print tests on Win10/11 are still pending.
 
 ## In progress
 
-**S11a (BL-015 — console-free GUI launchers and portable packages) is implemented and waiting for manual testing.**
+**S10b (BL-016 — client-managed print Properties) is implemented and waiting for manual testing.**
+Per-profile print defaults persist on the client and are used by both the dashboard watcher and
+Windows Service. The tray profile and dashboard printer card open the in-app editor; Windows
+printer Properties remains a separate fallback. All/odd/even selection is handled by the
+server and SumatraPDF path. Linux tests and the Windows GNU cross-check pass. Manual UI and
+print verification on Windows 10/11 is still required.
+
+**S11a (BL-015 — console-free GUI launchers and portable packages) is also waiting for manual testing.**
 The two GUI-subsystem binaries launch the existing server/client desktop binaries with
 `CREATE_NO_WINDOW` and redirect output to the app log. The console CLI binaries and the
 client Windows Service remain unchanged. The portable ZIP builder includes both GUI launchers
-and their companion binaries. Linux build/tests and the Windows GNU cross-check pass;
-launch/close behavior still needs real Windows 10/11 runs. S11 installer/autostart is still a
-later step.
+and their companion binaries. Launch/close behavior still needs real Windows 10/11 runs.
+S11 installer/autostart is still a later step.
 
 The human asked to make tray Exit semantics explicit in the feature list. This is now stated in
 `handoff/SCOPE.md` and the BL-010/BL-011 titles: server Exit stops the running server process;
 client Exit stops the client application. Closing the dashboard is not Exit.
 
-The human also raised app-managed print Properties in the Client. BL-016 records this as
-`PROPOSED`: the existing native Windows Properties dialog may be replaced or augmented by an
-in-app UI that sends settings with jobs. Per-profile defaults vs per-job overrides, Windows
-dialog fallback, and support for quality/odd-even remain open; no implementation was started.
+BL-016/S10b is now approved and in progress. Human decision: persist managed defaults per
+installed client profile, retain Windows printer Properties separately as a fallback, and
+verify advanced options before exposing them. The current SumatraPDF CLI supports odd/even
+page selection; quality is not exposed by that backend. Implementation must update both the
+dashboard watcher and Windows Service so saved properties apply to every job.
 
 The human requested Settings for both applications. BL-017 records `PROPOSED` dashboard settings
 for Windows autostart and a light/dark theme persisted in browser `localStorage`. The relationship
@@ -40,7 +47,7 @@ Portable release packages were rebuilt and ZIP-validated:
   `https://github.com/kyradais/rusty-printer/releases/tag/v0.2.0`.
 
 The earlier S07, S09 and S10 implementations are present. Their detailed notes below are
-historical handoff evidence; the active task is S11a.
+historical handoff evidence; BL-016 and BL-015 are the current items awaiting Windows testing.
 
 - `crates/rusty-client/src/{spool_watcher,service,uploader,installer,installed,windows_service,commands_s07}.rs`.
 - The command line of BLUEPRINT §5.6: `install-profile <server> <profile> --name "..."`,
