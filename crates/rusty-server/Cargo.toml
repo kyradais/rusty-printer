@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "rusty-printer server: queue, HTTPS API, print backend, tray, admin UI."
+# The crate has more than one binary, and without this `cargo run -p rusty-server` cannot
+# tell which one to run, and it stops with an error.
+default-run = "rusty-server"
 
 [lib]
 name = "rusty_server"

@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "rusty-printer client: spool watcher, uploader, printer installer, tray."
+# The crate has more than one binary, and without this `cargo run -p rusty-client` cannot
+# tell which one to run, and it stops with an error.
+default-run = "rusty-client"
 
 [lib]
 name = "rusty_client"
