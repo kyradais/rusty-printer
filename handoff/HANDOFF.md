@@ -22,6 +22,8 @@ Portable release packages were rebuilt and ZIP-validated:
   `5a19c3b8de8c28b4745dc22d12632c23fbba05843199cc5af75b411d68b8fd9b`.
 - `/home/ubuntu/azalea-projects/rusty-printer-client.zip` (2,295,931 bytes), SHA-256
   `0f61b70229524da58fe10731d5c1316606830d33e83e75ba8a45eadcc87ccffd`.
+- GitHub release `v0.2.0` is published with both ZIP assets:
+  `https://github.com/kyradais/rusty-printer/releases/tag/v0.2.0`.
 
 The earlier S07, S09 and S10 implementations are present. Their detailed notes below are
 historical handoff evidence; the active task is S11a.
