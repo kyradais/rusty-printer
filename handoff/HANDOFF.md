@@ -2,7 +2,7 @@
 
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
-- Last updated: 2026-12-24 by Hermes Agent
+- Last updated: 2026-12-29 by Copilot SDK
 - Branch: `main` | Last commit: see `git log -1`
 - Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (277 tests green), and the cross build for `x86_64-pc-windows-gnu` of `rusty-cli`, `rusty-server` and `rusty-client`, with the clippy of the same target clean too
 

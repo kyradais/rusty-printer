@@ -2,6 +2,12 @@
 
 Newest first. One entry per meaningful change.
 
+### Sisa artefak uji `a.*`, `b.*`, dan `c.*` dibersihkan
+
+Delapan file root dari percobaan capture exit code dan output—`a.code`, `a.err`, `a.out`,
+`b.code`, `b.err`, `b.out`, `c.err`, dan `c.out`—dihapus. File-file ini tidak dirujuk oleh
+source, script, atau konfigurasi, dan bukan hasil yang diperlukan proyek.
+
 ### The client did not print, the properties said "The Argument are Invalid", and nothing asked before it took a printer away
 
 Three things were wrong in the client, and all three are fixed and tested.
