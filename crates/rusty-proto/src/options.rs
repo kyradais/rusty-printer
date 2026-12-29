@@ -21,6 +21,7 @@ pub enum PrintSides {
     #[default]
     Simplex,
     /// Two-sided, flipping on the long edge.
+    #[serde(alias = "duplex")]
     DuplexLong,
     /// Two-sided, flipping on the short edge.
     DuplexShort,
@@ -69,24 +70,34 @@ impl PrintColor {
 pub enum PrintMedia {
     /// A4, 210 x 297 mm. The default, because it is the paper of most of the printers.
     #[default]
+    #[serde(alias = "A4")]
     A4,
     /// US Letter, 8.5 x 11 inch.
+    #[serde(alias = "Letter")]
     Letter,
     /// US Legal, 8.5 x 14 inch.
+    #[serde(alias = "Legal")]
     Legal,
     /// A3, 297 x 420 mm.
+    #[serde(alias = "A3")]
     A3,
     /// A5, 148 x 210 mm.
+    #[serde(alias = "A5")]
     A5,
     /// A6, 105 x 148 mm.
+    #[serde(alias = "A6")]
     A6,
     /// A2, 420 x 594 mm.
+    #[serde(alias = "A2")]
     A2,
     /// Tabloid, 11 x 17 inch.
+    #[serde(alias = "Tabloid")]
     Tabloid,
     /// Statement, 5.5 x 8.5 inch.
+    #[serde(alias = "Statement")]
     Statement,
     /// Take the paper of every page of the document.
+    #[serde(alias = "Auto")]
     Auto,
 }
 

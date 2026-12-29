@@ -310,7 +310,7 @@ function openProfileWindow(profile, propertiesOnly) {
   const defaults = profile ? profile.defaults : {};
   $('f-copies').value = defaults.copies || 1;
   $('f-sides').value = defaults.sides || 'simplex';
-  $('f-media').value = defaults.media || 'A4';
+  $('f-media').value = defaults.media || 'a4';
   $('f-color').value = defaults.color || 'color';
   $('f-orientation').value = defaults.orientation || 'portrait';
 

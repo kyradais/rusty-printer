@@ -1,6 +1,25 @@
-# CHANGELOG
+### The 422 of the dashboard of the server
 
-Newest first. One entry per meaningful change.
+Making a profile in the dashboard of the server gave 422 Unprocessable Entity, and the
+profile was not made.
+
+The reason was the name of the paper. The page sent `"media": "A4"`, and the API wants the
+name of the paper in small letters, because that is the shape of the enum of the paper on
+the wire: `"a4"`. The body could not be read, so the answer was 422. The sides of the paper
+had the same fault: the page sent `"duplex"`, and the API wants `"duplexlong"`.
+
+Two things are fixed. The page sends the names the API wants, and the paper of the page has
+every paper the API knows, and not only three. The API takes the old names as well, so a
+dashboard that is a little older still works.
+
+The answer of the server was not useful either: it said 422 and nothing else, because the
+body of the framework is not JSON and the page could not read it. The server says now which
+field is wrong: "the field 'defaults.media' cannot be read: ...". So the next time it
+happens, the person knows what to change.
+
+There is a new test file, `crates/rusty-server/tests/api_admin.rs`, with nine tests. It
+holds the body that the dashboard sends, copied out of the page, so the two cannot drift
+apart again without a test going red.
 
 ### When the exe is opened with the mouse
 
@@ -31,11 +50,11 @@ mouse was looked at.
 The two zips are built by `tools/s09/make-package.sh`. There is no installer in them: the
 person takes the zip out, takes it apart in any folder and runs the exe.
 
-- `rusty-printer-server.zip` — 13738343 bytes —
-  sha256 `efd60ab280dd26954ce2e28cdc38e90678cd8acd51339f9fff1b8f0775045344`
+- `rusty-printer-server.zip` — 13741471 bytes —
+  sha256 `f9be758803cb01093afdb31d203761fe0e73fc9d795b4320684ec5b588b9fd35`
   (`rusty-server.exe`, `SumatraPDF.exe`, `SumatraPDF-LICENSE.txt`, `README-WINDOWS.md`)
-- `rusty-printer-client.zip` — 2084631 bytes —
-  sha256 `2c673216bb229d40842cedff138f8687313e0a1af9d29178c8515e23ed07157a`
+- `rusty-printer-client.zip` — 2084951 bytes —
+  sha256 `831a30a450906eacfdfc17767c2eba3bca6c4fe7b0a92c1c62f0752330c907d0`
   (`rusty-client.exe`, `README-WINDOWS.md`)
 
 The exe needs nothing of the outside: the only libraries it wants are the ones of Windows

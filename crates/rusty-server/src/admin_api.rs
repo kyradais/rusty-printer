@@ -22,6 +22,7 @@
 
 use std::sync::Arc;
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
@@ -222,6 +223,91 @@ pub fn router(state: Arc<ServerState>) -> Router {
 // ---------------------------------------------------------------------------
 // The helpers
 // ---------------------------------------------------------------------------
+
+
+
+/// The name of the field that is wrong, out of the reason of the framework.
+///
+/// The reason of axum says things like "missing field `name`" or "invalid value: string
+/// \"A4\", expected enum PrintMedia". The name of the field is in the first case, and in
+/// the second case the name of the field is not there, so the name of the type of the
+/// field is used instead.
+fn field_of_the_reason(text: &str) -> Option<String> {
+    // "missing field `name`" and "invalid type: string \"x\", expected a sequence".
+    if let Some(rest) = text.split("missing field `").nth(1) {
+        let name = rest.split('`').next().unwrap_or_default();
+        if !name.is_empty() {
+            return Some(name.to_string());
+        }
+    }
+    // "defaults.media: unknown variant `F4`, expected one of `A4`, `a4`, ...": the path of
+    // the field is at the front of the reason.
+    if let Some((front, _)) = text.split_once(": ") {
+        if !front.is_empty()
+            && front
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
+            && front.contains('.')
+        {
+            return Some(front.to_string());
+        }
+    }
+    // "invalid value: string \"A4\", expected enum PrintMedia": the name of the field is
+    // not there, but the name of the type is, and it says which field it is about.
+    if let Some(rest) = text.split("expected enum ").nth(1) {
+        let name = rest.trim_end_matches(|c: char| c == '.' || c.is_whitespace());
+        if !name.is_empty() {
+            // The reason of the framework says the name of the type, and the name of the
+            // type is not the name of the field of the body. So the name is changed into
+            // the name of the field, so a person knows what to change.
+            return Some(field_of_the_type(name));
+        }
+    }
+    None
+}
+
+/// The name of the field of the body, out of the name of the type.
+///
+/// The reason of the framework says "expected enum PrintMedia", and the field of the body
+/// is called `media`.
+fn field_of_the_type(name: &str) -> String {
+    match name {
+        "PrintMedia" => "media".to_string(),
+        "PrintSides" => "sides".to_string(),
+        "PrintColor" => "color".to_string(),
+        "PrintOrientation" => "orientation".to_string(),
+        "PrintOptions" => "defaults".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Say what is wrong with the body of a request, in words.
+///
+/// The answer of the framework is short and technical: "missing field `printer`". A person
+/// who is making a profile in the dashboard has to know which field to fill in, so the
+/// reason is put in words here.
+fn bad_body(rejection: &JsonRejection) -> String {
+    match rejection {
+        JsonRejection::JsonDataError(error) => {
+            // The reason of axum is short and technical: "invalid value: string \"A4\",
+            // expected enum PrintMedia". A person who is making a profile in the dashboard
+            // has to know which field to change, so the reason is said in words here.
+            let text = error.body_text();
+            if let Some(field) = field_of_the_reason(&text) {
+                format!("the field '{field}' cannot be read: {text}")
+            } else {
+                format!("the body cannot be read: {text}")
+            }
+        }
+        JsonRejection::JsonSyntaxError(error) => {
+            format!("the body is not JSON that can be read: {error}")
+        }
+        JsonRejection::MissingJsonContentType(error) => {
+            format!("the body must say that it is JSON: {error}")
+        }
+        _ => format!("the body cannot be read: {rejection}"),
+    }
+}
 
 /// The answer of the server when something is not right.
 fn fail(status: StatusCode, message: impl Into<String>) -> Response {
@@ -480,7 +566,16 @@ async fn list_profiles(State(state): State<Arc<ServerState>>) -> Response {
 }
 
 /// Make a profile.
-async fn create_profile(State(state): State<Arc<ServerState>>, body: Json<NewProfile>) -> Response {
+async fn create_profile(
+    State(state): State<Arc<ServerState>>,
+    body: Result<Json<NewProfile>, JsonRejection>,
+) -> Response {
+    // The body of the dashboard has to be right. When it is not, the person has to be told
+    // what is wrong with it, and not only that the body cannot be read.
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return fail(StatusCode::UNPROCESSABLE_ENTITY, bad_body(&rejection)),
+    };
     let name = match clean_name(&body.name) {
         Ok(name) => name,
         Err(why) => return fail(StatusCode::BAD_REQUEST, why),
