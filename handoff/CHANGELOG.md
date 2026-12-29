@@ -2,7 +2,7 @@
 
 Newest first. One entry per meaningful change.
 
-### BL-015 disetujui: launcher GUI Windows terpisah
+### BL-015: launcher GUI Windows dan ZIP portable
 
 Atas persetujuan human, langkah S11a menambahkan launcher GUI khusus untuk server dan client
 agar pengalaman desktop tidak terikat pada jendela CMD. Binary CLI tetap console, service client
@@ -13,6 +13,14 @@ mengarahkan stdout/stderr ke log aplikasi, dan menampilkan dialog Windows jika p
 `cargo build --workspace`, `cargo test --workspace`, dan cross-check Windows GNU lulus. Uji
 perilaku di Windows 10/11 masih menunggu; format/Clippy workspace memiliki kegagalan lama di
 file di luar langkah ini, dan check MSVC terhalang karena `lib.exe` tidak tersedia.
+Atas permintaan human, pembuat ZIP portable juga diperbarui agar ZIP server/client membawa
+launcher GUI dan binary pendampingnya. Release Windows GNU berhasil dibangun dan kedua ZIP lolos
+validasi isi serta CRC. Workspace dinaikkan ke versi `0.2.0` untuk rilis fitur launcher. Paket
+final `rusty-printer-server.zip` berukuran 14.024.091 byte, SHA-256
+`5a19c3b8de8c28b4745dc22d12632c23fbba05843199cc5af75b411d68b8fd9b`; `rusty-printer-client.zip`
+berukuran 2.295.931 byte, SHA-256
+`0f61b70229524da58fe10731d5c1316606830d33e83e75ba8a45eadcc87ccffd`. Uji launch nyata di
+Windows 10/11 masih belum dilakukan.
 
 ### Sisa artefak uji `a.*`, `b.*`, dan `c.*` dibersihkan
 

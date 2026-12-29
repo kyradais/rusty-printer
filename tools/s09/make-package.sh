@@ -38,20 +38,23 @@ sumatra="$root/third_party/bin/SumatraPDF.exe"
 
 # Make the zip of one of the two programs.
 #
-# $1 is the name of the program, $2 is the name of the zip without the .zip.
+# $1 is the name of the console program, $2 is the GUI launcher, and $3 is the zip name.
 make_zip() {
     local exe="$1"
-    local name="$2"
+    local gui="$2"
+    local name="$3"
 
-    if [ ! -f "$release/$exe.exe" ]; then
-        echo "the binary is not there: $release/$exe.exe" >&2
-        echo "build it with: cargo build --release --target $target" >&2
-        exit 1
-    fi
+    for binary in "$exe" "$gui"; do
+        if [ ! -f "$release/$binary.exe" ]; then
+            echo "the binary is not there: $release/$binary.exe" >&2
+            echo "build it with: cargo build --release --target $target" >&2
+            exit 1
+        fi
+    done
 
     local stage
     stage="$(mktemp -d)"
-    cp "$release/$exe.exe" "$stage/"
+    cp "$release/$exe.exe" "$release/$gui.exe" "$stage/"
     cp "$here/README-WINDOWS.md" "$stage/"
 
     # Only the server needs the program that prints.
@@ -86,5 +89,5 @@ PY
     rm -rf "$stage"
 }
 
-make_zip rusty-server rusty-printer-server
-make_zip rusty-client rusty-printer-client
+make_zip rusty-server rusty-server-gui rusty-printer-server
+make_zip rusty-client rusty-client-gui rusty-printer-client

@@ -5,8 +5,8 @@ The technical reasoning lives in `docs/DECISIONS.md`; this file records the agen
 
 ## D-011 Separate GUI launchers; keep the CLI binaries
 - Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
-- Decision: add console-free Windows GUI launchers for the server and client desktop experiences. Preserve the existing console CLI binaries; keep the client Windows Service separate.
-- Impact: BL-015/S11a builds the launchers. S11 installer/autostart will use them for desktop startup.
+- Decision: add console-free Windows GUI launchers for the server and client desktop experiences and include each launcher with its matching binary in the portable ZIP. Preserve the existing console CLI binaries; keep the client Windows Service separate.
+- Impact: BL-015/S11a builds the launchers and updates the ZIP builder. S11 installer/autostart will use them for desktop startup.
 
 ## D-004 The client intake path is Plan C: the local file drop (ACTIVE)
 - Date: 2026-12-16 | By: human + agent | Status: **ACTIVE** — signed off by the human on 2026-12-16

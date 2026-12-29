@@ -9,13 +9,15 @@ take the zip out, take it apart in any folder, and run the exe.
 
 `rusty-printer-server.zip` holds:
 
-- `rusty-server.exe` — the server,
+- `rusty-server-gui.exe` — starts the server, dashboard and tray without a CMD window,
+- `rusty-server.exe` — the server process and its console commands, started by the GUI launcher,
 - `SumatraPDF.exe` — the program that does the printing (GPLv3, of Krzysztof Kowalczyk),
 - `SumatraPDF-LICENSE.txt` — the license of that program,
 - `README-WINDOWS.md` — this file.
 
-Run it on the machine that has the printer. It opens its dashboard in the browser, and it
-puts an icon in the corner of the screen.
+Run `rusty-server-gui.exe` on the machine that has the printer. It opens its dashboard in
+the browser, and it puts an icon in the corner of the screen. The console binary remains
+available for commands such as `rusty-server.exe profile list`.
 
 **Keep `SumatraPDF.exe` next to `rusty-server.exe`.** The server calls it as a child
 process to do the printing, and it looks for it in the folder of itself. Without it, the
@@ -38,10 +40,13 @@ button for the dashboard and a button to go out of the server for good.
 
 ## The client
 
-`rusty-printer-client.zip` holds `rusty-client.exe`.
+`rusty-printer-client.zip` holds:
 
-Run it on the machine that prints. It opens its dashboard in the browser, and it puts an
-icon in the corner of the screen.
+- `rusty-client-gui.exe` — starts the client dashboard and tray without a CMD window,
+- `rusty-client.exe` — the client process and its console commands, started by the GUI launcher.
+
+Run `rusty-client-gui.exe` on the machine that prints. It opens its dashboard in the browser,
+and it puts an icon in the corner of the screen.
 
 The dashboard is on `http://127.0.0.1:47641/`. The dashboard of the client:
 

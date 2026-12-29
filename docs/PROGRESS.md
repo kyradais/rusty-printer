@@ -183,7 +183,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 
 ## Milestone M5 — Packaging & hardening
 
-- [!] **S11a / BL-015** — Added separate Windows GUI-subsystem launchers for server and client; CLI behavior and the client Windows Service are preserved. Workspace build/tests and Windows GNU cross-check pass. **WAITING FOR MANUAL TEST** on Windows 10/11. Workspace format/Clippy gates currently fail on pre-existing issues in files outside this step; MSVC cross-check is blocked by missing `lib.exe`.
+- [!] **S11a / BL-015** — Added separate Windows GUI-subsystem launchers for server and client, included them with their companion binaries in the portable ZIP packages, and prepared release version 0.2.0; CLI behavior and the client Windows Service are preserved. Windows GNU release build, workspace tests, and ZIP integrity/content checks pass. **WAITING FOR MANUAL TEST** on Windows 10/11. Workspace format/Clippy gates currently fail on pre-existing issues in files outside this step; MSVC cross-check is blocked by missing `lib.exe`.
 - [ ] **S11** — Installers & autostart.
 - [ ] **S12** — End-to-end test matrix & docs.
 

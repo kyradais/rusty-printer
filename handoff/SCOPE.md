@@ -18,7 +18,7 @@ a `rusty-client` on the user PC installs a local Windows printer and forwards jo
   control API + tray toasts.
 - Minimal IPP codec (RFC 8010 subset) in `rusty-ipp`.
 - Shared API types in `rusty-proto`.
-- Separate console-free Windows GUI launchers for the server and client desktop tray/dashboard, while retaining the existing console CLI binaries.
+- Separate console-free Windows GUI launchers and portable ZIP packages for the server and client desktop tray/dashboard, while retaining the existing console CLI binaries.
 - Windows 10/11 as the only supported client platform. Server dev on Linux via the fake backend.
 
 ## Out-of-scope (do not work on)

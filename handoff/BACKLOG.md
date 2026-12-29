@@ -256,10 +256,10 @@ Windows are the folder of the data (`%ProgramData%`) and the certificate of the 
 real machine. Nothing else of S04 needs Windows, and the cross build for
 `x86_64-pc-windows-gnu` is green.
 
-### BL-015 Console-free Windows GUI launchers (S11a)
-- Description: add `rusty-server-gui` and `rusty-client-gui` entry points that launch the existing desktop apps without a console, while keeping the current console CLI binaries and the client Windows Service unchanged.
-- Done criteria: both GUI launchers build; launch errors are visible; output goes to the application log; on clean Windows 10 and 11, launching either GUI binary shows no CMD window and the app remains running after the launching shell closes; CLI output remains available.
-- Related files: `crates/rusty-server/Cargo.toml`, `crates/rusty-server/src/bin/rusty-server-gui.rs`, `crates/rusty-client/Cargo.toml`, `crates/rusty-client/src/bin/rusty-client-gui.rs`.
+### BL-015 Console-free Windows GUI launchers and portable packages (S11a)
+- Description: add `rusty-server-gui` and `rusty-client-gui` entry points that launch the existing desktop apps without a console; include each GUI launcher and its matching console binary in the portable ZIPs.
+- Done criteria: both GUI launchers build; launch errors are visible; output goes to the application log; the ZIPs contain the correct launchers and companions; on clean Windows 10 and 11, launching either GUI binary shows no CMD window and the app remains running after the launching shell closes; CLI output remains available.
+- Related files: `Cargo.toml`, `crates/rusty-server/Cargo.toml`, `crates/rusty-server/src/bin/rusty-server-gui.rs`, `crates/rusty-client/Cargo.toml`, `crates/rusty-client/src/bin/rusty-client-gui.rs`, `tools/s09/make-package.sh`, `tools/s09/README-WINDOWS.md`.
 - Status history: 2026-12-29: PROPOSED → READY (human approved separate GUI launchers) → IN_PROGRESS.
-- Verification so far: workspace build and tests pass; Windows GNU cross-check passes. Manual Win10/11 behavior is still unverified. Workspace formatting and Clippy remain blocked by existing failures outside this item; MSVC check cannot run because `lib.exe` is unavailable.
+- Verification so far: workspace tests pass; Windows GNU release build and ZIP content/CRC checks pass. Manual Win10/11 behavior is still unverified. Workspace formatting and Clippy remain blocked by existing failures outside this item; MSVC check cannot run because `lib.exe` is unavailable.
 

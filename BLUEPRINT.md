@@ -660,11 +660,11 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 
 ### MILESTONE M5 — Packaging & hardening
 
-#### S11a — Console-free Windows GUI launchers
+#### S11a — Console-free Windows GUI launchers and portable packages
 - **Read:** §3.2, §4, §5.9.
-- **Write:** `crates/rusty-server/Cargo.toml`, `crates/rusty-server/src/bin/rusty-server-gui.rs`, `crates/rusty-client/Cargo.toml`, `crates/rusty-client/src/bin/rusty-client-gui.rs`.
-- **Specification:** add separate Windows GUI-subsystem launchers for the existing server and client desktop experiences. Each launcher starts the existing console binary without creating or inheriting a console and sends its output to the application's log. The existing CLI binaries keep their console behavior. The client Windows Service remains a separate background process.
-- **Acceptance:** on clean Windows 10 and Windows 11, launching either GUI launcher shows no CMD window; the corresponding tray/dashboard works; closing the shell that launched it does not stop the app; the CLI binaries still print command output.
+- **Write:** `Cargo.toml`, `crates/rusty-server/Cargo.toml`, `crates/rusty-server/src/bin/rusty-server-gui.rs`, `crates/rusty-client/Cargo.toml`, `crates/rusty-client/src/bin/rusty-client-gui.rs`, `tools/s09/make-package.sh`, `tools/s09/README-WINDOWS.md`.
+- **Specification:** add separate Windows GUI-subsystem launchers for the existing server and client desktop experiences. Each launcher starts the existing console binary without creating or inheriting a console and sends its output to the application's log. The existing CLI binaries keep their console behavior. The portable server/client ZIPs include each GUI launcher and its matching console binary; the server ZIP also includes SumatraPDF and its license. The client Windows Service remains a separate background process.
+- **Acceptance:** on clean Windows 10 and Windows 11, launching either packaged GUI launcher shows no CMD window; the corresponding tray/dashboard works; closing the shell that launched it does not stop the app; the CLI binaries still print command output.
 - **Verify:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and a Windows cross-check. Mark **WAITING FOR MANUAL TEST** until the launch/close behavior is run on real Win10 and Win11.
 - **Do not:** add installers, autostart registration, or change the Windows Service behavior; those remain S11.
 

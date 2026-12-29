@@ -8,12 +8,20 @@
 
 ## In progress
 
-**S11a (BL-015 — console-free GUI launchers) is implemented and waiting for manual testing.**
+**S11a (BL-015 — console-free GUI launchers and portable packages) is implemented and waiting for manual testing.**
 The two GUI-subsystem binaries launch the existing server/client desktop binaries with
 `CREATE_NO_WINDOW` and redirect output to the app log. The console CLI binaries and the
-client Windows Service remain unchanged. Linux build/tests and the Windows GNU cross-check
-pass; launch/close behavior still needs real Windows 10/11 runs. S11 installer/autostart is
-still a later step.
+client Windows Service remain unchanged. The portable ZIP builder includes both GUI launchers
+and their companion binaries. Linux build/tests and the Windows GNU cross-check pass;
+launch/close behavior still needs real Windows 10/11 runs. S11 installer/autostart is still a
+later step.
+
+Portable release packages were rebuilt and ZIP-validated:
+- Release version: `0.2.0`.
+- `/home/ubuntu/azalea-projects/rusty-printer-server.zip` (14,024,091 bytes), SHA-256
+  `5a19c3b8de8c28b4745dc22d12632c23fbba05843199cc5af75b411d68b8fd9b`.
+- `/home/ubuntu/azalea-projects/rusty-printer-client.zip` (2,295,931 bytes), SHA-256
+  `0f61b70229524da58fe10731d5c1316606830d33e83e75ba8a45eadcc87ccffd`.
 
 The earlier S07, S09 and S10 implementations are present. Their detailed notes below are
 historical handoff evidence; the active task is S11a.
