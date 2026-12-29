@@ -25,6 +25,11 @@ The human also raised app-managed print Properties in the Client. BL-016 records
 in-app UI that sends settings with jobs. Per-profile defaults vs per-job overrides, Windows
 dialog fallback, and support for quality/odd-even remain open; no implementation was started.
 
+The human requested Settings for both applications. BL-017 records `PROPOSED` dashboard settings
+for Windows autostart and a light/dark theme persisted in browser `localStorage`. The relationship
+between client tray autostart and Windows Service startup, plus any additional settings, remains
+open for a later decision.
+
 Portable release packages were rebuilt and ZIP-validated:
 - Release version: `0.2.0`.
 - `/home/ubuntu/azalea-projects/rusty-printer-server.zip` (14,024,091 bytes), SHA-256

@@ -2,6 +2,13 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-017 diusulkan: settings kedua aplikasi dan tema dashboard
+
+BACKLOG mencatat permintaan human untuk area Settings di Server dan Client: toggle Windows
+autostart, tema light/dark yang disimpan di browser `localStorage`, serta ruang untuk setting
+tambahan yang perlu disepakati. Hubungannya dengan BL-012 dan startup Windows Service client
+dicatat sebagai keputusan terbuka; belum ada perubahan kode atau desain yang dipromosikan.
+
 ### BL-016 diusulkan: properties cetak dikelola aplikasi Client
 
 Setelah diskusi dengan human, BACKLOG mencatat usulan layar Properties di Rusty Printer Client

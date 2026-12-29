@@ -22,6 +22,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray | S02b | DONE | Hermes Agent | 2026-12-16 |
 | BL-015 | FEATURE | P1 | Console-free Windows GUI launchers | S11a | IN_PROGRESS | Copilot SDK | 2026-12-29 |
 | BL-016 | FEATURE | P1 | Rusty Printer-managed client print properties | S10 follow-up | PROPOSED | - | 2026-12-29 |
+| BL-017 | FEATURE | P2 | Server/client settings and dashboard themes | S10/S11 follow-up | PROPOSED | - | 2026-12-29 |
 
 ## Item details
 
@@ -270,4 +271,11 @@ real machine. Nothing else of S04 needs Windows, and the cross build for
 - Related files: `docs/GUI-DESIGN.md`, `crates/rusty-client/src/tray.rs`, `crates/rusty-client/src/control_api.rs`, `crates/rusty-client/src/config.rs`, `crates/rusty-proto/src/options.rs`, `crates/rusty-server/src/backend/sumatra.rs`.
 - Status history: 2026-12-29: PROPOSED after human discussion; not promoted to READY.
 - Open decisions: whether to preserve the standard Windows Properties dialog as a fallback; profile defaults vs per-job settings; exact quality and page-selection options supported by SumatraPDF 3.6.1 and target printer drivers.
+
+### BL-017 Server/client settings and dashboard themes (S10/S11 follow-up)
+- Description: add a Settings area to both the server and client applications. Include a Windows sign-in autostart toggle for each app, coordinated with the installer/autostart work in BL-012, and a light/dark theme switch for both dashboards. Store the theme choice in browser `localStorage`, so it survives page reloads without adding server-side theme state.
+- Done criteria: both dashboards expose the agreed settings; light/dark choice persists after reload in the same browser origin; autostart toggles reliably enable and disable the intended app on Windows 10/11 without duplicate startup entries; UI reports the actual startup state.
+- Related files: `docs/GUI-DESIGN.md`, `crates/rusty-server/src/admin_api.rs`, `crates/rusty-client/src/control_api.rs`, `crates/rusty-server/admin-ui/`, `crates/rusty-client/client-ui/`, `installer/**`.
+- Status history: 2026-12-29: PROPOSED after human request; not promoted to READY.
+- Open decisions: how client tray autostart relates to the Windows Service startup; which additional settings belong in the shared Settings area. Do not silently add settings beyond the approved list.
 
