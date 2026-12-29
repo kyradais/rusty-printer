@@ -3,6 +3,11 @@
 Short format. Newest first. Decisions are never deleted, only marked `SUPERSEDED by D-xxx`.
 The technical reasoning lives in `docs/DECISIONS.md`; this file records the agent-facing decisions.
 
+## D-011 Separate GUI launchers; keep the CLI binaries
+- Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
+- Decision: add console-free Windows GUI launchers for the server and client desktop experiences. Preserve the existing console CLI binaries; keep the client Windows Service separate.
+- Impact: BL-015/S11a builds the launchers. S11 installer/autostart will use them for desktop startup.
+
 ## D-004 The client intake path is Plan C: the local file drop (ACTIVE)
 - Date: 2026-12-16 | By: human + agent | Status: **ACTIVE** — signed off by the human on 2026-12-16
 - Context: S02 is stuck. The IPP Class Driver can only send a job through the IPP port monitor

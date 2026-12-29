@@ -4,6 +4,15 @@ Technical decisions for rusty-printer. Newest first. Never deleted — supersede
 marked `SUPERSEDED by D-xxx`. The BLUEPRINT §4 table is the source; this file records the
 reasoning and the answers the human gave.
 
+## D-011 Separate GUI launchers; keep the CLI binaries
+- Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
+- Context: opening the existing console binaries for the desktop experience leaves a CMD window attached to the long-running server/client process. Closing that shell can stop the app.
+- Decision: add separate Windows GUI-subsystem launcher binaries for the server and client desktop experiences. They start the existing console binaries without a console and redirect output to the application's log. A native Windows error dialog reports launch failures. Keep the existing binaries as console CLIs. Keep the client Windows Service separate.
+- Rejected alternatives:
+  - Change the existing binaries to GUI subsystem — their CLI commands would lose normal console output.
+  - Hide the console only through installer launch settings — direct launches would still show a console and the process would remain tied to that shell.
+- Impact: BL-015/S11a adds the two launcher binaries. `windows-sys` is used on Windows for the launch-failure dialog (the client already depends on it; the server adds a target-specific use). S11 packaging/autostart will use the launchers for desktop startup.
+
 ## D-010 The PIN is per profile, and the dashboard is plain HTML in the binary
 - Date: 2026-12-28 | By: Hermes Agent | Status: ACTIVE
 - Context: the human asked for a dashboard of the server and of the client, with a tray, and

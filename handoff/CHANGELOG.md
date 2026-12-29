@@ -2,6 +2,18 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-015 disetujui: launcher GUI Windows terpisah
+
+Atas persetujuan human, langkah S11a menambahkan launcher GUI khusus untuk server dan client
+agar pengalaman desktop tidak terikat pada jendela CMD. Binary CLI tetap console, service client
+tetap terpisah, dan installer/autostart tetap di S11.
+
+Kedua launcher sekarang meluncurkan binary desktop yang sudah ada dengan `CREATE_NO_WINDOW`,
+mengarahkan stdout/stderr ke log aplikasi, dan menampilkan dialog Windows jika peluncuran gagal.
+`cargo build --workspace`, `cargo test --workspace`, dan cross-check Windows GNU lulus. Uji
+perilaku di Windows 10/11 masih menunggu; format/Clippy workspace memiliki kegagalan lama di
+file di luar langkah ini, dan check MSVC terhalang karena `lib.exe` tidak tersedia.
+
 ### Sisa artefak uji `a.*`, `b.*`, dan `c.*` dibersihkan
 
 Delapan file root dari percobaan capture exit code dan output—`a.code`, `a.err`, `a.out`,

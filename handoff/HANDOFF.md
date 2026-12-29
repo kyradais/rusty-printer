@@ -4,12 +4,19 @@
 
 - Last updated: 2026-12-29 by Copilot SDK
 - Branch: `main` | Last commit: see `git log -1`
-- Build/test state: green — `cargo build --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (277 tests green), and the cross build for `x86_64-pc-windows-gnu` of `rusty-cli`, `rusty-server` and `rusty-client`, with the clippy of the same target clean too
+- Build/test state: `cargo build --workspace`, `cargo test --workspace`, and `cargo check --workspace --target x86_64-pc-windows-gnu` pass. Workspace format check fails on existing formatting in files outside BL-015; workspace Clippy fails on 4 existing warnings in `rusty-server` (`clone_on_copy` and `too_many_arguments`). MSVC cross-check is blocked because `lib.exe` is unavailable on this host. Manual GUI launch tests on Win10/11 are still pending.
 
 ## In progress
 
-**S07 (BL-008 — the client service: the spool watcher + the printer install) is written and
-green. The acceptance on a real Windows is still open.**
+**S11a (BL-015 — console-free GUI launchers) is implemented and waiting for manual testing.**
+The two GUI-subsystem binaries launch the existing server/client desktop binaries with
+`CREATE_NO_WINDOW` and redirect output to the app log. The console CLI binaries and the
+client Windows Service remain unchanged. Linux build/tests and the Windows GNU cross-check
+pass; launch/close behavior still needs real Windows 10/11 runs. S11 installer/autostart is
+still a later step.
+
+The earlier S07, S09 and S10 implementations are present. Their detailed notes below are
+historical handoff evidence; the active task is S11a.
 
 - `crates/rusty-client/src/{spool_watcher,service,uploader,installer,installed,windows_service,commands_s07}.rs`.
 - The command line of BLUEPRINT §5.6: `install-profile <server> <profile> --name "..."`,

@@ -23,6 +23,10 @@ path = "src/main.rs"
 name = "spike_c"
 path = "src/bin/spike_c.rs"
 
+[[bin]]
+name = "rusty-client-gui"
+path = "src/bin/rusty-client-gui.rs"
+
 [dependencies]
 # The feature `json` is asked for here, and not left to the other crates of the workspace.
 # Without it, building this crate on its own stops with an error about `Json`.
@@ -41,7 +45,7 @@ rustls-pki-types = "1"
 rusty-tray = { version = "0.1.0", path = "../rusty-tray" }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Services"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Services", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 tempfile = "3"
