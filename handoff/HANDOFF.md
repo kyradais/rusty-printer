@@ -16,6 +16,10 @@ and their companion binaries. Linux build/tests and the Windows GNU cross-check 
 launch/close behavior still needs real Windows 10/11 runs. S11 installer/autostart is still a
 later step.
 
+The human asked to make tray Exit semantics explicit in the feature list. This is now stated in
+`handoff/SCOPE.md` and the BL-010/BL-011 titles: server Exit stops the running server process;
+client Exit stops the client application. Closing the dashboard is not Exit.
+
 Portable release packages were rebuilt and ZIP-validated:
 - Release version: `0.2.0`.
 - `/home/ubuntu/azalea-projects/rusty-printer-server.zip` (14,024,091 bytes), SHA-256

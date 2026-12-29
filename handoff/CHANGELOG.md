@@ -2,6 +2,12 @@
 
 Newest first. One entry per meaningful change.
 
+### Exit tray server/client ditegaskan dalam scope dan daftar
+
+Scope dan judul backlog BL-010/BL-011 kini menegaskan aksi Exit pada kedua tray: Exit server
+menghentikan proses server yang berjalan, dan Exit client menghentikan aplikasi client. Ini
+berbeda dari menutup dashboard; rancangan aksi Exit sudah ada di S09/S10 dan implementasi tray.
+
 ### BL-015: launcher GUI Windows, ZIP portable, dan rilis v0.2.0
 
 Atas persetujuan human, langkah S11a menambahkan launcher GUI khusus untuk server dan client
