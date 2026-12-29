@@ -514,19 +514,95 @@ pub fn remove(_printer_name: &str, _port_path: &str) -> Result<(), InstallError>
 #[cfg(windows)]
 pub fn open_properties(printer_name: &str) -> Result<(), InstallError> {
     check_printer_name(printer_name)?;
+
     // The window of the properties is the one of Windows, and it is opened by the print
-    // system of Windows itself. `printui.dll` is the door to it.
-    let child = Command::new("rundll32.exe")
-        .args([
-            "printui.dll,PrintUIEntry",
-            "/S",
-            "-n",
-            printer_name,
-        ])
-        .spawn()
-        .map_err(|e| InstallError::Run(format!("rundll32.exe cannot be run: {e}")))?;
-    // The window lives its own life, so the handle is let go of it at once.
-    drop(child);
+    // system of Windows itself.
+    //
+    // There are two doors to it, and the first one is tried first:
+    //
+    // 1. The method of the printer itself: `Win32_Printer.OpenProperties`. This is the
+    //    way Microsoft says the window of the properties of a printer is opened, and it
+    //    opens exactly one window, for exactly that printer.
+    // 2. `printui.dll,PrintUIEntry`. The base parameter of the properties of a printer is
+    //    `/p`, and the modification parameter with the name of the printer is `/n`. The
+    //    name goes right behind the `/n`, with no space and no colon.
+    //
+    // Before, the flags were `/S` and `-n`. `/S` is the flag of the *server*, so Windows
+    // was asked for the properties of a server that is not there, and `-n` is not a flag of
+    // the program at all. So Windows answered "The Argument are Invalid", and no window
+    // came up at all.
+    //
+    // The first door is used in the background, because it waits for the window to be
+    // closed, and the person has to be able to use the dashboard while the window is open.
+    // The second door is used when the first one did not work.
+    let name = printer_name.to_string();
+    let mut opened = false;
+
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\n$p = Get-CimInstance Win32_Printer -Filter \"Name='{}'\" -ErrorAction Stop\nif (-not $p) {{ throw 'the printer is not on this machine' }}\nInvoke-CimMethod -InputObject $p -MethodName OpenProperties | Out-Null",
+        name.replace('\'', "''")
+    );
+
+    let handle = std::thread::spawn(move || {
+        Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-STA",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                &script,
+            ])
+            .output()
+    });
+
+    // The method of the printer blocks until the window of the properties is closed. So
+    // the thread that runs it is still alive while the window is open, and that is the
+    // sign that the window came up.
+    //
+    // The thread is given a moment to end on its own. A thread that ends right away has
+    // failed: the printer is not there, or the method refused. Only then is the other door
+    // used, so two windows never come up at the same time.
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    if handle.is_finished() {
+        match handle.join() {
+            Ok(Ok(output)) => {
+                if output.status.success() {
+                    opened = true;
+                } else {
+                    let why = String::from_utf8_lossy(&output.stderr);
+                    rusty_proto::runlog::line(&format!(
+                        "the window of the properties of '{name}' did not open: {}",
+                        why.trim()
+                    ));
+                }
+            }
+            Ok(Err(error)) => {
+                rusty_proto::runlog::line(&format!(
+                    "the window of the properties of '{name}' did not open: {error}"
+                ));
+            }
+            Err(_) => {}
+        }
+    } else {
+        // The method is still running, so the window of the properties is open.
+        opened = true;
+    }
+
+    if !opened {
+        // The second door: the properties of the printer by the tool of the print system.
+        let child = Command::new("rundll32.exe")
+            .args([
+                "printui.dll,PrintUIEntry",
+                "/p",
+                &format!("/n{}", printer_name),
+            ])
+            .spawn()
+            .map_err(|e| InstallError::Run(format!("rundll32.exe cannot be run: {e}")))?;
+        // The window lives its own life, so the handle is let go of it at once.
+        drop(child);
+    }
+
     Ok(())
 }
 

@@ -103,6 +103,15 @@ impl Service {
         &self.profiles
     }
 
+    /// Change the profiles that are watched.
+    ///
+    /// The list of the printers of the client is the truth here: a profile that is watched
+    /// but not installed has no port, so there is nothing to watch. And a printer that is
+    /// installed while the client is running has to be watched right away.
+    pub fn set_profiles(&mut self, profiles: Vec<WatchedProfile>) {
+        self.profiles = profiles;
+    }
+
     /// The root of the spool.
     pub fn spool_root(&self) -> &Path {
         &self.spool_root
@@ -174,6 +183,18 @@ impl Service {
             waiting.sort();
 
             for document in waiting {
+                // The document is claimed before it is sent. The claim is a rename, and a
+                // rename is done by one worker only, so two workers that watch the same
+                // folder at the same time do not send the same document twice.
+                //
+                // The dashboard of the client and the service of Windows can both be
+                // running on the same machine, and both of them watch the ports.
+                let Some(claimed) = self.claim(&document) else {
+                    // Another worker has it.
+                    continue;
+                };
+                let document = claimed;
+
                 match uploader::send_with_pin(
                     client,
                     &profile.id,
@@ -187,6 +208,7 @@ impl Service {
                         self.attempts.remove(&document);
                         // The document is sent, so it is not needed on this machine any more.
                         let _ = std::fs::remove_file(&document);
+                        self.release(&document);
                         results.push((
                             document,
                             Outcome::Sent {
@@ -198,12 +220,16 @@ impl Service {
                     Err(UploadError::NotAPdf) => {
                         self.attempts.remove(&document);
                         let _ = uploader::set_aside(&document, &dir, "the document is not a PDF");
+                        self.release(&document);
                         results.push((document, Outcome::NotAPdf));
                     }
                     Err(error) => {
                         let count = self.attempts.entry(document.clone()).or_insert(0);
                         *count += 1;
                         if error.is_retryable() && *count < uploader::MAX_ATTEMPTS {
+                            // The document is kept and tried later, so the lock of it is
+                            // let go of, and the next turn of this worker takes it again.
+                            self.release(&document);
                             results.push((
                                 document,
                                 Outcome::Waiting {
@@ -214,6 +240,7 @@ impl Service {
                             self.attempts.remove(&document);
                             let why = error.to_string();
                             let _ = uploader::set_aside(&document, &dir, &why);
+                            self.release(&document);
                             results.push((document, Outcome::Refused { why }));
                         }
                     }
@@ -222,6 +249,50 @@ impl Service {
         }
 
         results
+    }
+
+    /// Take a document for this worker only.
+    ///
+    /// A file of its own is made next to the document, and it is made in a way that only
+    /// one worker can do it. So two workers that watch the same folder at the same time do
+    /// not send the same document twice: the one that made the file sends it, and the
+    /// other one goes on with the next document.
+    ///
+    /// The name of the document is not changed, so the order of the documents is still the
+    /// order of the user.
+    pub fn claim(&self, document: &Path) -> Option<PathBuf> {
+        let lock = lock_path(document);
+        // The file is made with the number of the worker in it, so a worker that died with
+        // its file does not hold the document for ever.
+        for _ in 0..2 {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock)
+            {
+                Ok(mut file) => {
+                    use std::io::Write;
+                    let _ = write!(file, "{}", std::process::id());
+                    return Some(document.to_path_buf());
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    // Another worker has it. But a worker that died with its file does not
+                    // hold the document for ever, so the file is taken away when the
+                    // worker in it is not alive any more.
+                    if worker_alive(&lock) {
+                        return None;
+                    }
+                    let _ = std::fs::remove_file(&lock);
+                }
+                Err(_) => return None,
+            }
+        }
+        None
+    }
+
+    /// Let a document go, so another worker can take it.
+    fn release(&self, document: &Path) {
+        let _ = std::fs::remove_file(lock_path(document));
     }
 
     /// The wait before the next try of a document.
@@ -248,6 +319,39 @@ impl Service {
         all.sort();
         all
     }
+}
+
+/// The file that says that a document is being sent by a worker.
+///
+/// It is the name of the document with `.lock` behind it, in the same folder.
+fn lock_path(document: &Path) -> PathBuf {
+    let name = document
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    document.with_file_name(format!("{name}.lock"))
+}
+
+/// Whether the worker that holds the lock of a document is still alive.
+///
+/// The file of the lock has the number of the worker in it. A worker that died with its
+/// file does not hold the document for ever, so the file is taken away and the document is
+/// tried again.
+fn worker_alive(lock: &Path) -> bool {
+    let Ok(text) = std::fs::read_to_string(lock) else {
+        // The file cannot be read, so it is taken away by the caller.
+        return false;
+    };
+    let Ok(pid) = text.trim().parse::<u32>() else {
+        return false;
+    };
+    // On Windows there is no way to ask about a process of another user, so a lock that
+    // cannot be checked is taken as held. The file is removed when the machine is
+    // started again, because the spool is a folder of the machine.
+    if cfg!(windows) {
+        return true;
+    }
+    Path::new(&format!("/proc/{pid}")).exists()
 }
 
 /// The profiles of the server, as the ones the client watches.

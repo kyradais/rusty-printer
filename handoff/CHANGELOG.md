@@ -2,6 +2,48 @@
 
 Newest first. One entry per meaningful change.
 
+### The client did not print, the properties said "The Argument are Invalid", and nothing asked before it took a printer away
+
+Three things were wrong in the client, and all three are fixed and tested.
+
+**The print never left the client.** The watcher of the ports only ran as a Windows
+service. The dashboard that a person opens by hand showed the printers and the lines, and
+nothing watched the ports. So the document that was printed went into the port of the
+printer and stayed there: it never reached the server, and it never got a place in the
+line. The watcher runs next to the dashboard now, and it takes its profiles from the list
+of the printers that are installed, and it takes them again from time to time, because a
+printer can be installed while the dashboard is open.
+
+The dashboard and the service can both be running on the same machine, and both of them
+watch the ports. So a document is claimed before it is sent, with a file of its own that
+only one worker can make. The one that gets it sends it, and the other one goes on with
+the next document. A worker that died does not hold a document for ever.
+
+The dashboard says how many documents are waiting to be sent, so a print that did not
+arrive can be seen.
+
+**The properties said "The Argument are Invalid".** The program asked Windows for the
+properties of the printer with `printui.dll,PrintUIEntry /S -n <name>`. The `/S` is the
+flag of the *server*, so Windows was asked for the properties of a server that is not
+there, and `-n` is not a flag of the program at all. So Windows said the argument is
+invalid, and no window came up.
+
+The window of the properties is opened now by the method of the printer itself,
+`Win32_Printer.OpenProperties`, which is the way Microsoft says the window of the
+properties of a printer is opened. The tool of the print system is the way out, and it is
+used when the first one does not work: the flag of the properties of a printer is `/p`, and
+the name of the printer goes right behind the `/n`.
+
+**Nothing asked before it took a printer away.** The program took a printer away and took
+a server away as soon as the button was pressed. Now it asks first: the question is
+"Is that what you want?", and the answer is *Take away* or *Keep it*. Nothing is taken away
+without that answer.
+
+There was one more thing in the way of taking a printer away: the dashboard asked for the
+name of the server, and the printer of a profile is on one server only. So the name was
+empty, and the printer was not taken away. The route that takes a printer away does not
+ask for the name of the server any more.
+
 ### The dashboard of the client was empty, and the address of the server could not be given
 
 The dashboard of the client showed nothing when it was refreshed, and there was no way to

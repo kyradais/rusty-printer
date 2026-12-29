@@ -6,7 +6,7 @@
 // The number is changed when the shell of the page changes, so the old shell is thrown
 // away and the new one is used. Without that, a person keeps looking at the old page and
 // thinks the program does not do anything.
-const CACHE = 'rusty-client-shell-v2';
+const CACHE = "rusty-client-shell-v3";
 const SHELL = ['/', '/style.css', '/app.js', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {

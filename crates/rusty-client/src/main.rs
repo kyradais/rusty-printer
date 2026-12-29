@@ -198,10 +198,23 @@ async fn dashboard(args: &[String]) -> Result<(), String> {
     rusty_proto::runlog::line("the client starts. the dashboard is coming up");
 
     let state = Arc::new(rusty_client::control_api::ControlState::new(
+        config_path.clone(),
+        spool_root.clone(),
+        installed_path.clone(),
+    ));
+
+    // The watcher of the print runs next to the dashboard, so the program works without
+    // the service of Windows. Before, the dashboard only showed things and nothing
+    // watched the ports, so a document that was printed stayed in the spool of the
+    // profile and never reached the server.
+    let watcher = Arc::new(rusty_client::print_watcher::PrintWatcher::new(
         config_path,
         spool_root,
         installed_path,
     ));
+    tokio::spawn(async move {
+        watcher.run().await;
+    });
 
     let router = rusty_client::control_api::router(Arc::clone(&state));
 

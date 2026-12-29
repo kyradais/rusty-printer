@@ -52,7 +52,19 @@ The dashboard is on `http://127.0.0.1:47641/`. The dashboard of the client:
 - installs a profile as a printer of Windows, named `[IP]-[ProfileName]-Rusty`,
 - takes a profile away, and the printer of it goes away with it,
 - opens the settings of the printer of a profile: the quality, the gray, the two sides and
-  the rest of what Windows has.
+  the rest of what Windows has,
+- says how many documents are waiting to be sent to the server, so a print that did not
+  arrive can be seen.
+
+**The program watches the printers while the dashboard is open.** The document that is
+printed goes to the port of the printer, and the program takes it from there and sends it
+to the server. So the program has to be running. It is enough to leave the dashboard open,
+or to put the icon of the corner of the screen in the folder of the programs that start
+with Windows.
+
+**Taking a printer away asks first.** The program asks "Is that what you want?" before it
+takes a printer or a server away, and the answer is *Take away* or *Keep it*. Nothing is
+taken away without that answer.
 
 A profile that is turned off on the server is still found and still shown, and it cannot be
 installed. When the admin of the server turns it on, it can be installed, and it can be

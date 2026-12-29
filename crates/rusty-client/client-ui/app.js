@@ -108,6 +108,14 @@ async function loadServers() {
 
     const remove = el("button", "btn small danger", "Remove");
     remove.addEventListener("click", async () => {
+      // The server is taken out of the list, so the person is asked first.
+      const sure = await confirmDialog(
+        "Take the server away",
+        `The server '${server.name}' is taken out of the list of this machine. The printers that were installed from it are left alone. Is that what you want?`,
+        "Take away"
+      );
+      if (!sure) return;
+
       try {
         await call(`/servers/${encodeURIComponent(server.name)}`, { method: "DELETE" });
         toast(`The server '${server.name}' is gone.`, "ok");
@@ -232,6 +240,16 @@ async function doInstall(server, profile, pin) {
 }
 
 async function uninstall(server, profile) {
+  // The printer is taken away for good, so the person is asked first. The question is
+  // asked in the window of the program, and not with the window of the browser, because
+  // the window of the browser says the name of the page and not the name of the printer.
+  const sure = await confirmDialog(
+    "Take the printer away",
+    `The printer of '${profile.name}' is taken away. The documents that are waiting for it are left alone. Is that what you want?`,
+    "Take away"
+  );
+  if (!sure) return;
+
   try {
     await call(
       `/profiles/${encodeURIComponent(server)}/${encodeURIComponent(profile.id)}/remove`,
@@ -268,8 +286,15 @@ async function loadInstalled() {
 
   for (const printer of state.installed) {
     const card = el("div", "card");
+    card.dataset.profileId = printer.profile_id;
     card.appendChild(el("h3", null, printer.profile_name));
     card.appendChild(el("div", "printer", printer.printer_name));
+
+    // The line of the documents that are waiting here to be sent. It stays out of the way
+    // until there is something to say.
+    const waitingLine = el("div", "waiting-line");
+    waitingLine.hidden = true;
+    card.appendChild(waitingLine);
 
     const tags = el("div", "tags");
     tags.appendChild(el("span", "tag ok", "installed"));
@@ -300,26 +325,23 @@ async function loadInstalled() {
 
     const remove = el("button", "btn small danger", "Uninstall");
     remove.addEventListener("click", async () => {
+      // The printer is taken away for good, so the person is asked first.
+      const sure = await confirmDialog(
+        "Take the printer away",
+        `The printer '${printer.printer_name}' is taken away. The documents that are waiting for it are left alone. Is that what you want?`,
+        "Take away"
+      );
+      if (!sure) return;
+
       try {
-        await call(
-          `/profiles/${encodeURIComponent("")}/${encodeURIComponent(printer.profile_id)}/remove`,
-          { method: "POST" }
-        );
+        // The route does not ask for the name of the server: a printer that is installed
+        // belongs to one profile, and the profile is enough to find it.
+        await call(`/installed/${encodeURIComponent(printer.profile_id)}/remove`, {
+          method: "POST",
+        });
+        toast(`The printer '${printer.printer_name}' is taken away.`, "ok");
+        await refresh();
       } catch (e) {
-        // The route wants the name of the server too, so the servers are looked at.
-        for (const server of state.servers) {
-          try {
-            await call(
-              `/profiles/${encodeURIComponent(server.name)}/${encodeURIComponent(printer.profile_id)}/remove`,
-              { method: "POST" }
-            );
-            toast(`The printer '${printer.printer_name}' is taken away.`, "ok");
-            await refresh();
-            return;
-          } catch (e2) {
-            // The next server is tried.
-          }
-        }
         toast("The printer cannot be taken away.", "bad");
       }
     });
@@ -356,14 +378,33 @@ async function loadQueue(profileId, line, card) {
 // The modal
 // ---------------------------------------------------------------------------
 
-function openModal(title, text, withPin, onOk) {
-  state.modal = { onOk };
+// The window of the program.
+//
+// There is one window, and it does two things: it asks for a PIN, and it asks a question.
+// Which one it is, is said by `state.modal.mode`.
+//
+// The handlers are bound once, when the page comes up. They are not bound again for every
+// question, because a button that has a handler from before and a handler from now fires
+// twice, and the person uninstalls a printer that was already gone.
+
+function showModal(mode, title, text, options = {}) {
+  state.modal = {
+    mode,
+    onOk: options.onOk || null,
+    resolve: options.resolve || null,
+  };
   document.getElementById("modal-title").textContent = title;
   document.getElementById("modal-text").textContent = text;
-  document.getElementById("modal-pin-field").hidden = !withPin;
+  document.getElementById("modal-pin-field").hidden = mode !== "pin";
   document.getElementById("modal-pin").value = "";
+  document.getElementById("modal-ok").textContent = options.okLabel || "Install";
+  document.getElementById("modal-cancel").textContent = options.cancelLabel || "Cancel";
   document.getElementById("modal-back").hidden = false;
-  if (withPin) document.getElementById("modal-pin").focus();
+  if (mode === "pin") {
+    document.getElementById("modal-pin").focus();
+  } else {
+    document.getElementById("modal-ok").focus();
+  }
 }
 
 function closeModal() {
@@ -371,27 +412,96 @@ function closeModal() {
   state.modal = null;
 }
 
-document.getElementById("modal-cancel").addEventListener("click", closeModal);
+// Ask for the PIN of a profile, and call back with it.
+function openModal(title, text, withPin, onOk) {
+  showModal("pin", title, text, { onOk });
+}
+
+// A question with a yes and a no.
+//
+// The answer is a promise, and it is true when the person says yes. The person can also
+// walk away by clicking outside of the window, and then the answer is no.
+function confirmDialog(title, text, okLabel) {
+  return new Promise((resolve) => {
+    showModal("confirm", title, text, {
+      okLabel,
+      cancelLabel: "Keep it",
+      resolve,
+    });
+  });
+}
+
+document.getElementById("modal-cancel").addEventListener("click", () => {
+  const modal = state.modal;
+  closeModal();
+  if (modal && modal.mode === "confirm" && modal.resolve) {
+    modal.resolve(false);
+  }
+});
 document.getElementById("modal-back").addEventListener("click", (event) => {
-  if (event.target.id === "modal-back") closeModal();
+  if (event.target.id !== "modal-back") return;
+  const modal = state.modal;
+  closeModal();
+  if (modal && modal.mode === "confirm" && modal.resolve) {
+    modal.resolve(false);
+  }
 });
 document.getElementById("modal-ok").addEventListener("click", async () => {
-  if (!state.modal) return;
+  const modal = state.modal;
+  if (!modal) return;
+  if (modal.mode === "confirm") {
+    closeModal();
+    if (modal.resolve) modal.resolve(true);
+    return;
+  }
   const pin = document.getElementById("modal-pin").value;
-  const callback = state.modal.onOk;
+  const callback = modal.onOk;
   closeModal();
-  await callback(pin);
+  if (callback) await callback(pin);
 });
 
 // ---------------------------------------------------------------------------
 // The start
 // ---------------------------------------------------------------------------
 
+// The documents that are waiting to be sent to the servers.
+//
+// The person wants to know that a document that was printed is on its way, and not lost.
+async function loadWaiting() {
+  let body;
+  try {
+    body = await call("/waiting");
+  } catch (e) {
+    return;
+  }
+  const waiting = body.waiting || [];
+  for (const item of waiting) {
+    const card = findPrinterCard(item.profile_id);
+    if (!card) continue;
+    const line = card.querySelector(".waiting-line");
+    if (!line) continue;
+    line.hidden = false;
+    line.className = "waiting-line warn";
+    line.textContent =
+      `${item.waiting} document(s) are waiting here to be sent to the server`;
+  }
+}
+
+// The card of an installed printer, found by the profile it belongs to.
+function findPrinterCard(profileId) {
+  const cards = document.querySelectorAll("#installed .card");
+  for (const card of cards) {
+    if (card.dataset.profileId === profileId) return card;
+  }
+  return null;
+}
+
 async function refresh() {
   // Every part is called on its own, and every part has its own answer. When one of them
   // fails, the others still show what they have, and the part that failed says what is
   // wrong. Before, one failure stopped everything, and the page looked empty.
   await Promise.all([loadSystem(), loadServers(), loadInstalled()]);
+  await loadWaiting();
 }
 
 document.getElementById("btn-refresh").addEventListener("click", refresh);

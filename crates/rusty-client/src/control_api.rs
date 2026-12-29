@@ -120,7 +120,9 @@ pub fn router(state: Arc<ControlState>) -> Router {
         .route("/control/api/servers/scan", post(scan_server))
         .route("/control/api/profiles/{server}/{profile_id}/install", post(install_profile))
         .route("/control/api/profiles/{server}/{profile_id}/remove", post(remove_profile))
+        .route("/control/api/installed/{profile_id}/remove", post(remove_installed))
         .route("/control/api/installed", get(list_installed))
+        .route("/control/api/waiting", get(list_waiting))
         .route("/control/api/installed/{profile_id}/properties", post(open_properties))
         .route("/control/api/installed/{profile_id}/queue", get(installed_queue))
         .with_state(state)
@@ -680,6 +682,19 @@ pub struct InstallBody {
     pub pin: String,
 }
 
+/// Take the printer of an installed profile away.
+///
+/// The name of the server is not needed here: the profile of a printer that is installed is
+/// on one server only, and the printer is found by the identity of the profile. The route
+/// without a server in it is here because the dashboard knows the printer and not the
+/// server, and a route that wants a server that is not known does not work.
+async fn remove_installed(
+    State(state): State<Arc<ControlState>>,
+    AxumPath(profile_id): AxumPath<String>,
+) -> Response {
+    remove_profile_inner(state, &profile_id).await
+}
+
 /// Take the printer of a profile away.
 ///
 /// The printer and its port are taken away by their exact name and their exact path, so the
@@ -688,6 +703,12 @@ async fn remove_profile(
     State(state): State<Arc<ControlState>>,
     AxumPath((_server, profile_id)): AxumPath<(String, String)>,
 ) -> Response {
+    remove_profile_inner(state, &profile_id).await
+}
+
+/// The work of taking the printer of a profile away.
+async fn remove_profile_inner(state: Arc<ControlState>, profile_id: &str) -> Response {
+    let profile_id = profile_id.to_string();
     let mut list = installed::load(&state.installed_path).unwrap_or_default();
     let Some(entry) = list.of_profile(&profile_id).cloned() else {
         return fail(
@@ -716,6 +737,40 @@ async fn remove_profile(
     let _ = state.write_config(&config);
 
     Json(serde_json::json!({ "removed": profile_id })).into_response()
+}
+
+/// The documents that are waiting to be sent to the servers.
+///
+/// The person wants to know that a document that was printed is on its way, and not
+/// lost. The watcher takes the document out of the port and puts it in the folder of the
+/// profile, and it stays there until the server has it.
+async fn list_waiting(State(state): State<Arc<ControlState>>) -> Response {
+    let list = installed::load(&state.installed_path).unwrap_or_default();
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    for entry in &list.printers {
+        let dir = crate::spool::profile_dir(&state.spool_root, &entry.profile_id);
+        let mut documents: Vec<String> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for file in entries.flatten() {
+                let name = file.file_name().to_string_lossy().to_string();
+                if name.starts_with("job-") && name.ends_with(".pdf") {
+                    documents.push(name);
+                }
+            }
+        }
+        documents.sort();
+        if documents.is_empty() {
+            continue;
+        }
+        out.push(serde_json::json!({
+            "profile_id": entry.profile_id,
+            "profile_name": entry.profile_name,
+            "printer_name": entry.printer_name,
+            "waiting": documents.len(),
+            "documents": documents,
+        }));
+    }
+    Json(serde_json::json!({ "waiting": out })).into_response()
 }
 
 /// The printers that are installed on this machine.

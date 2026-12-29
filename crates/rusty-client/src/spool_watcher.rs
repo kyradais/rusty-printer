@@ -104,6 +104,16 @@ impl WatcherLoop {
     pub fn waiting_documents(&self) -> Vec<PathBuf> {
         self.service.waiting_documents()
     }
+
+    /// Change the profiles that are watched.
+    ///
+    /// The profiles of a server come and go: a profile is made while the client is running,
+    /// and a server can be taken away. So the list of the watched profiles is brought up to
+    /// date from time to time, and the printers that were installed are the ones that are
+    /// watched.
+    pub fn set_profiles(&mut self, profiles: Vec<WatchedProfile>) {
+        self.service.set_profiles(profiles);
+    }
 }
 
 #[cfg(test)]

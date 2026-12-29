@@ -14,6 +14,7 @@
 //! - [`uploader`]: the sending of the documents to the server.
 //! - [`service`]: the watcher and the uploader, working together.
 //! - [`spool_watcher`]: the loop that watches the ports and sends the documents.
+//! - [`print_watcher`]: the same loop, running next to the dashboard.
 //! - [`installed`]: the list of the printers that are on this machine.
 //! - [`windows_service`]: the service of Windows that watches the ports.
 //! - [`commands_s07`]: the commands of the service.
@@ -29,6 +30,7 @@ pub mod discovery;
 pub mod installed;
 pub mod installer;
 pub mod pairing;
+pub mod print_watcher;
 pub mod service;
 pub mod spool;
 pub mod spool_watcher;
