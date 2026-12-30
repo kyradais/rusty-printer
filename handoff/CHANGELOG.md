@@ -2,6 +2,18 @@
 
 Newest first. One entry per meaningful change.
 
+### v0.3.0 disiapkan untuk rilis: Properties client dan menu tray Windows
+
+Versi workspace dinaikkan menjadi `0.3.0`. Rilis ini memuat Properties cetak per profil Client
+beserta kompatibilitas opsi lama, dan perbaikan message pump untuk context menu tray Windows
+Client maupun Server. Binary Windows GNU release dibangun; ZIP Server dan Client diverifikasi
+isi, CRC, dan kecocokan binary-nya. Uji tray manual di Windows 10/11 masih belum dilakukan.
+
+- `rusty-printer-server.zip`: 14.021.494 byte, SHA-256
+  `e56250427473f4cca8123d285108f7ea169afef5922c25770f1eac38335b04ea`
+- `rusty-printer-client.zip`: 2.315.125 byte, SHA-256
+  `7d0da883c18686ee7c36f6ed3fd1bee52f5e16bcd0ac2621e36609f07dfd1909`
+
 ### BL-018/S10c: message pump native tray ditambahkan
 
 Human melaporkan icon tray tampil tetapi klik kanan tidak membuka menu. Pemeriksaan source

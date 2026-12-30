@@ -28,7 +28,7 @@ name = "rusty-server-gui"
 path = "src/bin/rusty-server-gui.rs"
 
 [dependencies]
-rusty-proto = { version = "0.2.0", path = "../rusty-proto" }
+rusty-proto = { version = "0.3.0", path = "../rusty-proto" }
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 axum = { version = "0.8", features = ["macros"] }
@@ -45,7 +45,7 @@ base64 = "0.22"
 hex = "0.4"
 toml = { version = "0.9", features = ["serde"] }
 getifaddrs = "0.6"
-rusty-tray = { version = "0.2.0", path = "../rusty-tray" }
+rusty-tray = { version = "0.3.0", path = "../rusty-tray" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

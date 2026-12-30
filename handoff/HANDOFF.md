@@ -4,7 +4,7 @@
 
 - Last updated: 2026-12-30 by Copilot SDK
 - Branch: `main` | Last commit: see `git log -1`
-- Build/test state: `cargo test --workspace`, Windows GNU release build, `cargo fmt -p rusty-tray -- --check`, and Windows-target Clippy for `rusty-tray` pass. Full-workspace format check reports pre-existing formatting outside `rusty-tray`; full-workspace Clippy reports existing `clone_on_copy`/`too_many_arguments` in `rusty-server` and `map_clone`/`needless_borrow` in `rusty-client`. Windows manual tray/UI and print tests remain pending.
+- Build/test state: v0.3.0 Windows GNU release build, `cargo test --workspace`, `cargo fmt -p rusty-tray -- --check`, and Windows-target Clippy for `rusty-tray` pass. Full-workspace format check reports pre-existing formatting outside `rusty-tray`; full-workspace Clippy reports existing `clone_on_copy`/`too_many_arguments` in `rusty-server` and `map_clone`/`needless_borrow` in `rusty-client`. Windows manual tray/UI and print tests remain pending.
 
 ## In progress
 
@@ -44,15 +44,13 @@ for Windows autostart and a light/dark theme persisted in browser `localStorage`
 between client tray autostart and Windows Service startup, plus any additional settings, remains
 open for a later decision.
 
-Local Windows GNU test packages were rebuilt from the tray fix and ZIP-validated; they have not
-been uploaded to the published GitHub release:
-- `/home/ubuntu/azalea-projects/rusty-printer-server.zip` (14,021,465 bytes), SHA-256
-  `f85377715c4449023077dcb806345e7018d7e40b27ba4381cc996d30524e41aa`.
-- `/home/ubuntu/azalea-projects/rusty-printer-client.zip` (2,314,873 bytes), SHA-256
-  `34f889975495fb5373c3a43b412ca653cb24fd0bdb3a80442b637bc4e8e1c657`.
-- The published GitHub release remains `v0.2.0`:
-  `https://github.com/kyradais/rusty-printer/releases/tag/v0.2.0`.
-- GitHub release `v0.2.0` is published with both ZIP assets:
+Release v0.3.0 packages are built and validated; GitHub publication is the remaining release
+step:
+- `/home/ubuntu/azalea-projects/rusty-printer-server.zip` (14,021,494 bytes), SHA-256
+  `e56250427473f4cca8123d285108f7ea169afef5922c25770f1eac38335b04ea`.
+- `/home/ubuntu/azalea-projects/rusty-printer-client.zip` (2,315,125 bytes), SHA-256
+  `7d0da883c18686ee7c36f6ed3fd1bee52f5e16bcd0ac2621e36609f07dfd1909`.
+- The previously published GitHub release is `v0.2.0`:
   `https://github.com/kyradais/rusty-printer/releases/tag/v0.2.0`.
 
 The earlier S07, S09 and S10 implementations are present. Their detailed notes below are
