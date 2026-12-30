@@ -1552,6 +1552,7 @@ version = "0.2.0"
 dependencies = [
  "muda",
  "tray-icon",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

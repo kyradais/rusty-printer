@@ -3,6 +3,11 @@
 Short format. Newest first. Decisions are never deleted, only marked `SUPERSEDED by D-xxx`.
 The technical reasoning lives in `docs/DECISIONS.md`; this file records the agent-facing decisions.
 
+## D-013 Pump the native Windows tray window messages
+- Date: 2026-12-30 | By: Copilot SDK | Status: ACTIVE
+- Decision: run the Windows message pump on the tray-icon creation thread and attach an initial menu before the icon is shown. `rusty-tray` directly depends on the already-locked `windows-sys` API for this; no GUI framework is added.
+- Impact: BL-018/S10c fixes the shared tray event loop for both Server and Client. Manual Windows 10/11 menu/action tests remain required.
+
 ## D-012 Client-managed print Properties
 - Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
 - Decision: save managed options as defaults per installed client profile; open an in-app editor from the profile in the tray and the installed-printer card; retain Windows printer Properties as a separate fallback. Support only backend options verified by the server; expose odd/even page selection and leave quality unavailable under the current SumatraPDF CLI backend.

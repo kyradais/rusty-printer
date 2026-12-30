@@ -4,6 +4,13 @@ Technical decisions for rusty-printer. Newest first. Never deleted — supersede
 marked `SUPERSEDED by D-xxx`. The BLUEPRINT §4 table is the source; this file records the
 reasoning and the answers the human gave.
 
+## D-013 Pump the native Windows tray window messages
+- Date: 2026-12-30 | By: Copilot SDK | Status: ACTIVE
+- Context: the shared tray created a native Windows notification-area window, but its worker thread waited only on Rust channels. Windows therefore never dispatched the window messages that show the context menu and report menu selections.
+- Decision: pump Windows messages on the same thread that creates `tray-icon`; install an initial menu during icon construction. Keep processing menu refreshes and existing tray actions on that thread.
+- Rejected alternative: add a GUI framework/event loop solely for the tray, which is unnecessary for this hidden-window message pump.
+- Impact: `rusty-tray` directly uses the already-locked `windows-sys` API under `cfg(windows)` for `PeekMessageW`, `TranslateMessage`, and `DispatchMessageW`. Both Server and Client use the shared fix.
+
 ## D-012 Client-managed print Properties are persistent per-profile defaults
 - Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
 - Context: clicking a client tray profile currently opens the Windows printer Properties dialog. The user wants settings managed in Rusty Printer and sent to the server with each job.

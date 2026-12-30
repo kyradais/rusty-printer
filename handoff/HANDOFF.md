@@ -2,11 +2,18 @@
 
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
-- Last updated: 2026-12-29 by Copilot SDK
+- Last updated: 2026-12-30 by Copilot SDK
 - Branch: `main` | Last commit: see `git log -1`
-- Build/test state: `cargo build --workspace`, `cargo test --workspace`, and `cargo check --workspace --target x86_64-pc-windows-gnu` pass. Workspace format check and Clippy still report existing workspace issues; Clippy reports `clone_on_copy`/`too_many_arguments` in `rusty-server` and `map_clone`/`needless_borrow` in `rusty-client`. MSVC cross-check is blocked because `lib.exe` is unavailable on this host. Manual desktop UI and print tests on Win10/11 are still pending.
+- Build/test state: `cargo test --workspace`, Windows GNU release build, `cargo fmt -p rusty-tray -- --check`, and Windows-target Clippy for `rusty-tray` pass. Full-workspace format check reports pre-existing formatting outside `rusty-tray`; full-workspace Clippy reports existing `clone_on_copy`/`too_many_arguments` in `rusty-server` and `map_clone`/`needless_borrow` in `rusty-client`. Windows manual tray/UI and print tests remain pending.
 
 ## In progress
+
+**S10c (BL-018 — Windows tray menu event dispatch) is implemented and waiting for manual testing.**
+The shared tray thread now pumps the Win32 message queue for the hidden `tray-icon` window and
+installs the initial context menu at icon creation. This fixes the common code path for Client
+and Server. Workspace tests, Windows GNU release build, package verification, and tray-specific
+Windows Clippy pass. Right-click and Dashboard/profile/Exit actions still need to be tested on
+Windows 10/11.
 
 **S10b (BL-016 — client-managed print Properties) is implemented and waiting for manual testing.**
 Per-profile print defaults persist on the client and are used by both the dashboard watcher and
@@ -37,12 +44,14 @@ for Windows autostart and a light/dark theme persisted in browser `localStorage`
 between client tray autostart and Windows Service startup, plus any additional settings, remains
 open for a later decision.
 
-Portable release packages were rebuilt and ZIP-validated:
-- Release version: `0.2.0`.
-- `/home/ubuntu/azalea-projects/rusty-printer-server.zip` (14,024,091 bytes), SHA-256
-  `5a19c3b8de8c28b4745dc22d12632c23fbba05843199cc5af75b411d68b8fd9b`.
-- `/home/ubuntu/azalea-projects/rusty-printer-client.zip` (2,295,931 bytes), SHA-256
-  `0f61b70229524da58fe10731d5c1316606830d33e83e75ba8a45eadcc87ccffd`.
+Local Windows GNU test packages were rebuilt from the tray fix and ZIP-validated; they have not
+been uploaded to the published GitHub release:
+- `/home/ubuntu/azalea-projects/rusty-printer-server.zip` (14,021,465 bytes), SHA-256
+  `f85377715c4449023077dcb806345e7018d7e40b27ba4381cc996d30524e41aa`.
+- `/home/ubuntu/azalea-projects/rusty-printer-client.zip` (2,314,873 bytes), SHA-256
+  `34f889975495fb5373c3a43b412ca653cb24fd0bdb3a80442b637bc4e8e1c657`.
+- The published GitHub release remains `v0.2.0`:
+  `https://github.com/kyradais/rusty-printer/releases/tag/v0.2.0`.
 - GitHub release `v0.2.0` is published with both ZIP assets:
   `https://github.com/kyradais/rusty-printer/releases/tag/v0.2.0`.
 

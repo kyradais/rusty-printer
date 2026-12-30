@@ -664,6 +664,14 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 - **Verify:** targeted `cargo test -p rusty-proto -p rusty-client -p rusty-server`, workspace build/test, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and Windows GNU cross-check. On non-Windows, mark **WAITING FOR MANUAL TEST** until Win10/11 UI and print tests run.
 - **Do not:** change Windows printer installation/removal, add per-job settings UI, alter server profile defaults, add dependencies, or claim quality control through the client virtual printer.
 
+#### S10c — Windows tray menu event dispatch fix (BL-018)
+- **Read:** §4, S09, S10, `crates/rusty-tray/src/lib.rs`.
+- **Write:** `crates/rusty-tray/Cargo.toml`, `crates/rusty-tray/src/lib.rs`, `Cargo.lock`, `docs/DECISIONS.md`, `handoff/DECISIONS.md`, `handoff/BACKLOG.md`, `handoff/CHANGELOG.md`, `handoff/HANDOFF.md`, `docs/PROGRESS.md`.
+- **Specification:** run a Windows message pump on the same thread that creates the tray icon, while continuing to process tray/menu events and menu refreshes. Attach the initial menu when building the icon so it is available as soon as the icon appears. The shared tray serves both Client and Server.
+- **Acceptance:** right-clicking either Windows tray icon opens its menu; Dashboard, profile, and Exit actions are delivered; rebuilding profile entries does not disable the menu.
+- **Verify:** `cargo test --workspace`, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and Windows GNU cross-check. Mark **WAITING FOR MANUAL TEST** until right-click and menu actions are exercised in both packaged apps on Windows 10/11.
+- **Do not:** change the menu actions or application behavior beyond making the existing native menus responsive.
+
 ---
 
 ### MILESTONE M5 — Packaging & hardening

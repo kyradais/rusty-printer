@@ -23,6 +23,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-015 | FEATURE | P1 | Console-free Windows GUI launchers | S11a | IN_PROGRESS | Copilot SDK | 2026-12-29 |
 | BL-016 | FEATURE | P1 | Rusty Printer-managed client print properties | S10b | IN_PROGRESS | Copilot SDK | 2026-12-29 |
 | BL-017 | FEATURE | P2 | Server/client settings and dashboard themes | S10/S11 follow-up | PROPOSED | - | 2026-12-29 |
+| BL-018 | BUGFIX | P1 | Restore native Windows tray menu event dispatch | S10c | IN_PROGRESS | Copilot SDK | 2026-12-30 |
 
 ## Item details
 
@@ -280,4 +281,12 @@ real machine. Nothing else of S04 needs Windows, and the cross build for
 - Related files: `docs/GUI-DESIGN.md`, `crates/rusty-server/src/admin_api.rs`, `crates/rusty-client/src/control_api.rs`, `crates/rusty-server/admin-ui/`, `crates/rusty-client/client-ui/`, `installer/**`.
 - Status history: 2026-12-29: PROPOSED after human request; not promoted to READY.
 - Open decisions: how client tray autostart relates to the Windows Service startup; which additional settings belong in the shared Settings area. Do not silently add settings beyond the approved list.
+
+### BL-018 Restore native Windows tray menu event dispatch (S10c)
+- Description: fix the shared Windows tray thread so it dispatches the native window messages required to show the existing context menu and receive its actions.
+- Done criteria: both packaged apps open their tray menu on right-click and deliver Dashboard, profile, and Exit actions; profile refreshes continue to work.
+- Related files: `crates/rusty-tray/Cargo.toml`, `crates/rusty-tray/src/lib.rs`, `BLUEPRINT.md`, `docs/DECISIONS.md`, `docs/PROGRESS.md`, `handoff/DECISIONS.md`, `handoff/BACKLOG.md`, `handoff/CHANGELOG.md`, `handoff/HANDOFF.md`.
+- Status history: 2026-12-30: user reported the tray icon did not show a menu on click → IN_PROGRESS.
+- Verification: workspace tests, Windows GNU release build, package contents/CRC checks, shared-tray formatting, and Windows-target Clippy pass. Full-workspace formatting/Clippy still fail on existing issues outside `rusty-tray`.
+- Open issues: manual right-click and action verification in the packaged Client and Server on Windows 10/11.
 

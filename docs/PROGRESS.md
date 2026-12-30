@@ -181,6 +181,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 - [ ] **S09** — Server tray + admin web UI.
 - [ ] **S10** — Client tray UI.
 - [~] **S10b / BL-016** — Implemented client-managed per-profile print Properties, persistence, both watcher paths, server option handling, odd/even selection, and a separate Windows Properties fallback. Targeted and workspace tests plus Windows GNU cross-check pass. **WAITING FOR MANUAL TEST** on Windows 10/11; format and Clippy gates remain blocked by existing workspace failures.
+- [!] **S10c / BL-018** — Added the Win32 message pump on the tray-icon thread and attached a menu at icon creation; workspace tests, Windows GNU release build, package integrity checks, and Windows-target Clippy pass. **WAITING FOR MANUAL TEST** of right-click and Dashboard/profile/Exit actions in both packaged apps on Windows 10/11.
 
 ## Milestone M5 — Packaging & hardening
 
@@ -207,6 +208,10 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
   options field by field, so supporting odd/even pages requires accepting the field and
   preserving it through server supervision. The BLUEPRINT write list now includes this required
   file; without the change the client setting would be rejected or lost before SumatraPDF.
+- **S10c / BL-018** — The original S10/S09 write sets omitted the shared `crates/rusty-tray`
+  implementation. The menu failure is in that shared Windows event loop, so the bug fix updates
+  the common crate and is recorded as its own S10c step. Workspace `cargo fmt --check` and
+  Clippy remain blocked by pre-existing formatting and lint issues outside this crate.
 
 ## Open issues
 

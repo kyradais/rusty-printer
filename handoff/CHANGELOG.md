@@ -2,6 +2,21 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-018/S10c: message pump native tray ditambahkan
+
+Human melaporkan icon tray tampil tetapi klik kanan tidak membuka menu. Pemeriksaan source
+menemukan thread tray membuat hidden window Windows namun hanya menunggu channel Rust; message
+loop Win32 tidak pernah dijalankan. Karena itu Windows tidak memproses klik yang memunculkan
+context menu. Shared `rusty-tray` kini memompa message queue native pada thread yang membuat
+icon, dan memasang menu awal langsung saat icon dibuat. Dengan begitu menu Dashboard, profil,
+dan Exit dapat menerima event untuk Client maupun Server.
+
+`cargo test --workspace`, `cargo fmt -p rusty-tray -- --check`, Clippy `rusty-tray` untuk
+Windows GNU, dan Windows GNU release build lulus. ZIP Server dan Client dibuat ulang, isi,
+CRC, dan binary terbaru diverifikasi. Workspace-wide fmt/Clippy masih menunjukkan masalah
+yang sudah ada di luar tray crate. Uji klik kanan dan aksi menu secara langsung pada Windows
+10/11 masih diperlukan.
+
 ### BL-016/S10b diimplementasikan; menunggu uji Windows
 
 Properties cetak sekarang dapat dibaca dan disimpan sebagai default per profil terpasang di

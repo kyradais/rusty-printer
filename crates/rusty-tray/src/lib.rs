@@ -137,13 +137,13 @@ impl Tray {
                     title_for_thread,
                 );
             });
-            return Ok(Self {
+            Ok(Self {
                 actions,
                 receiver: Mutex::new(Some(receiver)),
                 state,
                 refresh,
                 handle: Some(handle),
-            });
+            })
         }
 
         #[cfg(not(windows))]
@@ -204,13 +204,26 @@ fn tray_loop(
     use muda::MenuEvent;
     use tray_icon::{MouseButton, TrayIconBuilder, TrayIconEvent};
 
+    let profiles = {
+        let state = state.lock().expect("the lock of the tray is not poisoned");
+        state.profiles.clone()
+    };
+    let menu = match build_menu(&profiles) {
+        Ok(menu) => menu,
+        Err(error) => {
+            eprintln!("the menu of the tray cannot be made: {error}");
+            return;
+        }
+    };
+
     // The icon is made once, and it lives as long as the program. The menu of it is put
     // again and again, and the icon itself is never made again, so it does not blink and
     // it does not go away.
     let mut builder = TrayIconBuilder::new()
         .with_tooltip(title.clone())
         .with_menu_on_left_click(false)
-        .with_menu_on_right_click(true);
+        .with_menu_on_right_click(true)
+        .with_menu(Box::new(menu));
     if let Some(icon) = icon_data() {
         builder = builder.with_icon(icon);
     }
@@ -239,36 +252,29 @@ fn tray_loop(
         // The menu of the icon is put again. The icon stays where it is.
         tray.set_menu(Some(Box::new(menu)));
 
-        // The loop of the messages of Windows. A click on the icon on the left opens the
-        // dashboard.
-        //
-        // The wait is not a wait that blocks for ever, because the menu has to be made
-        // again when the state of the server changes. So the wait is a short one, and the
-        // state is looked at after it.
+        // `tray-icon` creates a hidden native window on this thread. Its window procedure
+        // handles notification-area clicks and displays the context menu, so this thread
+        // must dispatch Win32 messages instead of waiting only on Rust channels.
         loop {
-            if let Ok(event) = TrayIconEvent::receiver().recv_timeout(
-                std::time::Duration::from_millis(400),
-            ) {
-                if let TrayIconEvent::Click { button, .. } = event {
-                    if let MouseButton::Left = button {
-                        let _ = actions.send(TrayAction::OpenDashboard);
-                    }
+            dispatch_pending_windows_messages();
+
+            while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    ..
+                } = event
+                {
+                    let _ = actions.send(TrayAction::OpenDashboard);
                 }
             }
-            // The state changed, so the menu is to be made again. The outer loop does it.
-            if refresh.try_recv().is_ok() {
-                break;
-            }
-            if let Ok(event) = MenuEvent::receiver().recv_timeout(
-                std::time::Duration::from_millis(400),
-            ) {
+
+            while let Ok(event) = MenuEvent::receiver().try_recv() {
                 let id = event.id().as_ref().to_string();
                 if id == ID_DASHBOARD {
                     let _ = actions.send(TrayAction::OpenDashboard);
                 } else if id == ID_EXIT {
                     let _ = actions.send(TrayAction::Exit);
                 } else if let Some(rest) = id.strip_prefix(ID_PROFILE) {
-                    // The rest is the identity of the profile, in the way of a hex.
                     let profile_id = decode_id(rest);
                     let _ = actions.send(TrayAction::ToggleProfile {
                         id: profile_id,
@@ -276,6 +282,29 @@ fn tray_loop(
                     });
                 }
             }
+
+            // The state changed, so the menu is to be made again. The outer loop does it.
+            if refresh.try_recv().is_ok() {
+                break;
+            }
+
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
+/// Dispatch pending messages for the hidden window owned by `tray-icon`.
+#[cfg(windows)]
+fn dispatch_pending_windows_messages() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    };
+
+    unsafe {
+        let mut message = std::mem::zeroed::<MSG>();
+        while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
         }
     }
 }
@@ -379,13 +408,29 @@ fn icon_data() -> Option<tray_icon::Icon> {
 
     // The letter R. It is drawn out of the rows of the picture.
     const R: [(u32, u32); 26] = [
-        (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (10, 3),
-        (5, 4), (10, 4),
-        (5, 5), (6, 5), (7, 5), (8, 5), (9, 5), (10, 5),
-        (5, 6), (10, 6),
-        (5, 7), (10, 7),
-        (5, 8), (9, 8), (10, 8),
-        (5, 9), (10, 9),
+        (5, 3),
+        (6, 3),
+        (7, 3),
+        (8, 3),
+        (9, 3),
+        (10, 3),
+        (5, 4),
+        (10, 4),
+        (5, 5),
+        (6, 5),
+        (7, 5),
+        (8, 5),
+        (9, 5),
+        (10, 5),
+        (5, 6),
+        (10, 6),
+        (5, 7),
+        (10, 7),
+        (5, 8),
+        (9, 8),
+        (10, 8),
+        (5, 9),
+        (10, 9),
         (10, 10),
         (9, 11),
         (8, 12),
