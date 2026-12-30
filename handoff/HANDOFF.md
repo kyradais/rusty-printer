@@ -44,14 +44,13 @@ for Windows autostart and a light/dark theme persisted in browser `localStorage`
 between client tray autostart and Windows Service startup, plus any additional settings, remains
 open for a later decision.
 
-Release v0.3.0 packages are built and validated; GitHub publication is the remaining release
-step:
+GitHub Release v0.3.0 is published with both validated Windows GNU ZIP packages:
 - `/home/ubuntu/azalea-projects/rusty-printer-server.zip` (14,021,494 bytes), SHA-256
   `e56250427473f4cca8123d285108f7ea169afef5922c25770f1eac38335b04ea`.
 - `/home/ubuntu/azalea-projects/rusty-printer-client.zip` (2,315,125 bytes), SHA-256
   `7d0da883c18686ee7c36f6ed3fd1bee52f5e16bcd0ac2621e36609f07dfd1909`.
-- The previously published GitHub release is `v0.2.0`:
-  `https://github.com/kyradais/rusty-printer/releases/tag/v0.2.0`.
+- Release URL: `https://github.com/kyradais/rusty-printer/releases/tag/v0.3.0`.
+- Both uploaded assets were downloaded again and matched their local SHA-256 checksums.
 
 The earlier S07, S09 and S10 implementations are present. Their detailed notes below are
 historical handoff evidence; BL-016 and BL-015 are the current items awaiting Windows testing.
