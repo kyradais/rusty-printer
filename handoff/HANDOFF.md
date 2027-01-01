@@ -8,6 +8,13 @@
 
 ## In progress
 
+**User-requested v0.4.0 release preparation is in progress.** The two feature commits
+`3d5d081` (Server Service/tray separation) and `61ad062` (dashboard themes) are local and have
+not yet been pushed. Linux workspace build/tests/format checks pass; a fresh Windows GNU release
+build succeeded and both ZIPs passed CRC, content, README, and executable-hash checks. The
+version bump and package README update are being prepared; release publication is pending.
+Previously noted unrelated Client/server formatting edits remain untouched and excluded.
+
 **BL-019 (Dashboard light/dark themes) is implemented and waiting for browser visual verification.**
 Both dashboards now have an accessible theme switch with per-origin browser `localStorage`
 persistence, invalid-value fallback to dark, and visible storage-error feedback. Node syntax and

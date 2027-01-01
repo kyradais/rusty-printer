@@ -2,28 +2,49 @@
 
 The program that prints from one machine on a printer of another machine.
 
-There are two programs in two zips. There is no installer, and nothing has to be installed:
-take the zip out, take it apart in any folder, and run the exe.
+There are two programs in two zips. Extract each zip to a folder. The Server Service must be
+installed on the machine that has the printer.
 
 ## The server
 
 `rusty-printer-server.zip` holds:
 
-- `rusty-server-gui.exe` — starts the server, dashboard and tray without a CMD window,
-- `rusty-server.exe` — the server process and its console commands, started by the GUI launcher,
+- `rusty-server-gui.exe` — opens the dashboard and tray without a CMD window,
+- `rusty-server.exe` — the Server Service and its console commands,
 - `SumatraPDF.exe` — the program that does the printing (GPLv3, of Krzysztof Kowalczyk),
 - `SumatraPDF-LICENSE.txt` — the license of that program,
 - `README-WINDOWS.md` — this file.
 
-Run `rusty-server-gui.exe` on the machine that has the printer. It opens its dashboard in
-the browser, and it puts an icon in the corner of the screen. The console binary remains
-available for commands such as `rusty-server.exe profile list`.
+On the machine that has the printer, open PowerShell **as Administrator** in the extracted
+folder and install and start the Server Service:
+
+```powershell
+.\rusty-server.exe service install
+.\rusty-server.exe service start
+.\rusty-server.exe service status
+```
+
+The Service starts automatically at machine boot, including before a user signs in. After
+sign-in, run `rusty-server-gui.exe` to open the dashboard and tray icon. The tray controls the
+Service; its Exit action stops the Service. The console binary remains available for commands
+such as `rusty-server.exe profile list`, `service stop`, and `service uninstall`.
+
+If the Server has an existing database outside its default data folder, pass that directory
+explicitly when installing:
+
+```powershell
+.\rusty-server.exe service install --data-dir "C:\path\to\existing\server-data"
+```
+
+The Service runs as LocalSystem. Confirm on the target machine that it can access the selected
+data directory and installed printer before relying on unattended printing.
 
 **Keep `SumatraPDF.exe` next to `rusty-server.exe`.** The server calls it as a child
 process to do the printing, and it looks for it in the folder of itself. Without it, the
 server starts and the dashboard works, but every print says that the program is not there.
 
-The dashboard is on `http://127.0.0.1:47640/`. The dashboard of the server:
+The dashboard is on `http://127.0.0.1:47640/` while the Service is running. The dashboard of
+the server:
 
 - makes a profile: a name of its own, the printer of the machine that does the printing,
   and a PIN that is not needed,
@@ -45,8 +66,19 @@ button for the dashboard and a button to go out of the server for good.
 - `rusty-client-gui.exe` — starts the client dashboard and tray without a CMD window,
 - `rusty-client.exe` — the client process and its console commands, started by the GUI launcher.
 
-Run `rusty-client-gui.exe` on the machine that prints. It opens its dashboard in the browser,
-and it puts an icon in the corner of the screen.
+On the machine that prints, open PowerShell **as Administrator** in the extracted folder and
+install and start the Client Service:
+
+```powershell
+.\rusty-client.exe service install
+.\rusty-client.exe service start
+.\rusty-client.exe service status
+```
+
+The Service starts automatically at machine boot, installs the Windows printers, and forwards
+print jobs without requiring a user to be signed in. After sign-in, run `rusty-client-gui.exe`
+to open the dashboard and tray icon. The Client Service must remain running for unattended
+printing.
 
 The dashboard is on `http://127.0.0.1:47641/`. The dashboard of the client:
 
@@ -56,16 +88,14 @@ The dashboard is on `http://127.0.0.1:47641/`. The dashboard of the client:
 - shows the profiles of the server, and asks for the PIN of a profile when it has one,
 - installs a profile as a printer of Windows, named `[IP]-[ProfileName]-Rusty`,
 - takes a profile away, and the printer of it goes away with it,
-- opens the settings of the printer of a profile: the quality, the gray, the two sides and
-  the rest of what Windows has,
+- edits Rusty Printer's print Properties for an installed profile; Windows printer Properties
+  remains available separately as a fallback,
 - says how many documents are waiting to be sent to the server, so a print that did not
   arrive can be seen.
 
-**The program watches the printers while the dashboard is open.** The document that is
-printed goes to the port of the printer, and the program takes it from there and sends it
-to the server. So the program has to be running. It is enough to leave the dashboard open,
-or to put the icon of the corner of the screen in the folder of the programs that start
-with Windows.
+The Client Service watches the printer spool, takes printed documents, and sends them to the
+server. It runs separately from the dashboard, so closing the dashboard does not stop
+forwarding.
 
 **Taking a printer away asks first.** The program asks "Is that what you want?" before it
 takes a printer or a server away, and the answer is *Take away* or *Keep it*. Nothing is
@@ -74,6 +104,9 @@ taken away without that answer.
 A profile that is turned off on the server is still found and still shown, and it cannot be
 installed. When the admin of the server turns it on, it can be installed, and it can be
 used to print.
+
+Both dashboards have a light/dark theme switch. The selected theme is saved in browser storage
+for that dashboard's origin.
 
 The icon in the corner of the screen has the profiles that are installed on this machine,
 the number of the documents that wait for each of them on the server, a click that opens
@@ -86,13 +119,16 @@ The program does not keep anything in its memory only. Everything is written dow
 is read back the next time, so the dashboard can be closed and opened again as often as
 the person wants, and the printers keep working.
 
-The server writes its profiles in the folder of the user:
+The server Service writes its profiles in:
 
-- `%LOCALAPPDATA%\rusty-printer\server\`
+- `%ProgramData%\rusty-printer\`
 
-The client writes its servers, its PINs and its printers in the folder of the user:
+The Client Service writes its configuration, PINs, and installed-printer list in:
 
-- `%LOCALAPPDATA%\rusty-printer\client\`
+- `%ProgramData%\rusty-printer\client\`
+
+The Client configuration contains its server token and PINs; keep access to the data folder
+restricted to the Service account.
 
 ## The printer on the client
 
