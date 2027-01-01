@@ -2,7 +2,7 @@
 
 Newest first. One entry per meaningful change.
 
-### Persiapan rilis v0.4.0
+### v0.4.0 dirilis
 
 Versi workspace disiapkan sebagai `0.4.0` untuk rilis fitur setelah `v0.3.0`. Panduan paket
 Windows diperbarui agar menjelaskan pemisahan Server Service/tray, instalasi Client Service,
@@ -10,8 +10,9 @@ Properties cetak yang dikelola aplikasi, dan penyimpanan tema dashboard.
 
 `cargo build --workspace`, `cargo test --workspace`, dan `cargo fmt --all -- --check` lulus.
 Build release Windows GNU berhasil dengan Rust stable 1.101.0; kedua ZIP lulus pemeriksaan
-CRC, isi, README, dan kecocokan hash executable terhadap binary hasil build. Aset sudah dibuat,
-tetapi publikasi GitHub dan uji runtime Windows/browser masih tertunda.
+CRC, isi, README, dan kecocokan hash executable terhadap binary hasil build. Release dipublikasikan
+sebagai [`v0.4.0`](https://github.com/kyradais/rusty-printer/releases/tag/v0.4.0); kedua aset
+diunduh ulang dan hash-nya cocok. Uji runtime Windows dan browser masih tertunda.
 
 - `rusty-printer-server.zip`: 14.030.657 byte, SHA-256
   `be1f0d53ff44a1e81cc8a14faf3cab0dfee48db3b961668c939b735da323993c`

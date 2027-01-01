@@ -204,9 +204,9 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 ## Deviations (continued)
 
 - **User-requested release v0.4.0** — updated package documentation and workspace versions,
-  built Windows GNU release binaries, and verified the ZIPs. This is release preparation, not a
-  new BLUEPRINT roadmap step; Windows Service/tray/printing and browser visual checks remain
-  unverified.
+  built Windows GNU release binaries, verified the ZIPs, and published both assets on GitHub.
+  This is release work, not a new BLUEPRINT roadmap step; Windows Service/tray/printing and
+  browser visual checks remain unverified.
 - **S02** — the spike speaks IPP **2.0** on top of 1.1. Windows sends 2.0 first and falls
   back to 1.1, so both have to work. The wire format of 2.0 is the same as 1.1, so this is
   a version check and not a second parser.

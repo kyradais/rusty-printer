@@ -8,12 +8,13 @@
 
 ## In progress
 
-**User-requested v0.4.0 release preparation is in progress.** The two feature commits
-`3d5d081` (Server Service/tray separation) and `61ad062` (dashboard themes) are local and have
-not yet been pushed. Linux workspace build/tests/format checks pass; a fresh Windows GNU release
-build succeeded and both ZIPs passed CRC, content, README, and executable-hash checks. The
-version bump and package README update are being prepared; release publication is pending.
-Previously noted unrelated Client/server formatting edits remain untouched and excluded.
+**Latest GitHub release: v0.4.0.** Commits `3d5d081` (Server Service/tray separation),
+`61ad062` (dashboard themes), and `a0bb60a` (release preparation) are pushed to `main`.
+Windows GNU release binaries and both ZIP packages were built and verified; the uploaded assets
+were downloaded again and match their SHA-256 hashes. Release:
+https://github.com/kyradais/rusty-printer/releases/tag/v0.4.0
+Windows 10/11 Service, tray, printer, and browser visual checks remain pending. Previously
+noted unrelated Client/server formatting edits remain untouched and excluded.
 
 **BL-019 (Dashboard light/dark themes) is implemented and waiting for browser visual verification.**
 Both dashboards now have an accessible theme switch with per-origin browser `localStorage`
