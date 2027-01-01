@@ -79,6 +79,46 @@ function toast(message, kind) {
   }, 4200);
 }
 
+/* --------------------------------------------------------------- the theme */
+
+function initTheme() {
+  const key = 'rusty-printer.theme';
+  let theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+  let storageUnavailable = Boolean(window.__rustyPrinterThemeStorageUnavailable);
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved === 'light' || saved === 'dark') theme = saved;
+  } catch (_) {
+    storageUnavailable = true;
+  }
+
+  const button = $('theme-toggle');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const apply = (value) => {
+    document.documentElement.dataset.theme = value;
+    button.textContent = `Theme: ${value === 'light' ? 'Light' : 'Dark'}`;
+    button.setAttribute('aria-pressed', String(value === 'light'));
+    const next = value === 'light' ? 'dark' : 'light';
+    button.setAttribute('aria-label', `Color theme: ${value}. Activate to switch to ${next}.`);
+    button.title = `Switch to ${next} theme`;
+    if (meta) meta.content = value === 'light' ? '#f5f7fb' : '#0b0f1a';
+  };
+
+  apply(theme);
+  button.addEventListener('click', () => {
+    theme = theme === 'light' ? 'dark' : 'light';
+    apply(theme);
+    try {
+      localStorage.setItem(key, theme);
+    } catch (_) {
+      toast('Theme changed for this page, but browser storage could not save it.', 'warn');
+    }
+  });
+  if (storageUnavailable) {
+    toast('Browser storage is unavailable; the theme will not persist after reload.', 'warn');
+  }
+}
+
 function stateTag(profile) {
   if (profile.enabled) return el('span', 'tag tag-good', 'ENABLED');
   return el('span', 'tag tag-mute', 'DISABLED');
@@ -514,6 +554,7 @@ function wire() {
 }
 
 wire();
+initTheme();
 load();
 // The queue changes while the server works, so the page looks at it now and then.
 setInterval(load, 5000);

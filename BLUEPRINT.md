@@ -700,6 +700,14 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 - **Verify:** targeted and workspace tests, format/Clippy checks, Windows cross-check, and manual Windows startup tests. This step must not start until S11b is complete and the human explicitly requests it.
 - **Do not:** implement dashboard themes or unrelated settings.
 
+#### BL-019 — Dashboard light/dark themes (approved follow-up)
+- **Read:** §0, §4, `docs/GUI-DESIGN.md`, both dashboard HTML/CSS/JavaScript files.
+- **Write:** `BLUEPRINT.md`, `docs/DECISIONS.md`, `docs/GUI-DESIGN.md`, `docs/PROGRESS.md`, `handoff/SCOPE.md`, `handoff/DECISIONS.md`, `handoff/BACKLOG.md`, `handoff/CHANGELOG.md`, `handoff/HANDOFF.md`, `crates/rusty-server/admin-ui/{index.html,app.js,style.css}`, `crates/rusty-client/client-ui/{index.html,app.js,style.css}`.
+- **Specification:** add an accessible light/dark switch to each dashboard. Apply the selection immediately and persist it in that dashboard origin's browser `localStorage`; on reload, restore only recognized values and otherwise use the current dark appearance. Keep each dashboard's existing dark appearance unchanged. Do not add a backend setting, account sync, framework, or dependency.
+- **Acceptance:** both dashboards can switch between light and dark; selection persists after reload in the same browser origin; the control exposes its purpose and current state accessibly. Storage failures are shown to the user and do not break dashboard operation.
+- **Verify:** `node --check` for both dashboard scripts, `cargo test --workspace`, and `cargo fmt --all -- --check`. On this non-Windows host, mark **WAITING FOR MANUAL TEST** until both dashboards are visually checked and persistence is confirmed in a browser.
+- **Do not:** change print behavior, backend settings, tray menus, Windows Services, or the S11c autostart work.
+
 #### S11 — Installers & autostart
 - **Write:** `installer/**`, `docs/INSTALL.md`.
 - **Specification:** server installer (binary, SumatraPDF, data folder, firewall rule for API/UDP ports, tray autostart); client installer (service + tray autostart, firewall not needed for loopback). Silent install flags. Clean upgrade keeps config/DB/token; clean uninstall (option to remove installed printers).

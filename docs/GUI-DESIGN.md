@@ -18,6 +18,7 @@ say what the machine does; this file says what the person sees and does.
 | D5 | One local admin on the server. No login, no users. | human, 2026-12-28 |
 | D6 | The interface is **modern**, and the CSS is good. | human, 2026-12-28 |
 | D7 | The data is **kept**. Closing the program does not throw the profiles away; they are still there the next time it starts. | human, 2026-12-28 |
+| D8 | Both dashboards have a light/dark switch; its choice is stored in this browser for this dashboard origin. | human, 2027-01-01 |
 
 ---
 
@@ -75,6 +76,14 @@ rule of BLUEPRINT §5.6 and §5.9, and it is kept.
 The dashboard of the client is on `127.0.0.1`, so it is only reachable from the machine
 itself. The same for the admin API of the server. One admin on the machine, and no login
 (D5), which is the same choice BLUEPRINT §5.1 already made for v1.
+
+### Theme
+
+Each dashboard has a visible, keyboard-accessible button to switch between light and dark
+appearance. The choice is applied immediately and stored in `localStorage` on that dashboard's
+origin, so the two local dashboards keep independent choices. A missing or unrecognized saved
+value uses the current dark appearance. If browser storage is unavailable, the selected theme
+still applies for the current page and the dashboard explains that it could not be saved.
 
 ---
 

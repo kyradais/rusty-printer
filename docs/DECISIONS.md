@@ -4,6 +4,19 @@ Technical decisions for rusty-printer. Newest first. Never deleted — supersede
 marked `SUPERSEDED by D-xxx`. The BLUEPRINT §4 table is the source; this file records the
 reasoning and the answers the human gave.
 
+## D-015 Persist dashboard theme per browser origin
+- Date: 2027-01-01 | By: human + Copilot SDK | Status: ACTIVE
+- Context: the human approved the previously proposed light/dark theme for both dashboards.
+- Decision: expose an accessible light/dark switch on both pages and store the selection in
+  browser `localStorage` for that dashboard's origin. Use the existing dark appearance when
+  there is no recognized saved value. Apply the setting before rendering where possible, and
+  report storage errors without preventing dashboard operation.
+- Rejected alternatives: a server-side preference would mix presentation into print/service
+  configuration and would not follow the requested browser-local behavior; adding a UI
+  framework or dependency is unnecessary.
+- Impact: BL-019 changes only HTML/CSS/JavaScript presentation; the server API, client control
+  API, database, and Windows Services remain unchanged.
+
 ## D-014 The server print backend runs as a Windows Service
 - Date: 2026-12-30 | By: human + Copilot SDK | Status: ACTIVE
 - Context: the human needs the Server to accept and print jobs after machine boot even when no user has logged in. Windows Startup Apps only runs after sign-in, and a Windows Service cannot display a tray icon in the interactive desktop.

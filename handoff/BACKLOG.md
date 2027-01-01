@@ -24,7 +24,7 @@ Priority: P0 (critical) P1 P2 P3
 | BL-016 | FEATURE | P1 | Rusty Printer-managed client print properties | S10b | IN_PROGRESS | Copilot SDK | 2026-12-29 |
 | BL-017 | FEATURE | P1 | Server/client autostart and tray settings | S11b/S11c | IN_PROGRESS | Copilot SDK | 2027-01-01 |
 | BL-018 | BUGFIX | P1 | Restore native Windows tray menu event dispatch | S10c | IN_PROGRESS | Copilot SDK | 2026-12-30 |
-| BL-019 | FEATURE | P3 | Dashboard light/dark themes | S10/S11 follow-up | PROPOSED | - | 2026-12-30 |
+| BL-019 | FEATURE | P3 | Dashboard light/dark themes | S10/S11 follow-up | IN_PROGRESS | Copilot SDK | 2027-01-01 |
 
 ## Item details
 
@@ -286,7 +286,7 @@ real machine. Nothing else of S04 needs Windows, and the cross build for
 ### BL-019 Dashboard light/dark themes (S10/S11 follow-up)
 - Description: add a light/dark theme switch to both dashboards and persist the choice in browser `localStorage`.
 - Done criteria: the theme choice persists after reload in the same browser origin on both dashboards.
-- Status history: 2026-12-30: separated from BL-017 at the human's direction to focus on autostart; PROPOSED, not approved to start.
+- Status history: 2026-12-30: separated from BL-017 at the human's direction to focus on autostart; PROPOSED; 2027-01-01: human explicitly approved implementation → IN_PROGRESS; implementation complete, awaiting browser visual/persistence verification.
 
 ### BL-018 Restore native Windows tray menu event dispatch (S10c)
 - Description: fix the shared Windows tray thread so it dispatches the native window messages required to show the existing context menu and receive its actions.

@@ -3,7 +3,18 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#0b0f1a" />
 <title>Rusty Printer Client</title>
+<script>
+  try {
+    const savedTheme = localStorage.getItem("rusty-printer.theme");
+    if (savedTheme === "light" || savedTheme === "dark") {
+      document.documentElement.dataset.theme = savedTheme;
+    }
+  } catch (_) {
+    window.__rustyPrinterThemeStorageUnavailable = true;
+  }
+</script>
 <link rel="stylesheet" href="/style.css" />
 <link rel="manifest" href="/manifest.webmanifest" />
 </head>
@@ -21,6 +32,9 @@
   <div class="topbar-right">
     <span class="pill" id="server-count">0 servers</span>
     <span class="pill" id="printer-count">0 printers</span>
+    <button class="btn ghost theme-toggle" id="theme-toggle" type="button"
+      aria-label="Color theme: dark. Activate to switch to light." aria-pressed="false"
+      title="Switch to light theme">Theme: Dark</button>
     <button class="btn ghost" id="btn-refresh">Refresh</button>
   </div>
 </header>

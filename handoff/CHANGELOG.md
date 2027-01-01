@@ -2,6 +2,19 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-019: tema light/dark pada kedua dashboard
+
+Atas persetujuan human, Server dan Client dashboard kini memiliki tombol tema yang bisa
+digunakan dengan keyboard dan screen reader. Tema diterapkan sebelum CSS ditampilkan, disimpan
+per origin browser di `localStorage`, dan dipulihkan saat reload; nilai storage yang tidak
+dikenal kembali ke tema gelap. Jika storage ditolak browser, tema tetap berubah untuk halaman
+aktif dan dashboard memberi tahu bahwa pilihan tidak dapat disimpan.
+
+`node --check` pada kedua script dan harness perilaku Node (toggle, persist/reload, fallback
+nilai invalid, status aksesibilitas, bootstrap sebelum stylesheet, serta error storage) lulus.
+`cargo test --workspace` dan `cargo fmt --all -- --check` juga lulus. Uji visual dan reload di
+browser nyata masih menunggu.
+
 ### BL-017/S11b: implementasi awal service Server dan tray interaktif
 
 Human menyetujui implementasi dua tahap. S11b menambahkan perintah Windows Service Server

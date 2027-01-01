@@ -4,9 +4,17 @@
 
 - Last updated: 2027-01-01 by Copilot SDK
 - Branch: `main` | Last commit: see `git log -1`
-- Build/test state: `cargo test --workspace` and `cargo fmt -p rusty-server -- --check` pass. Server Clippy is blocked by existing `clone_on_copy`/`too_many_arguments` lints in `admin_api.rs` and `api.rs`. Windows GNU/MSVC cross-checks are unavailable because their targets are not installed; Windows manual Service/tray/print tests remain pending.
+- Build/test state: `cargo test --workspace`, `cargo fmt --all -- --check`, and `node --check` for both dashboard scripts pass. A Node behavior harness confirms theme persistence/reload, invalid-value fallback, accessible control state, and storage-error feedback in both UIs. Server Clippy is blocked by existing `clone_on_copy`/`too_many_arguments` lints in `admin_api.rs` and `api.rs`. Windows GNU/MSVC cross-checks are unavailable because their targets are not installed; browser visual and Windows Service/tray/print tests remain pending.
 
 ## In progress
+
+**BL-019 (Dashboard light/dark themes) is implemented and waiting for browser visual verification.**
+Both dashboards now have an accessible theme switch with per-origin browser `localStorage`
+persistence, invalid-value fallback to dark, and visible storage-error feedback. Node syntax and
+behavior checks, `cargo test --workspace`, and `cargo fmt --all -- --check` pass. No server/API
+preference or dependency was added. Manually check the light/dark appearance and persistence
+after reload in each browser origin. S11b/BL-017 remains separately in progress and waiting for
+real Windows Service and printer validation; this task does not start S11c.
 
 **S11b (BL-017 stage 1 — Server Windows Service and separate interactive tray) is implemented but not verified on Windows.**
 The Server now has Service Control Manager commands, automatic startup registration, a

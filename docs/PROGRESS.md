@@ -182,6 +182,7 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 - [ ] **S10** — Client tray UI.
 - [~] **S10b / BL-016** — Implemented client-managed per-profile print Properties, persistence, both watcher paths, server option handling, odd/even selection, and a separate Windows Properties fallback. Targeted and workspace tests plus Windows GNU cross-check pass. **WAITING FOR MANUAL TEST** on Windows 10/11; format and Clippy gates remain blocked by existing workspace failures.
 - [!] **S10c / BL-018** — Added the Win32 message pump on the tray-icon thread and attached a menu at icon creation; workspace tests, Windows GNU release build, package integrity checks, and Windows-target Clippy pass. **WAITING FOR MANUAL TEST** of right-click and Dashboard/profile/Exit actions in both packaged apps on Windows 10/11.
+- [!] **BL-019** — Added accessible light/dark switches with per-origin `localStorage` persistence on both dashboards. JavaScript syntax/behavior checks pass; **WAITING FOR MANUAL TEST** of visual appearance and reload persistence in both dashboards in a browser.
 
 ## Milestone M5 — Packaging & hardening
 

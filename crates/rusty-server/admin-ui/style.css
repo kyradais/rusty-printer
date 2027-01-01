@@ -8,6 +8,7 @@
  */
 
 :root {
+  color-scheme: dark;
   --bg:            #080b14;
   --bg-2:          #0c1120;
   --panel:         rgba(255, 255, 255, 0.045);
@@ -31,6 +32,19 @@
   --bad-soft:      rgba(248, 113, 113, 0.14);
   --warn:          #fbbf24;
   --warn-soft:     rgba(251, 191, 36, 0.14);
+  --surface-muted: rgba(255, 255, 255, 0.045);
+  --field-bg:      rgba(0, 0, 0, 0.28);
+  --details-bg:    rgba(0, 0, 0, 0.16);
+  --overlay:       rgba(4, 6, 12, 0.68);
+  --code-bg:       rgba(0, 0, 0, 0.3);
+  --notice-bg:     rgba(255, 183, 77, 0.08);
+  --notice-border: rgba(255, 183, 77, 0.35);
+  --notice-text:   #ffd9a0;
+  --notice-strong: #ffc978;
+  --form-error-text: #fca5a5;
+  --accent-text:   #9cc0ff;
+  --scrollbar:     rgba(255, 255, 255, 0.11);
+  --scrollbar-hover: rgba(255, 255, 255, 0.2);
 
   --r-sm: 9px;
   --r:    13px;
@@ -41,6 +55,45 @@
 
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg:            #f4f7fb;
+  --bg-2:          #e8eef7;
+  --panel:         rgba(255, 255, 255, 0.82);
+  --panel-solid:   #ffffff;
+  --panel-hover:   rgba(29, 54, 91, 0.07);
+  --edge:          rgba(35, 54, 82, 0.16);
+  --edge-soft:     rgba(35, 54, 82, 0.1);
+  --edge-bright:   rgba(35, 54, 82, 0.24);
+  --text:          #1c2738;
+  --text-dim:      #4b5a70;
+  --text-faint:    #65748b;
+  --accent:        #1d5bc5;
+  --accent-soft:   rgba(29, 91, 197, 0.12);
+  --accent-line:   rgba(29, 91, 197, 0.38);
+  --good:          #16734a;
+  --good-soft:     rgba(22, 115, 74, 0.1);
+  --bad:           #b42332;
+  --bad-soft:      rgba(180, 35, 50, 0.09);
+  --warn:          #805000;
+  --warn-soft:     rgba(128, 80, 0, 0.1);
+  --surface-muted: rgba(35, 54, 82, 0.045);
+  --field-bg:      rgba(255, 255, 255, 0.86);
+  --details-bg:    rgba(35, 54, 82, 0.035);
+  --overlay:       rgba(21, 33, 52, 0.34);
+  --code-bg:       rgba(35, 54, 82, 0.1);
+  --notice-bg:     rgba(255, 183, 77, 0.16);
+  --notice-border: rgba(151, 92, 0, 0.32);
+  --notice-text:   #634000;
+  --notice-strong: #553600;
+  --form-error-text: #9f1d2b;
+  --accent-text:   #174b9c;
+  --scrollbar:     rgba(35, 54, 82, 0.2);
+  --scrollbar-hover: rgba(35, 54, 82, 0.35);
+  --shadow: 0 1px 2px rgba(21, 33, 52, 0.08), 0 12px 32px -12px rgba(21, 33, 52, 0.18);
+  --shadow-lg: 0 24px 70px -18px rgba(21, 33, 52, 0.28);
 }
 
 * { box-sizing: border-box; }
@@ -64,6 +117,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+[data-theme="light"] body {
+  background:
+    radial-gradient(1200px 620px at 12% -8%, rgba(77,141,255,.11), transparent 62%),
+    radial-gradient(1000px 560px at 92% 4%, rgba(52,211,153,.07), transparent 60%),
+    linear-gradient(180deg, var(--bg-2) 0%, var(--bg) 55%);
+}
+
 h1, h2, h3 { margin: 0; font-weight: 620; letter-spacing: -0.015em; }
 
 .mono { font-family: var(--mono); font-size: .93em; letter-spacing: -0.01em; }
@@ -73,23 +133,23 @@ h1, h2, h3 { margin: 0; font-weight: 620; letter-spacing: -0.015em; }
 .notice {
   margin: 0 0 16px;
   padding: 12px 16px;
-  border: 1px solid rgba(255, 183, 77, .35);
-  border-left: 3px solid #ffb74d;
+  border: 1px solid var(--notice-border);
+  border-left: 3px solid var(--warn);
   border-radius: 12px;
-  background: rgba(255, 183, 77, .08);
-  color: #ffd9a0;
+  background: var(--notice-bg);
+  color: var(--notice-text);
   font-size: 13px;
   line-height: 1.55;
 }
-.notice strong { color: #ffc978; margin-right: 6px; }
+.notice strong { color: var(--notice-strong); margin-right: 6px; }
 .notice code {
   font-family: var(--mono);
-  background: rgba(0, 0, 0, .3);
+  background: var(--code-bg);
   padding: 1px 6px;
   border-radius: 5px;
   font-size: 12px;
 }
-.notice span { color: #ffb74d; font-family: var(--mono); }
+.notice span { color: var(--warn); font-family: var(--mono); }
 
 /* ---------------------------------------------------------------- shell */
 
@@ -143,7 +203,7 @@ h1, h2, h3 { margin: 0; font-weight: 620; letter-spacing: -0.015em; }
   padding: 6px 12px 6px 10px;
   font-size: 12.5px;
   color: var(--text-dim);
-  background: rgba(255,255,255,.035);
+  background: var(--surface-muted);
   border: 1px solid var(--edge-soft);
   border-radius: 999px;
 }
@@ -170,7 +230,7 @@ h1, h2, h3 { margin: 0; font-weight: 620; letter-spacing: -0.015em; }
   font-size: 13px;
   font-weight: 520;
   color: var(--text);
-  background: rgba(255,255,255,.05);
+  background: var(--surface-muted);
   border: 1px solid var(--edge);
   border-radius: var(--r-sm);
   cursor: pointer;
@@ -208,7 +268,7 @@ h1, h2, h3 { margin: 0; font-weight: 620; letter-spacing: -0.015em; }
   cursor: pointer;
   transition: background .15s ease, color .15s ease;
 }
-.icon-btn:hover { background: rgba(255,255,255,.07); color: var(--text); }
+.icon-btn:hover { background: var(--panel-hover); color: var(--text); }
 
 /* ------------------------------------------------------------------ grid */
 
@@ -250,7 +310,7 @@ h1, h2, h3 { margin: 0; font-weight: 620; letter-spacing: -0.015em; }
   font-size: 11.5px;
   font-weight: 600;
   color: var(--text-dim);
-  background: rgba(255,255,255,.055);
+  background: var(--surface-muted);
   border: 1px solid var(--edge-soft);
   border-radius: 999px;
 }
@@ -266,7 +326,7 @@ h1, h2, h3 { margin: 0; font-weight: 620; letter-spacing: -0.015em; }
   align-items: center;
   gap: 14px;
   padding: 12px 14px;
-  background: rgba(255,255,255,.028);
+  background: var(--surface-muted);
   border: 1px solid var(--edge-soft);
   border-radius: var(--r);
   transition: background .15s ease, border-color .15s ease;
@@ -315,7 +375,7 @@ h1, h2, h3 { margin: 0; font-weight: 620; letter-spacing: -0.015em; }
 .tag-bad  { color: var(--bad);  background: var(--bad-soft);  border-color: rgba(248,113,113,.28); }
 .tag-warn { color: var(--warn); background: var(--warn-soft); border-color: rgba(251,191,36,.28); }
 .tag-mute { color: var(--text-faint); background: rgba(255,255,255,.045); border-color: var(--edge-soft); }
-.tag-accent { color: #9cc0ff; background: var(--accent-soft); border-color: var(--accent-line); }
+.tag-accent { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent-line); }
 
 /* ----------------------------------------------------------------- empty */
 
@@ -348,7 +408,7 @@ h1, h2, h3 { margin: 0; font-weight: 620; letter-spacing: -0.015em; }
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(4, 6, 12, .68);
+  background: var(--overlay);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   animation: fade .16s ease;
@@ -386,7 +446,7 @@ h1, h2, h3 { margin: 0; font-weight: 620; letter-spacing: -0.015em; }
   gap: 9px;
   padding: 14px 18px;
   border-top: 1px solid var(--edge-soft);
-  background: rgba(255,255,255,.018);
+  background: var(--surface-muted);
 }
 
 /* ----------------------------------------------------------------- fields */
@@ -402,7 +462,7 @@ input[type="text"], input[type="number"], select {
   font: inherit;
   font-size: 13.5px;
   color: var(--text);
-  background: rgba(0,0,0,.28);
+  background: var(--field-bg);
   border: 1px solid var(--edge);
   border-radius: var(--r-sm);
   transition: border-color .15s ease, box-shadow .15s ease;
@@ -425,7 +485,7 @@ input::placeholder { color: var(--text-faint); }
   border: 1px solid var(--edge-soft);
   border-radius: var(--r);
   padding: 11px 13px;
-  background: rgba(0,0,0,.16);
+  background: var(--details-bg);
 }
 .field-details summary {
   cursor: pointer;
@@ -448,7 +508,7 @@ input::placeholder { color: var(--text-faint); }
 .form-error {
   padding: 10px 13px;
   font-size: 12.5px;
-  color: #fca5a5;
+  color: var(--form-error-text);
   background: var(--bad-soft);
   border: 1px solid rgba(248,113,113,.34);
   border-radius: var(--r-sm);
@@ -490,12 +550,12 @@ input::placeholder { color: var(--text-faint); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255,255,255,.11);
+  background: var(--scrollbar);
   border-radius: 99px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
-::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.2); background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); background-clip: content-box; }
 
 /* -------------------------------------------------------------- responsive */
 

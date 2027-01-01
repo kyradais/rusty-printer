@@ -1,6 +1,6 @@
 # SCOPE
 
-Last changed: 2026-12-29 | Approved by: human
+Last changed: 2027-01-01 | Approved by: human
 
 ## Goal
 
@@ -22,6 +22,7 @@ a `rusty-client` on the user PC installs a local Windows printer and forwards jo
 - `rusty-server` runs its API, queue, and print workers as an automatic Windows Service; its dashboard and tray run separately in the logged-in user's session. `rusty-client` continues to use its existing automatic Windows Service for printing before login.
 - Both Windows tray menus have an explicit **Exit** action, distinct from closing the dashboard: server Exit stops the running server service; client Exit stops the running client application.
 - Client print Properties are managed by Rusty Printer per installed profile, with the Windows printer Properties dialog retained as a separate fallback. Supported options are copies, sides, color, paper, orientation, and odd/even pages; quality remains unavailable through the current SumatraPDF command-line backend.
+- Both dashboards have an accessible light/dark theme switch; the choice is stored per browser origin in `localStorage`.
 - Windows 10/11 as the only supported client platform. Server dev on Linux via the fake backend.
 
 ## Out-of-scope (do not work on)
@@ -32,7 +33,7 @@ a `rusty-client` on the user PC installs a local Windows printer and forwards jo
 - macOS, iOS, Android clients. Linux client.
 - Scanning.
 - Code signing, auto-update.
-- Any post-v1 backlog item in BLUEPRINT §7 without explicit instruction, except the explicitly approved server Windows Service work in BL-017/S11b.
+- Any post-v1 backlog item in BLUEPRINT §7 without explicit instruction, except the explicitly approved server Windows Service work in BL-017/S11b and dashboard themes in BL-019.
 
 ## Technical constraints
 

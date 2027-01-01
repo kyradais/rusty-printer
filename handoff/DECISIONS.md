@@ -13,6 +13,11 @@ The technical reasoning lives in `docs/DECISIONS.md`; this file records the agen
 - Decision: the Server's API, queue, and print workers run as an automatic Windows Service so printing is available before login. The dashboard and tray remain interactive user-session processes and are separated from the service. The Client keeps its existing automatic Windows Service. Tray icons appear only after a user logs in.
 - Impact: BL-017/S11b separates Server service and tray lifetimes; S11c adds Settings controls for service-at-boot and tray-at-login startup. The service's access to installed printers must be verified on Windows; no pre-login tray icon is promised.
 
+## D-015 Persist dashboard theme per browser origin
+- Date: 2027-01-01 | By: human + Copilot SDK | Status: ACTIVE
+- Decision: provide an accessible light/dark switch on both dashboards and persist each choice in browser `localStorage` for that origin. Keep the existing dark appearance as the default and when stored data is missing or invalid.
+- Impact: BL-019 changes only dashboard presentation; no server/client config, database, or API setting is added. Storage errors must be visible and must not prevent use of the dashboard.
+
 ## D-012 Client-managed print Properties
 - Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
 - Decision: save managed options as defaults per installed client profile; open an in-app editor from the profile in the tray and the installed-printer card; retain Windows printer Properties as a separate fallback. Support only backend options verified by the server; expose odd/even page selection and leave quality unavailable under the current SumatraPDF CLI backend.
