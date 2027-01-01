@@ -49,11 +49,13 @@ the machine that prints. They are never the same machine in the use of this.
 
 ```
 ┌ PC1 — the server ────────────────────────────────────────────┐
-│ rusty-server.exe                                             │
+│ rusty-server service (automatic at boot, no user login)     │
 │   ├─ the API of the clients      0.0.0.0:47631   (HTTPS)     │
 │   ├─ the API of the admin        127.0.0.1:47640 (HTTP)      │
-│   ├─ the dashboard                http://127.0.0.1:47640/     │
-│   └─ the tray                                              │
+│   └─ queue, workers, print backend                          │
+│ rusty-server tray (user session, after login)               │
+│   ├─ dashboard                http://127.0.0.1:47640/        │
+│   └─ tray icon and menu                                    │
 └──────────────────────────────────────────────────────────────┘
                           │ HTTPS
 ┌ PC2 — the client ────────────────────────────────────────────┐
@@ -110,7 +112,7 @@ bottom right of the screen.
 - **Dashboard…** opens the dashboard in the browser. The tray does not have to be a full
   program.
 - **Close** hides the window and leaves the tray alone. The program keeps working.
-- **Exit for good** stops the server, takes the things of the test away and leaves. This is
+- **Exit for good** stops the server service and leaves. This is
   the only menu item that stops the program.
 
 ### The tray of the client

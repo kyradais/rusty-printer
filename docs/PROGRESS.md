@@ -186,6 +186,8 @@ Legend: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` waiting fo
 ## Milestone M5 — Packaging & hardening
 
 - [!] **S11a / BL-015** — Added separate Windows GUI-subsystem launchers for server and client, included them with their companion binaries in the portable ZIP packages, and prepared release version 0.2.0; CLI behavior and the client Windows Service are preserved. Windows GNU release build, workspace tests, and ZIP integrity/content checks pass. **WAITING FOR MANUAL TEST** on Windows 10/11. Workspace format/Clippy gates currently fail on pre-existing issues in files outside this step; MSVC cross-check is blocked by missing `lib.exe`.
+- [~] **S11b / BL-017 stage 1** — Added Server Service install/uninstall/start/stop/status/run commands, automatic startup, a separate user-session tray/dashboard, service Exit, preservation of the detected existing database directory (with `--data-dir` override), and accurate SCM start/running/stop status transitions. `cargo test --workspace` and targeted format check pass. Clippy is blocked by existing crate lints; Windows target is not installed. **WAITING FOR MANUAL TEST** of boot-before-login printing and post-login tray on Windows 10/11.
+- [ ] **S11c / BL-017 stage 2** — Settings for service-at-boot and tray-at-login startup in both tray menus; not started.
 - [ ] **S11** — Installers & autostart.
 - [ ] **S12** — End-to-end test matrix & docs.
 

@@ -89,7 +89,7 @@ Both apps stay running in the background with a tray icon.
 |---|---|---|
 | `crates/rusty-proto` | Shared types: API DTOs, job states, error codes, constants. | any |
 | `crates/rusty-ipp` | **Parked.** The IPP codec (RFC 8010) is done and green, but the client intake no longer speaks IPP. It stays in the workspace as a reference until the v1 scope is confirmed. | any |
-| `crates/rusty-server` | Server binary: config, SQLite, HTTPS API, queue/workers, PrintBackend, tray, embedded admin UI. | Windows (dev: any with Fake backend) |
+| `crates/rusty-server` | Server Windows Service: config, SQLite, HTTPS API, queue/workers and PrintBackend; separate logged-in process: tray and embedded admin UI. | Windows (dev: any with Fake backend) |
 | `crates/rusty-client` | Client binaries: `service` (spool watcher, uploader, installer) and `tray` (UI, toasts). Also a `cli` mode for tests. | Windows |
 | `admin-ui/` | Vanilla HTML/JS/CSS, no build step, embedded into the server. | - |
 | `tools/` | Spike scripts (PowerShell), sample files. | - |
@@ -159,7 +159,7 @@ Both apps stay running in the background with a tray icon.
 - D3 Ports: API default `47631` (TCP), discovery `47632` (UDP), client control API `47633` (TCP).
   All configurable. **Do not use 631.** (Decided 2026-12-16: the client loopback IPP port is gone with
   the IPP intake path; `47633` is now the client control API.)
-- D4 Whether the server also gets a Windows Service mode (default: tray app with autostart first).
+- D4 (decided 2026-12-30): the Server API, queue, and print workers run as an automatic Windows Service; its dashboard and tray run in the logged-in user's session.
 
 ---
 
@@ -684,6 +684,22 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 - **Verify:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and a Windows cross-check. Mark **WAITING FOR MANUAL TEST** until the launch/close behavior is run on real Win10 and Win11.
 - **Do not:** add installers, autostart registration, or change the Windows Service behavior; those remain S11.
 
+#### S11b — Server Windows Service and separate interactive tray (BL-017, stage 1)
+- **Read:** §3.2, §4, §5.1, §5.9, S09, S11a, `crates/rusty-client/src/windows_service.rs`.
+- **Write:** `BLUEPRINT.md`, `docs/DECISIONS.md`, `docs/GUI-DESIGN.md`, `docs/PROGRESS.md`, `handoff/SCOPE.md`, `handoff/DECISIONS.md`, `handoff/BACKLOG.md`, `handoff/CHANGELOG.md`, `handoff/HANDOFF.md`, `Cargo.lock`, `crates/rusty-server/Cargo.toml`, `crates/rusty-server/src/{admin_api.rs,config.rs,lib.rs,main.rs,server.rs,tray.rs,windows_service.rs}`, `crates/rusty-server/src/bin/rusty-server-gui.rs`, `crates/rusty-server/tests/**`.
+- **Specification:** add Windows Service install/uninstall/start/stop/status/run commands; installation registers automatic startup and pins the existing Server data directory into the service command line (with an explicit `--data-dir` override), so installing the service does not silently switch to a fresh database. The Service owns the HTTPS API, localhost admin API/dashboard endpoint, discovery, queue, and print workers; it does not create a tray or open a browser. Keep the existing console `serve` experience available. Make the GUI launcher a separate user-session tray/dashboard process that connects to the running service and preserves the existing Dashboard, profile, and Exit actions. Do not change the network protocol or database schema. On non-Windows, service commands return an explicit unsupported-platform error.
+- **Acceptance:** on Windows 10/11, the Server Service starts at machine boot without login and accepts/prints a Client job; stopping it through the Service Control Manager is graceful. After user login, the separate tray process shows its icon and existing menu actions control the service-backed Server. The Client Service remains unchanged and can continue printing before login.
+- **Verify:** targeted Server tests, workspace tests, format/Clippy checks, and Windows GNU cross-check. On this non-Windows host, mark **WAITING FOR MANUAL TEST** until a real boot-before-login print and post-login tray run are verified on Windows 10/11.
+- **Do not:** add tray Settings or dashboard theme controls (S11c/BL-019); change the Client Service, network API, database schema, or printer protocol; claim pre-login printer access without a real Windows run.
+
+#### S11c — Tray Settings for autostart (BL-017, stage 2; not started)
+- **Read:** §4, S09, S10, S11b, `docs/GUI-DESIGN.md`.
+- **Write:** `BLUEPRINT.md`, `docs/DECISIONS.md`, `docs/GUI-DESIGN.md`, `docs/PROGRESS.md`, `handoff/DECISIONS.md`, `handoff/BACKLOG.md`, `handoff/CHANGELOG.md`, `handoff/HANDOFF.md`, `crates/rusty-tray/src/lib.rs`, `crates/rusty-server/src/{admin_api.rs,tray.rs,windows_service.rs}`, `crates/rusty-client/src/{control_api.rs,tray.rs,windows_service.rs}`, `crates/rusty-server/admin-ui/**`, `crates/rusty-client/client-ui/**`.
+- **Specification:** add a Settings action to both tray context menus. Settings distinguishes automatic Windows Service startup at boot from tray-app startup at user login, reports actual Windows state, and enables/disables the agreed startup behavior without duplicate entries. Surface privilege failures instead of reporting a false success. Theme controls are tracked separately in BL-019.
+- **Acceptance:** both apps can be configured through Settings to start their print service at boot and their tray after login; the displayed state matches Windows; enabling/disabling is idempotent and survives restart. Verify on Windows 10/11.
+- **Verify:** targeted and workspace tests, format/Clippy checks, Windows cross-check, and manual Windows startup tests. This step must not start until S11b is complete and the human explicitly requests it.
+- **Do not:** implement dashboard themes or unrelated settings.
+
 #### S11 — Installers & autostart
 - **Write:** `installer/**`, `docs/INSTALL.md`.
 - **Specification:** server installer (binary, SumatraPDF, data folder, firewall rule for API/UDP ports, tray autostart); client installer (service + tray autostart, firewall not needed for loopback). Silent install flags. Clean upgrade keeps config/DB/token; clean uninstall (option to remove installed printers).
@@ -718,13 +734,12 @@ Block format: **Goal · Read · Write · Specification · Acceptance · Verify �
 ## 7. Post-v1 backlog (do not start without instruction)
 
 1. Linux client (a CUPS backend or `lpadmin` script that forwards to the same server API).
-2. Server as a Windows Service (D4).
-3. Quotas, per-user reports, follow-me printing.
-4. macOS, Android, iOS clients.
-5. Cross-subnet discovery (mDNS reflector / unicast).
-6. Per-profile PIN or per-client profile permissions.
-7. Code signing, auto-update.
-8. Replace SumatraPDF with an in-process renderer (PDFium + GDI) if needed.
-9. Encrypted-at-rest spool, admin UI login for remote admin.
+2. Quotas, per-user reports, follow-me printing.
+3. macOS, Android, iOS clients.
+4. Cross-subnet discovery (mDNS reflector / unicast).
+5. Per-profile PIN or per-client profile permissions.
+6. Code signing, auto-update.
+7. Replace SumatraPDF with an in-process renderer (PDFium + GDI) if needed.
+8. Encrypted-at-rest spool, admin UI login for remote admin.
 
 *End of BLUEPRINT.md.*

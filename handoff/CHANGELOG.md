@@ -2,6 +2,26 @@
 
 Newest first. One entry per meaningful change.
 
+### BL-017/S11b: implementasi awal service Server dan tray interaktif
+
+Human menyetujui implementasi dua tahap. S11b menambahkan perintah Windows Service Server
+(auto-start saat boot), memisahkan tray/dashboard ke proses sesi pengguna, menyediakan aksi
+Exit untuk menghentikan service, dan membawa direktori database yang ada ke command line
+service. `service install --data-dir <folder>` dapat memilih direktori secara eksplisit.
+S11c (pengaturan autostart dari menu tray) belum dimulai; tema light/dark tetap di BL-019.
+
+`cargo test --workspace` dan `cargo fmt -p rusty-server -- --check` lulus. Clippy crate masih
+terhalang lint yang sudah ada pada `admin_api.rs` dan `api.rs`. Cross-check Windows GNU dan MSVC
+tidak dapat dijalankan karena target-target tersebut belum terpasang. Boot-before-login, akses
+service ke data/printer, dan tray setelah login masih menunggu uji nyata Windows 10/11; S11b
+belum selesai.
+
+Pemeriksaan lanjutan memperbaiki pelaporan Service Control Manager: service sekarang tetap
+`START_PENDING` (dengan checkpoint berkala) saat server memulai, melaporkan `RUNNING` setelah
+listener API berhasil dibuka, dan hanya melaporkan `STOPPED` setelah proses server selesai
+berhenti. Kegagalan pemanggilan status kini dilaporkan, bukan diabaikan. Saat uji Windows,
+pastikan akun LocalSystem dapat membaca/menulis direktori data lama dan mengakses printer.
+
 ### v0.3.0 dirilis: Properties client dan menu tray Windows
 
 Versi workspace dinaikkan menjadi `0.3.0`. Rilis ini memuat Properties cetak per profil Client

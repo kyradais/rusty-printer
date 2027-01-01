@@ -2,11 +2,33 @@
 
 > Live file. Always reflects the CURRENT state. History lives in CHANGELOG.md.
 
-- Last updated: 2026-12-30 by Copilot SDK
+- Last updated: 2027-01-01 by Copilot SDK
 - Branch: `main` | Last commit: see `git log -1`
-- Build/test state: v0.3.0 Windows GNU release build, `cargo test --workspace`, `cargo fmt -p rusty-tray -- --check`, and Windows-target Clippy for `rusty-tray` pass. Full-workspace format check reports pre-existing formatting outside `rusty-tray`; full-workspace Clippy reports existing `clone_on_copy`/`too_many_arguments` in `rusty-server` and `map_clone`/`needless_borrow` in `rusty-client`. Windows manual tray/UI and print tests remain pending.
+- Build/test state: `cargo test --workspace` and `cargo fmt -p rusty-server -- --check` pass. Server Clippy is blocked by existing `clone_on_copy`/`too_many_arguments` lints in `admin_api.rs` and `api.rs`. Windows GNU/MSVC cross-checks are unavailable because their targets are not installed; Windows manual Service/tray/print tests remain pending.
 
 ## In progress
+
+**S11b (BL-017 stage 1 — Server Windows Service and separate interactive tray) is implemented but not verified on Windows.**
+The Server now has Service Control Manager commands, automatic startup registration, a
+service-backed API/queue/print process, and a separate user-session tray/dashboard. Service
+installation selects the existing preferred/user database directory and passes it to the
+service; `--data-dir` is available for custom locations. Tray Exit requests service shutdown.
+The service remains `START_PENDING` (with checkpoints) until the API listener is bound, then
+reports `RUNNING`; shutdown reports `STOP_PENDING` and finally `STOPPED`. Workspace tests and
+targeted format checks pass. Strict Clippy remains blocked by existing crate lints; Windows GNU
+and MSVC cross-checks are unavailable because their targets are not installed. Boot-before-login
+printing, service access to the existing data directory and installed printer, and post-login
+tray behavior still need real Windows 10/11 verification. Stage 2 (S11c) must not start until
+S11b is verified and explicitly requested. Themes remain deferred to proposed BL-019.
+
+## Anomalies
+
+When resuming this task, these Client source and test files were already modified in the
+worktree: `crates/rusty-client/src/{commands_s07.rs,config.rs,control_api.rs,main.rs,print_watcher.rs,windows_service.rs}`
+and `crates/rusty-client/tests/{control_api.rs,e2e_s06.rs,print_watcher.rs}`. They are outside
+S11b and were left untouched.
+`crates/rusty-server/src/api.rs` also had formatting-only changes outside S11b's Write list and
+was left untouched.
 
 **S10c (BL-018 — Windows tray menu event dispatch) is implemented and waiting for manual testing.**
 The shared tray thread now pumps the Win32 message queue for the hidden `tray-icon` window and
@@ -29,8 +51,8 @@ client Windows Service remain unchanged. The portable ZIP builder includes both 
 and their companion binaries. Launch/close behavior still needs real Windows 10/11 runs.
 S11 installer/autostart is still a later step.
 
-The human asked to make tray Exit semantics explicit in the feature list. This is now stated in
-`handoff/SCOPE.md` and the BL-010/BL-011 titles: server Exit stops the running server process;
+The human asked to make tray Exit semantics explicit in the feature list. This is stated in
+`handoff/SCOPE.md` and the BL-010/BL-011 titles: server Exit stops the running server service;
 client Exit stops the client application. Closing the dashboard is not Exit.
 
 BL-016/S10b is now approved and in progress. Human decision: persist managed defaults per

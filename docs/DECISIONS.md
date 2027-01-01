@@ -4,6 +4,13 @@ Technical decisions for rusty-printer. Newest first. Never deleted — supersede
 marked `SUPERSEDED by D-xxx`. The BLUEPRINT §4 table is the source; this file records the
 reasoning and the answers the human gave.
 
+## D-014 The server print backend runs as a Windows Service
+- Date: 2026-12-30 | By: human + Copilot SDK | Status: ACTIVE
+- Context: the human needs the Server to accept and print jobs after machine boot even when no user has logged in. Windows Startup Apps only runs after sign-in, and a Windows Service cannot display a tray icon in the interactive desktop.
+- Decision: run the Server API, queue, and print workers as an automatic Windows Service. Run the dashboard and tray as a separate process in the logged-in user's session. The existing Client Windows Service continues to handle printing before login; tray icons appear after login.
+- Rejected alternatives: start the entire desktop application through Startup Apps (printing would not be available before login); show the tray from a service (services run outside the interactive desktop).
+- Impact: the network protocol, database schema, and job flow remain unchanged. The Server service must be tested with the machine's installed printer and service identity. BL-017/S11b implements the service/tray separation; S11c adds Settings controls for service-at-boot and tray-at-login startup.
+
 ## D-013 Pump the native Windows tray window messages
 - Date: 2026-12-30 | By: Copilot SDK | Status: ACTIVE
 - Context: the shared tray created a native Windows notification-area window, but its worker thread waited only on Rust channels. Windows therefore never dispatched the window messages that show the context menu and report menu selections.

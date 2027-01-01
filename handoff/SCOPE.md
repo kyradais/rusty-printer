@@ -19,7 +19,8 @@ a `rusty-client` on the user PC installs a local Windows printer and forwards jo
 - Minimal IPP codec (RFC 8010 subset) in `rusty-ipp`.
 - Shared API types in `rusty-proto`.
 - Separate console-free Windows GUI launchers and portable ZIP packages for the server and client desktop tray/dashboard, while retaining the existing console CLI binaries.
-- Both Windows tray menus have an explicit **Exit** action, distinct from closing the dashboard: server Exit stops the running server process; client Exit stops the running client application.
+- `rusty-server` runs its API, queue, and print workers as an automatic Windows Service; its dashboard and tray run separately in the logged-in user's session. `rusty-client` continues to use its existing automatic Windows Service for printing before login.
+- Both Windows tray menus have an explicit **Exit** action, distinct from closing the dashboard: server Exit stops the running server service; client Exit stops the running client application.
 - Client print Properties are managed by Rusty Printer per installed profile, with the Windows printer Properties dialog retained as a separate fallback. Supported options are copies, sides, color, paper, orientation, and odd/even pages; quality remains unavailable through the current SumatraPDF command-line backend.
 - Windows 10/11 as the only supported client platform. Server dev on Linux via the fake backend.
 
@@ -31,7 +32,7 @@ a `rusty-client` on the user PC installs a local Windows printer and forwards jo
 - macOS, iOS, Android clients. Linux client.
 - Scanning.
 - Code signing, auto-update.
-- Any post-v1 backlog item in BLUEPRINT §7 without explicit instruction.
+- Any post-v1 backlog item in BLUEPRINT §7 without explicit instruction, except the explicitly approved server Windows Service work in BL-017/S11b.
 
 ## Technical constraints
 

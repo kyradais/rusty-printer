@@ -58,6 +58,9 @@ usage:
   rusty-server client list
   rusty-server client revoke <id>
   rusty-server info
+  rusty-server tray
+  rusty-server service install [--data-dir <folder>]
+  rusty-server service uninstall | start | stop | status | run
 
 the options:
   --data-dir <folder>   the folder of the server. It is %ProgramData%\\rusty-printer
@@ -76,6 +79,8 @@ fn run(args: &[String]) -> Result<(), String> {
     let rest = &args[1..];
     match command.as_str() {
         "serve" => serve(rest),
+        "tray" => run_tray(rest),
+        "service" => service_command(rest),
         "profile" => profile(rest),
         "pin" => pin(rest),
         "client" => client(rest),
@@ -153,6 +158,76 @@ fn positional(args: &[String]) -> Option<String> {
 
 /// Start the server and listen.
 fn serve(args: &[String]) -> Result<(), String> {
+    serve_mode(args, true)
+}
+
+/// Run the Server Service without creating any user-session UI.
+fn service_run(args: &[String]) -> Result<(), String> {
+    serve_mode(args, false)
+}
+
+fn service_command(args: &[String]) -> Result<(), String> {
+    match args.first().map(String::as_str) {
+        Some("run") => service_run(&args[1..]),
+        Some("install") => {
+            let executable = std::env::current_exe()
+                .map_err(|error| format!("the path of this program cannot be read: {error}"))?;
+            let data_dir = match args {
+                [_, flag, path] if flag == "--data-dir" && !path.trim().is_empty() => {
+                    std::path::PathBuf::from(path)
+                }
+                [_] => config::service_data_dir(),
+                _ => {
+                    return Err(
+                        "usage: rusty-server service install [--data-dir <folder>]".to_string(),
+                    );
+                }
+            };
+            rusty_server::windows_service::install(&executable.to_string_lossy(), &data_dir)
+        }
+        Some("uninstall") => rusty_server::windows_service::uninstall(),
+        Some("start") => rusty_server::windows_service::start(),
+        Some("stop") => rusty_server::windows_service::stop(),
+        Some("status") => {
+            let state = rusty_server::windows_service::status()?;
+            println!(
+                "the service '{}' is {state}",
+                rusty_server::windows_service::SERVICE_NAME
+            );
+            Ok(())
+        }
+        _ => Err("usage: rusty-server service install [--data-dir <folder>] | uninstall | start | stop | status | run".to_string()),
+    }
+}
+
+/// Start the separate tray process for an already-running Windows Service.
+fn run_tray(args: &[String]) -> Result<(), String> {
+    if !args.is_empty() {
+        return Err("the tray command takes no options".to_string());
+    }
+    #[cfg(windows)]
+    {
+        let state = rusty_server::windows_service::status()?;
+        if state != rusty_server::windows_service::State::Running {
+            return Err(format!(
+                "the server service is {}. Install and start it before opening the tray.",
+                state.as_str()
+            ));
+        }
+        let dashboard = format!("http://127.0.0.1:{}/", rusty_server::admin_api::ADMIN_PORT);
+        let _tray = tray::spawn_separate(&dashboard)?;
+        tray::open_in_browser(&dashboard);
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Err("the server tray is only supported on Windows".to_string())
+    }
+}
+
+fn serve_mode(args: &[String], desktop: bool) -> Result<(), String> {
     let config = config_of(args)?;
 
     // The log is opened before anything else, so every fault from now on is written down in
@@ -166,10 +241,17 @@ fn serve(args: &[String]) -> Result<(), String> {
         config.data_dir.display()
     ));
 
-    let runtime = tokio::runtime::Runtime::new()
-        .map_err(|e| format!("the runtime of the server cannot be made: {e}"))?;
+    let under_service_manager = if desktop {
+        false
+    } else {
+        rusty_server::windows_service::run_as_service()?
+    };
 
-    runtime.block_on(async move {
+    let result =
+        (|| {
+            let runtime = tokio::runtime::Runtime::new()
+                .map_err(|e| format!("the runtime of the server cannot be made: {e}"))?;
+            runtime.block_on(async move {
         let server = server::build(&config)?;
         println!("the server listens on {}", server.address);
         println!("the certificate: {}", server.tls.fingerprint_plain());
@@ -216,20 +298,15 @@ fn serve(args: &[String]) -> Result<(), String> {
                 let dashboard = format!("http://{admin_address}/");
                 println!("the dashboard is on {dashboard}");
 
-                // The icon in the corner of the screen is the small door to the server
-                // when the dashboard is closed. It is only made on Windows.
-                // The icon of the tray is a small extra. The dashboard is the door, and it
-                // opens even when the icon cannot be made, or the person would be left with
-                // nothing at all and would not know why.
-                match tray::spawn(server.state.clone(), &dashboard) {
-                    Ok(_) => {}
-                    Err(error) => {
-                        eprintln!("rusty-server: the icon of the tray cannot be made: {error}");
+                if desktop {
+                    match tray::spawn(server.state.clone(), &dashboard) {
+                        Ok(_) => {}
+                        Err(error) => {
+                            eprintln!("rusty-server: the icon of the tray cannot be made: {error}");
+                        }
                     }
+                    tray::open_in_browser(&dashboard);
                 }
-                // The dashboard opens by itself, so the person does not have to look for
-                // the address of it.
-                tray::open_in_browser(&dashboard);
             }
             Err(error) => {
                 // The server itself is the important thing. If the admin port is taken, the
@@ -244,12 +321,31 @@ fn serve(args: &[String]) -> Result<(), String> {
         let address = server::listen(server)
             .await
             .map_err(|e| format!("the server cannot listen: {e}"))?;
+        if under_service_manager {
+            rusty_server::windows_service::mark_running()?;
+        }
         println!("the server is listening on {address}");
-        tokio::signal::ctrl_c()
-            .await
-            .map_err(|e| format!("the server cannot stop: {e}"))?;
+        if under_service_manager {
+            while !rusty_server::windows_service::must_stop() {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        } else {
+            tokio::signal::ctrl_c()
+                .await
+                .map_err(|e| format!("the server cannot stop: {e}"))?;
+        }
         Ok(())
-    })
+        })
+        })();
+    if under_service_manager {
+        if let Err(finish_error) = rusty_server::windows_service::finish() {
+            return match result {
+                Ok(()) => Err(finish_error),
+                Err(error) => Err(format!("{error}; additionally, {finish_error}")),
+            };
+        }
+    }
+    result
 }
 
 /// The commands of the profiles.

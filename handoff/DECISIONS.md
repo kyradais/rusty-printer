@@ -8,6 +8,11 @@ The technical reasoning lives in `docs/DECISIONS.md`; this file records the agen
 - Decision: run the Windows message pump on the tray-icon creation thread and attach an initial menu before the icon is shown. `rusty-tray` directly depends on the already-locked `windows-sys` API for this; no GUI framework is added.
 - Impact: BL-018/S10c fixes the shared tray event loop for both Server and Client. Manual Windows 10/11 menu/action tests remain required.
 
+## D-014 Run the server backend as a Windows Service
+- Date: 2026-12-30 | By: human + Copilot SDK | Status: ACTIVE
+- Decision: the Server's API, queue, and print workers run as an automatic Windows Service so printing is available before login. The dashboard and tray remain interactive user-session processes and are separated from the service. The Client keeps its existing automatic Windows Service. Tray icons appear only after a user logs in.
+- Impact: BL-017/S11b separates Server service and tray lifetimes; S11c adds Settings controls for service-at-boot and tray-at-login startup. The service's access to installed printers must be verified on Windows; no pre-login tray icon is promised.
+
 ## D-012 Client-managed print Properties
 - Date: 2026-12-29 | By: human + Copilot SDK | Status: ACTIVE
 - Decision: save managed options as defaults per installed client profile; open an in-app editor from the profile in the tray and the installed-printer card; retain Windows printer Properties as a separate fallback. Support only backend options verified by the server; expose odd/even page selection and leave quality unavailable under the current SumatraPDF CLI backend.

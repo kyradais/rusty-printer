@@ -115,6 +115,22 @@ pub fn default_data_dir() -> PathBuf {
     wanted
 }
 
+/// Choose the data folder for a Windows Service installation without abandoning an existing
+/// database from the interactive server.
+pub fn service_data_dir() -> PathBuf {
+    existing_data_dir(preferred_data_dir(), user_data_dir())
+}
+
+fn existing_data_dir(preferred: PathBuf, fallback: PathBuf) -> PathBuf {
+    if Config::with_data_dir(&preferred).database_path().exists() {
+        return preferred;
+    }
+    if Config::with_data_dir(&fallback).database_path().exists() {
+        return fallback;
+    }
+    preferred
+}
+
 /// The folder of the program data, the one that is wanted first.
 fn preferred_data_dir() -> PathBuf {
     if cfg!(windows) {
@@ -167,7 +183,6 @@ fn user_data_dir() -> PathBuf {
     }
     PathBuf::from(APP_DIR_NAME)
 }
-
 
 /// The settings that are read from the file of the server.
 ///
@@ -304,6 +319,34 @@ mod tests {
             PathBuf::from("/tmp/rusty-test/tls/key.pem")
         );
         assert_eq!(config.spool_dir(), PathBuf::from("/tmp/rusty-test/spool"));
+    }
+
+    #[test]
+    fn service_install_keeps_an_existing_interactive_database() {
+        let root = std::env::temp_dir().join(format!("rusty-service-data-{}", std::process::id()));
+        let preferred = root.join("program-data");
+        let fallback = root.join("user-data");
+        std::fs::create_dir_all(&fallback).expect("the fallback folder is made");
+        std::fs::write(
+            Config::with_data_dir(&fallback).database_path(),
+            b"existing database",
+        )
+        .expect("the existing database is made");
+
+        assert_eq!(
+            existing_data_dir(preferred.clone(), fallback.clone()),
+            fallback
+        );
+
+        std::fs::create_dir_all(&preferred).expect("the preferred folder is made");
+        std::fs::write(
+            Config::with_data_dir(&preferred).database_path(),
+            b"preferred database",
+        )
+        .expect("the preferred database is made");
+        assert_eq!(existing_data_dir(preferred.clone(), fallback), preferred);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

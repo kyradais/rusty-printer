@@ -11,4 +11,5 @@ pub mod queue;
 pub mod server;
 pub mod tls;
 pub mod tray;
+pub mod windows_service;
 pub mod worker;

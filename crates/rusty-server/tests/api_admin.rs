@@ -158,7 +158,9 @@ const THE_BODY_OF_THE_DASHBOARD: &str = r#"{
 async fn the_body_of_the_dashboard_makes_a_profile() {
     let server = TestServer::make();
 
-    let (status, body) = server.post("/admin/api/profiles", THE_BODY_OF_THE_DASHBOARD).await;
+    let (status, body) = server
+        .post("/admin/api/profiles", THE_BODY_OF_THE_DASHBOARD)
+        .await;
 
     assert_eq!(status, StatusCode::CREATED, "the answer was: {body}");
     assert!(body.contains("Kasir"), "the answer was: {body}");
@@ -205,10 +207,14 @@ async fn a_body_without_the_defaults_still_makes_a_profile() {
 async fn a_printer_that_another_profile_uses_is_refused() {
     let server = TestServer::make();
 
-    let (status, _) = server.post("/admin/api/profiles", THE_BODY_OF_THE_DASHBOARD).await;
+    let (status, _) = server
+        .post("/admin/api/profiles", THE_BODY_OF_THE_DASHBOARD)
+        .await;
     assert_eq!(status, StatusCode::CREATED);
 
-    let (status, answer) = server.post("/admin/api/profiles", THE_BODY_OF_THE_DASHBOARD).await;
+    let (status, answer) = server
+        .post("/admin/api/profiles", THE_BODY_OF_THE_DASHBOARD)
+        .await;
 
     assert_eq!(status, StatusCode::CONFLICT, "the answer was: {answer}");
 }
@@ -217,7 +223,9 @@ async fn a_printer_that_another_profile_uses_is_refused() {
 async fn a_name_that_is_taken_gets_a_number_on_the_end() {
     let server = TestServer::make();
 
-    let (status, _) = server.post("/admin/api/profiles", THE_BODY_OF_THE_DASHBOARD).await;
+    let (status, _) = server
+        .post("/admin/api/profiles", THE_BODY_OF_THE_DASHBOARD)
+        .await;
     assert_eq!(status, StatusCode::CREATED);
 
     let body = r#"{"name": "Kasir", "printer": "EPSON L3210 Series"}"#;
@@ -231,7 +239,9 @@ async fn a_name_that_is_taken_gets_a_number_on_the_end() {
 async fn a_profile_can_be_turned_off_and_on_again() {
     let server = TestServer::make();
 
-    let (status, answer) = server.post("/admin/api/profiles", THE_BODY_OF_THE_DASHBOARD).await;
+    let (status, answer) = server
+        .post("/admin/api/profiles", THE_BODY_OF_THE_DASHBOARD)
+        .await;
     assert_eq!(status, StatusCode::CREATED, "the answer was: {answer}");
 
     let id = serde_json::from_str::<serde_json::Value>(&answer)
@@ -242,7 +252,11 @@ async fn a_profile_can_be_turned_off_and_on_again() {
         .to_string();
 
     let (status, answer) = server
-        .send("PATCH", &format!("/admin/api/profiles/{id}"), r#"{"enabled": false}"#)
+        .send(
+            "PATCH",
+            &format!("/admin/api/profiles/{id}"),
+            r#"{"enabled": false}"#,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "the answer was: {answer}");
 
@@ -250,7 +264,11 @@ async fn a_profile_can_be_turned_off_and_on_again() {
     assert!(list.contains("\"enabled\":false"), "the list was: {list}");
 
     let (status, answer) = server
-        .send("PATCH", &format!("/admin/api/profiles/{id}"), r#"{"enabled": true}"#)
+        .send(
+            "PATCH",
+            &format!("/admin/api/profiles/{id}"),
+            r#"{"enabled": true}"#,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "the answer was: {answer}");
 
@@ -289,13 +307,14 @@ async fn a_body_that_is_wrong_says_what_is_wrong_with_it() {
     // The name is missing. The answer has to say which field is missing, and not only
     // that the body cannot be read.
     let (status, answer) = server
-        .post(
-            "/admin/api/profiles",
-            r#"{"printer": "EPSON L360 Series"}"#,
-        )
+        .post("/admin/api/profiles", r#"{"printer": "EPSON L360 Series"}"#)
         .await;
 
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "the answer was: {answer}");
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "the answer was: {answer}"
+    );
     assert!(answer.contains("name"), "the answer was: {answer}");
 }
 
@@ -313,9 +332,23 @@ async fn a_wrong_paper_says_which_field_is_wrong() {
 
     let (status, answer) = server.post("/admin/api/profiles", body).await;
 
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "the answer was: {answer}");
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "the answer was: {answer}"
+    );
     assert!(
         answer.contains("defaults.media"),
         "the answer was: {answer}"
     );
+}
+
+#[tokio::test]
+async fn stopping_the_server_is_not_reported_as_success_outside_service_mode() {
+    let server = TestServer::make();
+
+    let (status, answer) = server.post("/admin/api/server/stop", "").await;
+
+    assert_eq!(status, StatusCode::CONFLICT, "the answer was: {answer}");
+    assert!(answer.contains("not running as a Windows Service"));
 }

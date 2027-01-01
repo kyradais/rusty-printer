@@ -22,8 +22,9 @@ Priority: P0 (critical) P1 P2 P3
 | BL-014 | FEATURE | P0 | Plan C spike: file-port intake + duplex via tray | S02b | DONE | Hermes Agent | 2026-12-16 |
 | BL-015 | FEATURE | P1 | Console-free Windows GUI launchers | S11a | IN_PROGRESS | Copilot SDK | 2026-12-29 |
 | BL-016 | FEATURE | P1 | Rusty Printer-managed client print properties | S10b | IN_PROGRESS | Copilot SDK | 2026-12-29 |
-| BL-017 | FEATURE | P2 | Server/client settings and dashboard themes | S10/S11 follow-up | PROPOSED | - | 2026-12-29 |
+| BL-017 | FEATURE | P1 | Server/client autostart and tray settings | S11b/S11c | IN_PROGRESS | Copilot SDK | 2027-01-01 |
 | BL-018 | BUGFIX | P1 | Restore native Windows tray menu event dispatch | S10c | IN_PROGRESS | Copilot SDK | 2026-12-30 |
+| BL-019 | FEATURE | P3 | Dashboard light/dark themes | S10/S11 follow-up | PROPOSED | - | 2026-12-30 |
 
 ## Item details
 
@@ -275,12 +276,17 @@ real machine. Nothing else of S04 needs Windows, and the cross build for
 - Verification: targeted crate tests, workspace tests, and Windows GNU cross-check pass. Workspace format and Clippy remain blocked by existing failures; see HANDOFF.
 - Open issues: manual Windows 10/11 UI and print tests. Quality remains outside the managed controls unless the print backend is changed and verified.
 
-### BL-017 Server/client settings and dashboard themes (S10/S11 follow-up)
-- Description: add a Settings area to both the server and client applications. Include a Windows sign-in autostart toggle for each app, coordinated with the installer/autostart work in BL-012, and a light/dark theme switch for both dashboards. Store the theme choice in browser `localStorage`, so it survives page reloads without adding server-side theme state.
-- Done criteria: both dashboards expose the agreed settings; light/dark choice persists after reload in the same browser origin; autostart toggles reliably enable and disable the intended app on Windows 10/11 without duplicate startup entries; UI reports the actual startup state.
-- Related files: `docs/GUI-DESIGN.md`, `crates/rusty-server/src/admin_api.rs`, `crates/rusty-client/src/control_api.rs`, `crates/rusty-server/admin-ui/`, `crates/rusty-client/client-ui/`, `installer/**`.
-- Status history: 2026-12-29: PROPOSED after human request; not promoted to READY.
-- Open decisions: how client tray autostart relates to the Windows Service startup; which additional settings belong in the shared Settings area. Do not silently add settings beyond the approved list.
+### BL-017 Server/client autostart and tray settings (S11b/S11c)
+- Description: stage 1 separates the server's boot-time Windows Service from its interactive tray/dashboard process, so the server can receive and print jobs before login. The existing client Windows Service remains responsible for client-side printing before login. Stage 2 adds a Settings entry to each tray menu and controls for service autostart and tray-at-login startup.
+- Done criteria: the server service can be installed to start automatically at boot, runs without an interactive session, and continues serving/printing; its tray/dashboard runs separately in a logged-in session. Both apps expose actual startup state and reliable enable/disable controls from Settings, without duplicate entries. Verify the pre-login print path and the post-login tray on Windows 10/11.
+- Related files: see S11b/S11c Write lists in `BLUEPRINT.md`.
+- Status history: 2026-12-29: PROPOSED; 2026-12-30: human approved service/tray separation and the two-stage implementation → IN_PROGRESS (S11b); 2027-01-01: initial S11b implementation updated to report SCM lifecycle status correctly, awaiting Windows validation.
+- Scope: stage 1 implements the server service and the separate interactive tray. Stage 2 adds autostart controls through tray Settings. Dashboard themes are deferred to BL-019 and are not part of this work.
+
+### BL-019 Dashboard light/dark themes (S10/S11 follow-up)
+- Description: add a light/dark theme switch to both dashboards and persist the choice in browser `localStorage`.
+- Done criteria: the theme choice persists after reload in the same browser origin on both dashboards.
+- Status history: 2026-12-30: separated from BL-017 at the human's direction to focus on autostart; PROPOSED, not approved to start.
 
 ### BL-018 Restore native Windows tray menu event dispatch (S10c)
 - Description: fix the shared Windows tray thread so it dispatches the native window messages required to show the existing context menu and receive its actions.

@@ -34,11 +34,11 @@ fn launch() -> Result<(), String> {
     let error_log = log
         .try_clone()
         .map_err(|error| format!("the server log cannot be opened: {error}"))?;
-    append_log(&log_path, "the server GUI launcher is starting the server")?;
+    append_log(&log_path, "the server GUI launcher is starting the tray")?;
 
     let mut command = Command::new(server);
     command
-        .arg("serve")
+        .arg("tray")
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(error_log));

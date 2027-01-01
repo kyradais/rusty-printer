@@ -34,8 +34,8 @@ use rusty_proto::options::PrintOptions;
 
 use crate::api::{now, ServerState};
 use crate::auth;
-use crate::backend::PrinterInfo;
 use crate::backend::powershell;
+use crate::backend::PrinterInfo;
 use crate::db::{self, Profile};
 use crate::queue::Queue;
 
@@ -205,6 +205,7 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/sw.js", get(service_worker))
         // The API of the admin.
         .route("/admin/api/system", get(system))
+        .route("/admin/api/server/stop", post(stop_service))
         .route("/admin/api/printers", get(printers))
         .route("/admin/api/profiles", get(list_profiles))
         .route("/admin/api/profiles", post(create_profile))
@@ -223,8 +224,6 @@ pub fn router(state: Arc<ServerState>) -> Router {
 // ---------------------------------------------------------------------------
 // The helpers
 // ---------------------------------------------------------------------------
-
-
 
 /// The name of the field that is wrong, out of the reason of the framework.
 ///
@@ -311,11 +310,7 @@ fn bad_body(rejection: &JsonRejection) -> String {
 
 /// The answer of the server when something is not right.
 fn fail(status: StatusCode, message: impl Into<String>) -> Response {
-    (
-        status,
-        Json(serde_json::json!({ "error": message.into() })),
-    )
-        .into_response()
+    (status, Json(serde_json::json!({ "error": message.into() }))).into_response()
 }
 
 /// The name of a profile, checked.
@@ -407,10 +402,7 @@ fn profile_with_same_name(
     db::list_profiles(connection)
         .ok()?
         .into_iter()
-        .find(|p| {
-            p.id != except_id.unwrap_or("")
-                && p.name.eq_ignore_ascii_case(name)
-        })
+        .find(|p| p.id != except_id.unwrap_or("") && p.name.eq_ignore_ascii_case(name))
 }
 
 /// Look for a profile with the same printer, other than the one with the given id.
@@ -419,12 +411,9 @@ fn profile_with_same_printer(
     printer: &str,
     except_id: Option<&str>,
 ) -> Option<Profile> {
-    db::list_profiles(connection)
-        .ok()?
-        .into_iter()
-        .find(|p| {
-            p.id != except_id.unwrap_or("") && p.windows_printer.eq_ignore_ascii_case(printer)
-        })
+    db::list_profiles(connection).ok()?.into_iter().find(|p| {
+        p.id != except_id.unwrap_or("") && p.windows_printer.eq_ignore_ascii_case(printer)
+    })
 }
 
 /// The number of jobs that are waiting for a profile.
@@ -480,6 +469,18 @@ async fn system(State(state): State<Arc<ServerState>>) -> Response {
         print_program_ready,
     })
     .into_response()
+}
+
+/// Ask a running Windows Service to stop gracefully.
+async fn stop_service() -> Response {
+    if crate::windows_service::request_stop() {
+        Json(serde_json::json!({ "stopping": true })).into_response()
+    } else {
+        fail(
+            StatusCode::CONFLICT,
+            "the server is not running as a Windows Service",
+        )
+    }
 }
 
 /// Where the program that does the printing is, and whether it is there.
@@ -558,10 +559,7 @@ async fn list_profiles(State(state): State<Arc<ServerState>>) -> Response {
         .lock()
         .expect("the lock of the database is not poisoned");
     let profiles = db::list_profiles(&db).unwrap_or_default();
-    let out: Vec<AdminProfile> = profiles
-        .iter()
-        .map(|p| admin_profile(&db, p))
-        .collect();
+    let out: Vec<AdminProfile> = profiles.iter().map(|p| admin_profile(&db, p)).collect();
     Json(serde_json::json!({ "profiles": out })).into_response()
 }
 
@@ -633,7 +631,10 @@ async fn create_profile(
         &now(),
         "admin",
         "profile.add",
-        &format!("the profile '{}' for '{}'", profile.name, profile.windows_printer),
+        &format!(
+            "the profile '{}' for '{}'",
+            profile.name, profile.windows_printer
+        ),
     );
 
     let out = admin_profile(&db, &profile);
@@ -959,10 +960,7 @@ async fn app_js() -> Response {
 /// The style of the dashboard.
 async fn style_css() -> Response {
     (
-        [(
-            axum::http::header::CONTENT_TYPE,
-            "text/css; charset=utf-8",
-        )],
+        [(axum::http::header::CONTENT_TYPE, "text/css; charset=utf-8")],
         STYLE_CSS,
     )
         .into_response()
